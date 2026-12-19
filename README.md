@@ -9,6 +9,7 @@ MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows 
 - **自動更新**：每次 App 啟動時自動靜默檢查更新，有新版本才開啟提示；也可由原生選單「說明 → 檢查更新…」手動檢查。封裝版本預設向 GitHub Releases（`provider: github` 的 `app-update.yml`，正規化為 `https://github.com/<owner>/<repo>/releases/latest/download`）檢查版本、下載目前平台安裝檔、顯示進度與重新啟動提示；仍支援 `MIA_UPDATE_FEED_URL`／對話框自訂 URL 與 x570 `/updates` 自架後備來源；未簽章 macOS 以手動安裝引導處理。
 - **工作台版面**：左側 `nav` 圖示列 → 模組 `aside` → `main` → 右側可收合 `side pane`，具可拖曳／鍵盤操作的無障礙分隔線與寬度記憶。
 - **Chrome DevTools 檢視**：工具列 `Inspect` 按鈕（與實際 DevTools 狀態同步）、右鍵選單 `Inspect Element` / `Reload`、F12 / Ctrl+Shift+I / macOS Cmd+Option+I。
+- **關於對話框**：原生選單「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）直接開啟模態對話框顯示版本、Electron/Chromium/Node.js、平台/架構與使用者資料目錄，可複製診斷資訊，不切換目前模組。
 - **設定與最近項目**：JSON 設定（原子寫入、損毀 `.bak` 復原）、遠端後端設定、EEG 引擎解譯器設定與測試、關於／診斷資訊複製、最近 10 筆開啟來源。
 - **安全邊界**：`contextIsolation` 啟用、`nodeIntegration` 停用、凍結的 `window.mia` 白名單橋接、嚴格 CSP、外部導航封鎖；所有後端／更新網路請求僅由主程序發起。
 - **無頂部標題列**：不顯示獨立 `<header>`；`Inspect` 與「切換右側面板」位於底部狀態列的「工作台工具列」。
@@ -233,7 +234,7 @@ npm run typecheck && npm test && npm run backend:test && npm run build && npm ru
 npx electron-builder --dir
 ```
 
-- **測試**：44 個 Vitest 測試檔、364 個測試（`tests/unit`、`tests/integration`、`tests/renderer`）與 13 個 Python pytest 測試（`backend/tests/test_server.py`）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
+- **測試**：45 個 Vitest 測試檔、366 個測試（`tests/unit`、`tests/integration`、`tests/renderer`）與 13 個 Python pytest 測試（`backend/tests/test_server.py`）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
 - **E2E（`tests/e2e/run-e2e.mjs`）**：使用 Playwright 的 `_electron` 驅動**實際建置後的 Electron 應用程式**，啟動參數為 `--no-sandbox --ozone-platform=headless --disable-gpu`，不需要 X display 或 Xvfb。E2E 會先啟動：
   - 真實 FastAPI/PyTorch 後端（`uvicorn backend.server.app:app`，隨機 port、`MIA_BACKEND_API_TOKEN`、`MIA_BACKEND_UPDATES_DIR` 指向測試用 updates 目錄）；
   - 透過後端 `/updates` 託管 `latest-linux.yml` 與假 AppImage（版本與目前 App 相同／9.9.9）；
@@ -253,6 +254,7 @@ npx electron-builder --dir
 | 重新載入 | `Ctrl+R` / `Cmd+R` 或「檢視 > 重新載入」。 |
 | Inspect Element | 內容區右鍵選單（座標傳入 `inspectElement(x, y)`）。 |
 | 檢查更新 | 「說明 → 檢查更新…」。 |
+| 關於 MIA Workstation | 「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）。 |
 | 調整 aside／side pane 寬度 | 拖曳分隔線、聚焦分隔線後 `←`/`→`（每次 16px，`Home`/`End` 至最小/最大）、雙擊重設預設寬度（aside 260px、side pane 296px）。 |
 | DICOM 多幀切換 | 檢視器聚焦時 `←`/`→`，或工具列上一幀／下一幀／幀滑桿。 |
 | EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；工具列可調視窗長度（1–60 秒）、振幅刻度與時間位置。 |

@@ -27,11 +27,15 @@ describe('buildMenuTemplate', () => {
     expect(file.some((i) => i.role === 'quit')).toBe(true)
   })
 
-  it('adds the macOS application menu first', () => {
-    const template = buildMenuTemplate(makeCtx(true))
+  it('adds the macOS application menu first and opens the About modal', () => {
+    const ctx = makeCtx(true)
+    const template = buildMenuTemplate(ctx)
     expect(template[0].label).toBe('MIA Workstation')
     const appMenu = template[0].submenu ?? []
-    expect(appMenu.some((i) => i.role === 'about')).toBe(true)
+    const aboutItem = appMenu.find((i) => i.label === '關於 MIA Workstation')
+    expect(aboutItem?.role).toBeUndefined()
+    aboutItem?.click?.()
+    expect(ctx.send).toHaveBeenCalledWith({ type: 'show-about' })
     expect(appMenu.some((i) => i.role === 'quit')).toBe(true)
     expect(labels(template)).toEqual(['MIA Workstation', '檔案', '檢視', '視窗', '說明'])
   })
@@ -55,7 +59,7 @@ describe('buildMenuTemplate', () => {
     expect(ctx.send).toHaveBeenCalledWith({ type: 'open-dicom-folder' })
     expect(ctx.send).toHaveBeenCalledWith({ type: 'open-eeg-file' })
     expect(ctx.send).toHaveBeenCalledWith({ type: 'toggle-side-pane' })
-    expect(ctx.send).toHaveBeenCalledWith({ type: 'navigate', payload: 'settings' })
+    expect(ctx.send).toHaveBeenCalledWith({ type: 'show-about' })
   })
 
   it('uses platform specific DevTools accelerators and wires reload', () => {

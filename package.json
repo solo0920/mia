@@ -1,7 +1,7 @@
 {
   "name": "mia-workstation",
   "productName": "MIA Workstation",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "MIA — 跨平台醫療影像與 EEG 工作站 (Electron)",
   "main": "./out/main/index.js",
   "author": "MIA",

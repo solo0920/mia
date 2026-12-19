@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { EngineStatus } from '../../../shared/types'
 import { fieldErrorsFromError } from '../../../shared/errors'
+import { diagnosticText, resolveAboutInfo } from '../lib/diagnostics'
 import { getMia } from '../lib/mia'
 import { BackendSettings } from './BackendSettings'
 import { useAppStore } from '../store/app-store'
@@ -357,34 +358,13 @@ function EegEngineSettings(): React.JSX.Element {
   )
 }
 
-function diagnosticText(info: NonNullable<ReturnType<typeof useAppStore.getState>['appInfo']>): string {
-  return [
-    `${info.name} ${info.version}`,
-    `Electron ${info.electron}`,
-    `Chromium ${info.chrome}`,
-    `Node.js ${info.node}`,
-    `Platform ${info.platform} (${info.arch})`,
-    `User Data ${info.userDataPath}`
-  ].join('\n')
-}
-
 function AboutSettings(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
   const snapshot = useAppStore((s) => s.snapshot)
   const pushToast = useAppStore((s) => s.pushToast)
   const [copied, setCopied] = useState<{ ok: boolean; text: string } | null>(null)
 
-  const info = appInfo ?? {
-    name: 'MIA Workstation',
-    version: snapshot?.appVersion ?? '0.1.0',
-    electron: '—',
-    chrome: '—',
-    node: '—',
-    platform: '—',
-    arch: '—',
-    userDataPath: snapshot?.userDataPath ?? '—',
-    isPackaged: snapshot?.isPackaged ?? false
-  }
+  const info = resolveAboutInfo(appInfo, snapshot)
 
   const copyDiagnostics = async (): Promise<void> => {
     const mia = getMia()

@@ -25,7 +25,10 @@ export function buildMenuTemplate(ctx: MenuContext): MenuItemTemplate[] {
     template.push({
       label: ctx.appName,
       submenu: [
-        { role: 'about', label: `關於 ${ctx.appName}` },
+        {
+          label: `關於 ${ctx.appName}`,
+          click: () => ctx.send({ type: 'show-about' })
+        },
         { type: 'separator' },
         { role: 'hide', label: `隱藏 ${ctx.appName}` },
         { role: 'hideOthers', label: '隱藏其他' },
@@ -109,7 +112,7 @@ export function buildMenuTemplate(ctx: MenuContext): MenuItemTemplate[] {
       { type: 'separator' },
       {
         label: `關於 ${ctx.appName}`,
-        click: () => ctx.send({ type: 'navigate', payload: 'settings' })
+        click: () => ctx.send({ type: 'show-about' })
       }
     ]
   })

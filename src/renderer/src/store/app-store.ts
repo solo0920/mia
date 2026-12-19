@@ -27,6 +27,8 @@ export interface AppState {
   recentItems: RecentItem[]
   toasts: Toast[]
   settingsCategory: SettingsCategory
+  aboutOpen: boolean
+  setAboutOpen(open: boolean): void
   setActiveModule(moduleId: ModuleId): void
   hydrate(snapshot: SettingsSnapshot, info: AppInfo | null): void
   setSnapshot(snapshot: SettingsSnapshot): void
@@ -46,6 +48,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   recentItems: [],
   toasts: [],
   settingsCategory: 'general',
+  aboutOpen: false,
 
   setActiveModule(moduleId) {
     if (!['home', 'dicom', 'pacs', 'eeg', 'settings'].includes(moduleId)) return
@@ -80,6 +83,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSettingsCategory(category) {
     set({ settingsCategory: category })
+  },
+
+  setAboutOpen(open) {
+    set({ aboutOpen: open })
   },
 
   pushToast(kind, message) {
@@ -117,6 +124,7 @@ export function resetAppStoreForTests(): void {
     appInfo: null,
     recentItems: [],
     toasts: [],
-    settingsCategory: 'general'
+    settingsCategory: 'general',
+    aboutOpen: false
   })
 }

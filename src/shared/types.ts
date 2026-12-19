@@ -114,6 +114,7 @@ export type MenuActionType =
   | 'open-eeg-file'
   | 'toggle-side-pane'
   | 'navigate'
+  | 'show-about'
 
 export interface MenuAction {
   type: MenuActionType

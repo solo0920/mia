@@ -154,6 +154,16 @@ async function triggerCheckForUpdatesFromMenu(app) {
   })
 }
 
+async function triggerAboutFromMenu(app) {
+  return app.evaluate(({ Menu }) => {
+    const help = Menu.getApplicationMenu()?.items.find((item) => item.label === '說明')
+    const aboutItem = help?.submenu?.items.find((item) => item.label === '關於 MIA Workstation')
+    if (!aboutItem || typeof aboutItem.click !== 'function') return false
+    aboutItem.click()
+    return true
+  })
+}
+
 async function waitFor(fn, description, timeout = 20000, interval = 100) {
   const start = Date.now()
   let lastError
@@ -341,6 +351,22 @@ async function main() {
   pass(
     `nav ${Math.round(layout.navRect.width)}px / aside ${Math.round(layout.asideRect.width)}px / main ${Math.round(layout.mainRect.width)}px / side pane ${Math.round(layout.sideRect.width)}px，無重疊或溢出`
   )
+
+  section('說明選單關於 MIA 對話框')
+  assert.equal(await triggerAboutFromMenu(app), true)
+  const aboutDialog = page.getByRole('dialog', { name: '關於 MIA Workstation' })
+  await aboutDialog.waitFor({ timeout: 10000 })
+  const aboutText = await aboutDialog.innerText()
+  assert.ok(aboutText.includes('應用程式版本'))
+  assert.ok(aboutText.includes(APP_VERSION))
+  assert.ok(aboutText.includes('Electron'))
+  assert.ok(aboutText.includes('Chromium'))
+  assert.ok(aboutText.includes('Node.js'))
+  assert.ok(aboutText.includes('使用者資料目錄'))
+  assert.ok(await page.getByRole('heading', { name: '歡迎使用 MIA 工作台' }).count() >= 1, '關於對話框不應切換目前模組')
+  await aboutDialog.getByRole('button', { name: '關閉關於對話框' }).click()
+  assert.equal(await page.getByRole('dialog', { name: '關於 MIA Workstation' }).count(), 0)
+  pass(`說明選單直接開啟關於對話框，顯示版本 ${APP_VERSION} 與環境資訊且不切換模組`)
 
   section('Chrome DevTools Inspect 按鈕')
   const winHandle = await app.browserWindow(page)

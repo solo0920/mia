@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fitLayoutToWindow, ASIDE_MAX, ASIDE_MIN, DEFAULT_LAYOUT, SIDE_PANE_MAX, SIDE_PANE_MIN } from '../../shared/layout'
 import type { MenuAction } from '../../shared/types'
 import { getMia } from './lib/mia'
+import { AboutDialog } from './components/AboutDialog'
 import { MetadataPanel } from './components/MetadataPanel'
 import { NavRail } from './components/NavRail'
 import { Resizer } from './components/Resizer'
@@ -60,6 +61,9 @@ function applyMenuAction(action: MenuAction): void {
       break
     case 'toggle-side-pane':
       useLayoutStore.getState().toggleSidePane()
+      break
+    case 'show-about':
+      app.setAboutOpen(true)
       break
   }
 }
@@ -251,6 +255,7 @@ export function App(): React.JSX.Element {
       <StatusBar />
       <Toasts />
       <UpdateDialog />
+      <AboutDialog />
     </div>
   )
 }

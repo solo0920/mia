@@ -1651,7 +1651,8 @@ button:disabled {
   padding: 20px;
 }
 
-.update-dialog {
+.update-dialog,
+.about-dialog {
   width: min(560px, 100%);
   max-height: calc(100vh - 40px);
   overflow-y: auto;

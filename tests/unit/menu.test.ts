@@ -56,7 +56,7 @@ describe('installAppMenu', () => {
     help.find((i) => i.label === '檢查更新…')?.click?.()
     expect(ctx.checkForUpdates).toHaveBeenCalledTimes(1)
     help.find((i) => i.label === '關於 MIA Workstation')?.click?.()
-    expect(ctx.send).toHaveBeenCalledWith({ type: 'navigate', payload: 'settings' })
+    expect(ctx.send).toHaveBeenCalledWith({ type: 'show-about' })
   })
 
   it('prepends the macOS application menu', () => {
