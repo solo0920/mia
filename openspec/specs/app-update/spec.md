@@ -142,11 +142,11 @@
 - **THEN** 設定仍保留並可使用
 
 ### Requirement: 更新封裝產物與自架更新來源
-專案 SHALL 提供各平台 release 封裝設定與腳本：`electron-builder.release.yml` SHALL 使用 GitHub publish provider（`releaseType: release`）產生安裝檔、`latest*.yml` 與含 GitHub 設定的 `app-update.yml`；`release:*` SHALL 僅本機建置，`publish:mac` SHALL 建置 macOS arm64 並發佈 GitHub Release。系統 SHALL 仍支援以 `MIA_UPDATE_FEED_URL` 或對話框設定 generic 靜態來源（如 x570 `/updates`）。README SHALL 說明 GitHub Releases 發佈、簽章與未簽章 macOS 限制。
+專案 SHALL 提供各平台 release 封裝設定與腳本：`electron-builder.release.yml` SHALL 使用 GitHub publish provider（`releaseType: release`）產生安裝檔、`latest*.yml` 與含 GitHub 設定的 `app-update.yml`；`release:*` 與 `release:mac:arm64` SHALL 僅本機建置（`--publish never`），不直接透過 electron-builder 發佈。系統 SHALL 仍支援 `MIA_UPDATE_FEED_URL` 或對話框設定 generic 靜態來源。README SHALL 說明 GitHub Releases 發佈、簽章與未簽章 macOS 限制。
 
 #### Scenario: Release 設定
 - **WHEN** 檢視 `electron-builder.release.yml` 與 npm 腳本
-- **THEN** release 設定使用 GitHub provider 且 `releaseType: release`，三平台建置腳本使用 `--config electron-builder.release.yml` 與 `--publish never`，`publish:mac` 使用 `--mac --arm64 --publish always`
+- **THEN** release 設定使用 GitHub provider 且 `releaseType: release`，三平台建置腳本與 `release:mac:arm64` 使用 `--config electron-builder.release.yml` 與 `--publish never`，且不存在直接 `--publish always` 的 `publish:mac` 腳本
 
 #### Scenario: 封裝寫入 GitHub 更新設定
 - **WHEN** 在具有 GitHub `origin` 或 `package.json` `repository` 的專案執行 release 建置
@@ -188,11 +188,11 @@
 - **THEN** 每次啟動僅執行一次靜默檢查，不重複開啟多個提示
 
 ### Requirement: GitHub Actions 自動發佈 macOS 版本
-專案 SHALL 提供 `.github/workflows/release-macos.yml`：於推送 `v*` 標籤或 `workflow_dispatch` 時在 macOS runner 以 Node.js 22 執行 `npm ci` 與 `npm run publish:mac`，以 `GITHUB_TOKEN`（`contents: write`）發佈 GitHub Release 並上傳 `latest-mac.yml`、macOS arm64 zip 與 dmg。標籤事件 SHALL 先驗證標籤等於 `v${package.json.version}`，不符 SHALL 失敗不發佈。Workflow SHALL 支援選用 Developer ID 簽章／公證 Secrets。
+專案 SHALL 提供 `.github/workflows/release-macos.yml`：於推送 `v*` 標籤或 `workflow_dispatch` 時在 macOS runner 以 Node.js 22 執行 `npm ci`、`npm run release:mac:arm64`（`--publish never`），再以 `gh` CLI 與 `GITHUB_TOKEN`（`contents: write`）發佈唯一 GitHub Release 並上傳 `latest-mac.yml`、macOS arm64 dmg 與 zip；同標籤重複 Release SHALL 保留附件最多者並刪除其餘。標籤事件 SHALL 先驗證標籤等於 `v${package.json.version}`。Workflow SHALL 支援選用簽章／公證 Secrets。
 
 #### Scenario: 推送版本標籤觸發自動發佈
 - **WHEN** `package.json` 版本為 `0.2.0` 且推送 `v0.2.0` 標籤
-- **THEN** workflow 在 macOS runner 建置並發佈 GitHub Release，Release 附件包含 `latest-mac.yml` 與 `MIA-Workstation-0.2.0-arm64-*` 安裝檔
+- **THEN** workflow 在 macOS runner 建置並發佈唯一 GitHub Release，Release 附件包含 `latest-mac.yml`、`MIA-Workstation-0.2.0-arm64.dmg` 與 zip
 
 #### Scenario: 版本標籤不一致
 - **WHEN** `package.json` 版本為 `0.2.0` 但推送 `v0.3.0` 標籤
@@ -205,6 +205,10 @@
 #### Scenario: 可選簽章與公證
 - **WHEN** Repository 設定了 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` Secrets
 - **THEN** workflow 將 Secrets 傳入 electron-builder 進行簽章與公證；未設定時仍可建置發佈未簽章版本
+
+#### Scenario: 清理重複 Release
+- **WHEN** 同一版本標籤已存在多個 GitHub Release（例如僅有 blockmap 與完整附件各一個）
+- **THEN** workflow 保留附件數最多者並刪除其餘重複 Release，再以 `gh release upload --clobber` 更新完整附件
 
 #### Scenario: 新版本啟動自動提示
 - **WHEN** 已安裝 0.2.0 且 GitHub Releases 最新版本為 0.3.0
@@ -226,12 +230,13 @@
 - **THEN** 更新檢查失敗並顯示可讀的重新導向次數過多錯誤，不無限重試
 
 ### Requirement: macOS DMG 安裝視窗版面
-macOS DMG 安裝視窗 SHALL 使用 `build/background.png` 作為 540×300 背景，應用程式圖示與 `/Applications` 連結 SHALL 位於 `(130, 143)` 與 `(410, 143)`，水平對稱且垂直置中，並保留拖曳箭頭與圖示文字不被裁切。
+macOS DMG 安裝視窗 SHALL 使用 `build/background.png` 作為 540×220 背景，應用程式圖示與 `/Applications` 連結 SHALL 位於 `(130, 92)` 與 `(410, 92)`，水平對稱、上方留白約為 52px（約前版一半），並保留拖曳箭頭與圖示文字不被裁切。
 
 #### Scenario: 視窗尺寸與置中
 - **WHEN** 在 macOS 開啟 `MIA-Workstation-<version>-arm64.dmg`
-- **THEN** Finder 視窗內容為 540×300，上方留白較預設 540×380 減少，App 圖示與 Applications 連結垂直置中且水平對稱
+- **THEN** Finder 視窗內容為 540×220，App 圖示與 Applications 連結水平對稱、圖示上緣距視窗頂端約 52px，且文字完整顯示不被裁切
 
 #### Scenario: 設定與背景資產
 - **WHEN** 檢視 `electron-builder.yml`、`build/background.png` 與單元測試
-- **THEN** `dmg.contents` 為 `(130,143)` file 與 `(410,143)` link `/Applications`，PNG 尺寸為 540×300，且測試驗證座標對稱與垂直置中
+- **THEN** `dmg.contents` 為 `(130,92)` file 與 `(410,92)` link `/Applications`，PNG 尺寸為 540×220，且測試驗證座標對稱與上方空白約 52px
+
