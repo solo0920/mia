@@ -132,6 +132,23 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 - **SSH tunnel**：`ssh -N -L 8787:127.0.0.1:8787 user@x570`，App URL 設 `http://127.0.0.1:8787`。
 - **不要**把 8787 直接映射到公網；若需外部存取，請設定 `MIA_BACKEND_API_TOKEN` 並在 x570 前加 HTTPS 反向代理（Caddy／Nginx）或僅限 Tailscale ACL。
 
+## MBP 本地開發流程（主要開發環境）
+
+專案原始碼以 GitHub `solo0920/mia` 與 MBP 的 `~/projects/mia` 為準；x570 僅保留為 GPU 後端執行環境（`.env`、`updates/` 與部屬用 backend/compose）。在 MBP 第一次建立或更新環境：
+
+```bash
+cd ~/projects
+# 若是舊的工作目錄，先備份（保留 .venv 與 .env 後可刪除備份）
+mv mia "mia.backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+git clone https://github.com/solo0920/mia.git mia
+cd mia
+npm ci
+```
+
+- 本地建置並安裝 macOS App（ad-hoc 簽章、無瀏覽器 quarantine，完整替換 `/Applications/MIA Workstation.app`，同時移除 `dist/mac-arm64` 舊副本避免 LaunchServices 重複）：`npm run install:mac`（等同 `bash scripts/install-local-mac.sh`）
+- 部署後端到 x570（rsync `backend/` 與 compose 檔後以 SSH 執行 `docker compose up -d --build`；需 MBP 能以 SSH 連線 `solo@100.67.216.108`）：`npm run deploy:backend:x570`（可用 `X570_HOST`、`X570_USER`、`X570_REMOTE_DIR` 覆寫）
+- x570 上的 `.env` 與 `updates/` 不會被同步覆蓋；舊版 App 更新來源仍由 `updates/` 提供。
+
 ## 在 MBP（macOS）上部署 App
 
 1. 在 MBP 安裝 Node.js 22 與 npm（建議透過 nvm／Homebrew）；於專案目錄執行：
