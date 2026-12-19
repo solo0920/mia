@@ -1,0 +1,8 @@
+# MIA 遠端 GPU 後端相依套件（x570 / Docker 或本機 .venv）
+# Docker 映像使用 PyTorch CUDA runtime 基底，torch 已預先安裝；本機開發可用 .venv 安裝。
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+mne>=1.6
+numpy>=1.24
+torch>=2.4

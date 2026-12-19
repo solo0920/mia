@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest'
+import {
+  validateDicomRenderRequest,
+  validateEegSignalRequest,
+  validatePacsProfileInput,
+  validatePacsQuery,
+  validateSettingsUpdate
+} from '../../src/shared/validation'
+
+describe('validateSettingsUpdate', () => {
+  it('accepts valid partial updates and normalises pythonPath', () => {
+    const res = validateSettingsUpdate({ pythonPath: '  /usr/bin/python3 ', pacsTimeoutMs: 20000, eegDefaultWindowSec: 5 })
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.value).toEqual({ pythonPath: '/usr/bin/python3', pacsTimeoutMs: 20000, eegDefaultWindowSec: 5 })
+    }
+    const empty = validateSettingsUpdate({ pythonPath: '   ' })
+    expect(empty.ok && empty.value.pythonPath).toBeNull()
+  })
+
+  it('rejects out-of-range timeouts and windows', () => {
+    const res = validateSettingsUpdate({ pacsTimeoutMs: 50, eegDefaultWindowSec: 120 })
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.errors.map((e) => e.field)).toEqual(['pacsTimeoutMs', 'eegDefaultWindowSec'])
+    }
+  })
+
+  it('rejects unknown fields and non-integers', () => {
+    expect(validateSettingsUpdate({ foo: 1 }).ok).toBe(false)
+    expect(validateSettingsUpdate({ pacsTimeoutMs: 1500.5 }).ok).toBe(false)
+    expect(validateSettingsUpdate(null).ok).toBe(false)
+    expect(validateSettingsUpdate({}).ok).toBe(false)
+  })
+
+  it('clamps layout widths and validates collapse flag', () => {
+    const res = validateSettingsUpdate({ layout: { asideWidth: 900, sidePaneWidth: 10, sidePaneCollapsed: true } })
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.value.layout).toEqual({ asideWidth: 420, sidePaneWidth: 240, sidePaneCollapsed: true })
+    expect(validateSettingsUpdate({ layout: { sidePaneCollapsed: 'yes' } }).ok).toBe(false)
+  })
+
+  it('validates lastModule', () => {
+    expect(validateSettingsUpdate({ ui: { lastModule: 'eeg' } }).ok).toBe(true)
+    expect(validateSettingsUpdate({ ui: { lastModule: 'bogus' } }).ok).toBe(false)
+  })
+})
+
+describe('validatePacsProfileInput', () => {
+  it('validates a DICOMweb profile', () => {
+    const res = validatePacsProfileInput({
+      name: ' Local PACS ',
+      protocol: 'dicomweb',
+      baseUrl: 'https://pacs.example.org/dicom-web/',
+      authType: 'basic',
+      username: 'alice',
+      secret: 's3cret',
+      verifyTls: false
+    })
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.value.input).toMatchObject({
+        name: 'Local PACS',
+        protocol: 'dicomweb',
+        baseUrl: 'https://pacs.example.org/dicom-web',
+        authType: 'basic',
+        username: 'alice',
+        secret: 's3cret',
+        verifyTls: false
+      })
+      expect(res.value.keepExistingSecret).toBe(false)
+    }
+  })
+
+  it('rejects missing scheme and invalid port', () => {
+    const web = validatePacsProfileInput({ name: 'x', protocol: 'dicomweb', baseUrl: 'pacs.example.org' })
+    expect(web.ok).toBe(false)
+    if (!web.ok) expect(web.errors[0].field).toBe('baseUrl')
+
+    const dimse = validatePacsProfileInput({
+      name: 'x',
+      protocol: 'dimse',
+      host: '10.0.0.5',
+      port: 70000,
+      calledAeTitle: 'PACS',
+      callingAeTitle: 'MIA'
+    })
+    expect(dimse.ok).toBe(false)
+    if (!dimse.ok) expect(dimse.errors[0].field).toBe('port')
+  })
+
+  it('keeps existing secret when editing without re-entering it', () => {
+    const res = validatePacsProfileInput(
+      { name: 'p', protocol: 'dicomweb', baseUrl: 'http://localhost:8080', authType: 'bearer' },
+      { hasExistingSecret: true }
+    )
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.value.keepExistingSecret).toBe(true)
+      expect(res.value.input.secret).toBeUndefined()
+    }
+    const fresh = validatePacsProfileInput({
+      name: 'p',
+      protocol: 'dicomweb',
+      baseUrl: 'http://localhost:8080',
+      authType: 'bearer'
+    })
+    expect(fresh.ok).toBe(false)
+  })
+
+  it('validates DIMSE fields', () => {
+    const res = validatePacsProfileInput({
+      name: 'Legacy',
+      protocol: 'dimse',
+      host: 'pacs.local',
+      port: 11112,
+      calledAeTitle: 'ANY-SCP',
+      callingAeTitle: 'MIA-SCU'
+    })
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.value.input).toMatchObject({ host: 'pacs.local', port: 11112, calledAeTitle: 'ANY-SCP' })
+    const bad = validatePacsProfileInput({
+      name: 'Legacy',
+      protocol: 'dimse',
+      host: 'http://pacs.local',
+      port: 11112,
+      calledAeTitle: '',
+      callingAeTitle: '12345678901234567'
+    })
+    expect(bad.ok).toBe(false)
+    if (!bad.ok) expect(bad.errors.map((e) => e.field)).toEqual(['host', 'calledAeTitle', 'callingAeTitle'])
+  })
+})
+
+describe('request validators', () => {
+  it('validates DICOM render requests', () => {
+    expect(validateDicomRenderRequest({ instanceId: 'a', frame: 0, windowCenter: 40, windowWidth: 400 }).ok).toBe(true)
+    expect(validateDicomRenderRequest({ instanceId: '' }).ok).toBe(false)
+    expect(validateDicomRenderRequest({ instanceId: 'a', windowWidth: 0 }).ok).toBe(false)
+    expect(validateDicomRenderRequest({ instanceId: 'a', frame: -1 }).ok).toBe(false)
+  })
+
+  it('validates EEG signal requests', () => {
+    expect(validateEegSignalRequest({ fileId: 'f', channels: ['Fz'], t0: 0, t1: 10, widthPx: 800 }).ok).toBe(true)
+    expect(validateEegSignalRequest({ fileId: 'f', channels: ['Fz'], t0: 5, t1: 5, widthPx: 800 }).ok).toBe(false)
+    expect(validateEegSignalRequest({ fileId: 'f', channels: 'Fz', t0: 0, t1: 1, widthPx: 800 }).ok).toBe(false)
+    expect(validateEegSignalRequest({ fileId: 'f', channels: ['Fz'], t0: 0, t1: 1, widthPx: 0 }).ok).toBe(false)
+  })
+
+  it('validates PACS queries', () => {
+    expect(validatePacsQuery({ patientName: ' DOE ', modality: 'CT', studyDateFrom: '20240101', studyDateTo: '20241231' }).ok).toBe(true)
+    expect(validatePacsQuery({ studyDateFrom: '2024-01-01' }).ok).toBe(false)
+    expect(validatePacsQuery({ studyDateFrom: '20241231', studyDateTo: '20240101' }).ok).toBe(false)
+    expect(validatePacsQuery({ unknown: 'x' }).ok).toBe(false)
+  })
+})

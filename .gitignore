@@ -1,0 +1,16 @@
+node_modules/
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+*.tsbuildinfo
+.vite/
+
+.env
+
+# x570 update artifacts (keep the directory documentation)
+updates/*
+!updates/README.md

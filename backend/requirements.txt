@@ -1,0 +1,4 @@
+# MIA EEG 引擎 (Python sidecar) 相依套件
+# 安裝方式： python3 -m pip install -r backend/requirements.txt
+mne>=1.6
+numpy>=1.24

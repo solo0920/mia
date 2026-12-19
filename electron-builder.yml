@@ -1,0 +1,32 @@
+appId: com.mia.workstation
+productName: MIA Workstation
+copyright: Copyright © 2026 MIA
+directories:
+  output: dist
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: backend/eeg_service.py
+    to: backend/eeg_service.py
+  - from: backend/requirements.txt
+    to: backend/requirements.txt
+asarUnpack:
+  - node_modules/dcmjs-imaging/build/*.wasm
+win:
+  target:
+    - nsis
+  artifactName: MIA-Workstation-${version}-setup.${ext}
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.medical
+  artifactName: MIA-Workstation-${version}-${arch}.${ext}
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Science
+  maintainer: MIA <mia@example.invalid>
+  artifactName: MIA-Workstation-${version}-${arch}.${ext}

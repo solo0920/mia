@@ -1,0 +1,19 @@
+Brain Vision Data Exchange Header File Version 1.0
+
+[Common Infos]
+Codepage=UTF-8
+DataFile=fixture_brainvision.eeg
+MarkerFile=fixture_brainvision.vmrk
+DataFormat=BINARY
+DataOrientation=MULTIPLEXED
+NumberOfChannels=4
+SamplingInterval=3906.250000
+
+[Binary Infos]
+BinaryFormat=INT_16
+
+[Channel Infos]
+Ch1=Fz,,0.1,µV
+Ch2=Cz,,0.1,µV
+Ch3=Pz,,0.1,µV
+Ch4=Oz,,0.1,µV

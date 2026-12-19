@@ -1,0 +1,45 @@
+name: mia
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: mia-backend:local
+    container_name: mia-backend
+    ports:
+      - "${MIA_BACKEND_BIND:-0.0.0.0}:${MIA_BACKEND_PORT:-8787}:8787"
+    environment:
+      MIA_BACKEND_API_TOKEN: "${MIA_BACKEND_API_TOKEN:-}"
+      MIA_BACKEND_MAX_UPLOAD_MB: "${MIA_BACKEND_MAX_UPLOAD_MB:-200}"
+      MIA_BACKEND_MAX_ANALYZE_SECONDS: "${MIA_BACKEND_MAX_ANALYZE_SECONDS:-600}"
+      MIA_BACKEND_MAX_CHANNELS: "${MIA_BACKEND_MAX_CHANNELS:-64}"
+      MIA_BACKEND_DEVICE: "${MIA_BACKEND_DEVICE:-auto}"
+      NVIDIA_VISIBLE_DEVICES: "${NVIDIA_VISIBLE_DEVICES:-all}"
+      NVIDIA_DRIVER_CAPABILITIES: "${NVIDIA_DRIVER_CAPABILITIES:-compute,utility}"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - mia-data:/data
+      - ./updates:/data/updates:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+volumes:
+  mia-data:

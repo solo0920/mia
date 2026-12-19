@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createMiaBridge, isAllowedEventChannel, isAllowedInvokeChannel } from '../../src/preload/bridge'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, IPC } from '../../src/shared/channels'
+
+function makeDeps() {
+  const calls: Array<{ channel: string; args: unknown[] }> = []
+  const listeners = new Map<string, Set<(payload: unknown) => void>>()
+  const invoke = vi.fn(async (channel: string, ...args: unknown[]): Promise<unknown> => {
+    calls.push({ channel, args })
+    if (channel === IPC.devtoolsToggle) return { ok: true, data: { open: true } }
+    if (channel === IPC.devtoolsGetState) return { ok: true, data: { open: false } }
+    if (channel === IPC.eegTest) return { ok: true, data: { state: 'ready' } }
+    if (channel === IPC.settingsUpdate) return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'bad' } }
+    if (channel === 'explode') throw new Error('boom')
+    return { ok: true, data: null }
+  })
+  const on = vi.fn((channel: string, listener: (payload: unknown) => void) => {
+    let set = listeners.get(channel)
+    if (!set) {
+      set = new Set()
+      listeners.set(channel, set)
+    }
+    set.add(listener)
+    return () => set?.delete(listener)
+  })
+  const getPathForFile = vi.fn((file: File) => `/tmp/${file.name}`)
+  return { deps: { invoke, on, getPathForFile }, calls, listeners, invoke, on, getPathForFile }
+}
+
+describe('createMiaBridge', () => {
+  it('exposes a deeply frozen API surface with every documented member', () => {
+    const { deps } = makeDeps()
+    const api = createMiaBridge(deps)
+    expect(Object.isFrozen(api)).toBe(true)
+    expect(Object.isFrozen(api.settings)).toBe(true)
+    expect(Object.isFrozen(api.pacs)).toBe(true)
+    expect(Object.isFrozen(api.devtools)).toBe(true)
+    const expected: Record<string, string[]> = {
+      app: ['getInfo', 'onMenuAction'],
+      settings: ['get', 'update', 'resetDefaults', 'addRecent', 'removeRecent', 'clearRecent', 'refreshRecentAvailability'],
+      devtools: ['toggle', 'open', 'close', 'inspect', 'getState', 'onStateChanged'],
+      dicom: ['pickFiles', 'pickFolder', 'importPaths', 'render', 'getPathForFile'],
+      pacs: [
+        'listProfiles',
+        'saveProfile',
+        'deleteProfile',
+        'setActiveProfile',
+        'testConnection',
+        'queryStudies',
+        'querySeries',
+        'queryInstances',
+        'retrieveDicomwebInstance',
+        'retrieveDimse',
+        'onTransferProgress'
+      ],
+      eeg: ['getStatus', 'testEngine', 'restart', 'pickFile', 'load', 'signal', 'psd', 'unload', 'onStatusChanged'],
+      backend: ['saveConfig', 'testConnection', 'analyzeEeg'],
+      update: ['getState', 'check', 'checkOnStartup', 'download', 'install', 'setFeedUrl', 'openDownloaded', 'onStateChanged'],
+      clipboard: ['writeText']
+    }
+    for (const [group, members] of Object.entries(expected)) {
+      const obj = (api as unknown as Record<string, Record<string, unknown>>)[group]
+      for (const member of members) expect(typeof obj?.[member]).toBe('function')
+    }
+    expect(api.dicom.getPathForFile(new File(['x'], 'a.dcm'))).toBe('/tmp/a.dcm')
+    expect(deps.getPathForFile).toHaveBeenCalled()
+  })
+
+  it('routes calls through the fixed allowlist and returns typed Results', async () => {
+    const { deps, calls } = makeDeps()
+    const api = createMiaBridge(deps)
+    const toggled = await api.devtools.toggle()
+    expect(toggled).toEqual({ ok: true, data: { open: true } })
+    expect(calls[0]).toEqual({ channel: IPC.devtoolsToggle, args: [] })
+
+    await api.devtools.inspect(12, 34)
+    expect(calls[1]).toEqual({ channel: IPC.devtoolsInspect, args: [12, 34] })
+
+    await api.pacs.retrieveDimse('p1', 'series', '1.2.3', '1.2.4')
+    expect(calls[2]).toEqual({ channel: IPC.pacsRetrieveDimse, args: ['p1', 'series', '1.2.3', '1.2.4'] })
+
+    // Errors returned by main pass through untouched.
+    const failed = await api.settings.update({ pacsTimeoutMs: 50 })
+    expect(failed).toEqual({ ok: false, error: { code: 'VALIDATION_ERROR', message: 'bad' } })
+
+    // testEngine omits the optional argument when not provided.
+    await api.eeg.testEngine()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegTest, args: [] })
+    await api.eeg.testEngine('/usr/bin/python3')
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegTest, args: ['/usr/bin/python3'] })
+    await api.eeg.testEngine(null)
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegTest, args: [null] })
+  })
+
+  it('never rejects when the IPC transport fails or responds with garbage', async () => {
+    const { deps, invoke } = makeDeps()
+    const api = createMiaBridge(deps)
+    invoke.mockRejectedValueOnce(new Error('ipc broken'))
+    const res = await api.app.getInfo()
+    expect(res.ok).toBe(false)
+    if (!res.ok) expect(res.error.message).toBe('ipc broken')
+    invoke.mockResolvedValueOnce('garbage')
+    const bad = await api.settings.get()
+    expect(bad.ok).toBe(false)
+    if (!bad.ok) {
+      expect(bad.error.code).toBe('INVALID_RESPONSE')
+      expect(bad.error.message).toBe('主程序回傳了無效的回應')
+    }
+  })
+
+  it('enforces fixed invoke and event channel allowlists', () => {
+    expect(INVOKE_CHANNELS).not.toContain('evil:channel')
+    for (const channel of INVOKE_CHANNELS) expect(isAllowedInvokeChannel(channel)).toBe(true)
+    expect(isAllowedInvokeChannel('evil:channel')).toBe(false)
+    expect(isAllowedInvokeChannel(IPC.devtoolsStateChanged)).toBe(false)
+    for (const channel of EVENT_CHANNELS) expect(isAllowedEventChannel(channel)).toBe(true)
+    expect(isAllowedEventChannel('evil:event')).toBe(false)
+    expect(isAllowedEventChannel(IPC.dicomRender)).toBe(false)
+  })
+
+  it('subscribes only to allowlisted events and unsubscribes cleanly', () => {
+    const { deps, listeners, on } = makeDeps()
+    const api = createMiaBridge(deps)
+    const received: unknown[] = []
+    const unsubscribe = api.eeg.onStatusChanged((s) => received.push(s))
+    expect(on).toHaveBeenCalledWith(IPC.eegStatusChanged, expect.any(Function))
+    expect(EVENT_CHANNELS).toContain(IPC.eegStatusChanged)
+    const set = listeners.get(IPC.eegStatusChanged)
+    for (const fn of set ?? []) fn({ state: 'ready' })
+    expect(received).toEqual([{ state: 'ready' }])
+    unsubscribe()
+    expect(set?.size ?? 0).toBe(0)
+    unsubscribe()
+
+    const cb = vi.fn()
+    const offMenu = api.app.onMenuAction(cb)
+    const menuSet = listeners.get(IPC.appMenuAction)
+    for (const fn of menuSet ?? []) fn({ type: 'navigate', payload: 'dicom' })
+    expect(cb).toHaveBeenCalledWith({ type: 'navigate', payload: 'dicom' })
+    offMenu()
+    expect(menuSet?.size ?? 0).toBe(0)
+
+    // A listener that throws must not break dispatch to other listeners.
+    const bad = vi.fn(() => {
+      throw new Error('listener failed')
+    })
+    const good = vi.fn()
+    api.devtools.onStateChanged(bad)
+    api.devtools.onStateChanged(good)
+    for (const fn of listeners.get(IPC.devtoolsStateChanged) ?? []) fn({ open: true })
+    expect(good).toHaveBeenCalledWith({ open: true })
+  })
+
+  it('handles getPathForFile failures without throwing', () => {
+    const { deps, getPathForFile } = makeDeps()
+    getPathForFile.mockImplementation(() => {
+      throw new Error('no path')
+    })
+    const api = createMiaBridge(deps)
+    expect(api.dicom.getPathForFile(new File(['x'], 'x.dcm'))).toBe('')
+  })
+})

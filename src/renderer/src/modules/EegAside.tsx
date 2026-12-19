@@ -1,0 +1,122 @@
+import { useMemo } from 'react'
+import { useEegStore } from '../store/eeg-store'
+
+export function EegAside(): React.JSX.Element {
+  const files = useEegStore((s) => s.files)
+  const activeFileId = useEegStore((s) => s.activeFileId)
+  const visibleChannels = useEegStore((s) => s.visibleChannels)
+  const selectedChannel = useEegStore((s) => s.selectedChannel)
+  const openError = useEegStore((s) => s.openError)
+  const opening = useEegStore((s) => s.opening)
+  const openViaDialog = useEegStore((s) => s.openViaDialog)
+  const selectFile = useEegStore((s) => s.selectFile)
+  const toggleChannel = useEegStore((s) => s.toggleChannel)
+  const showAllChannels = useEegStore((s) => s.showAllChannels)
+  const hideAllChannels = useEegStore((s) => s.hideAllChannels)
+  const selectChannel = useEegStore((s) => s.selectChannel)
+  const dismissOpenError = useEegStore((s) => s.dismissOpenError)
+
+  const active = useMemo(() => files.find((f) => f.fileId === activeFileId) ?? null, [files, activeFileId])
+  const visibleCount = active
+    ? active.channels.filter((c) => visibleChannels[c.name] !== false).length
+    : 0
+
+  return (
+    <div className="aside-inner">
+      <h2 className="aside-title">EEG 檔案與通道</h2>
+      <div className="aside-actions">
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={opening}
+          onClick={() => void openViaDialog()}
+        >
+          {opening ? '開啟中…' : '開啟 EEG 檔案'}
+        </button>
+      </div>
+
+      {openError ? (
+        <div className="error-box" role="alert">
+          <span>開啟失敗：{openError}</span>
+          <button type="button" className="btn btn-small" onClick={dismissOpenError}>
+            關閉
+          </button>
+        </div>
+      ) : null}
+
+      <section className="aside-section" aria-label="已載入的 EEG 檔案">
+        <h3>檔案清單</h3>
+        {files.length === 0 ? (
+          <p className="muted small">尚未開啟 EEG 檔案。支援 EDF、BDF、BrainVision、EEGLAB 與 FIF。</p>
+        ) : (
+          <ul className="eeg-file-list">
+            {files.map((file) => {
+              const activeFile = file.fileId === activeFileId
+              return (
+                <li key={file.fileId}>
+                  <button
+                    type="button"
+                    className={`eeg-file-row${activeFile ? ' selected' : ''}`}
+                    aria-current={activeFile ? 'true' : undefined}
+                    onClick={() => selectFile(file.fileId)}
+                  >
+                    <span className="eeg-file-name">{file.name}</span>
+                    <span className="muted small">
+                      {file.format} · {file.nChannels} 通道 · {file.durationSec.toFixed(2)} 秒
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      {active ? (
+        <section className="aside-section" aria-label="通道清單">
+          <div className="section-heading">
+            <h3>通道（可見 {visibleCount}/{active.channels.length}）</h3>
+          </div>
+          <div className="channel-actions">
+            <button type="button" className="btn btn-small" onClick={showAllChannels}>
+              全部顯示
+            </button>
+            <button type="button" className="btn btn-small" onClick={hideAllChannels}>
+              全部隱藏
+            </button>
+          </div>
+          <ul className="channel-list">
+            {active.channels.map((channel) => {
+              const visible = visibleChannels[channel.name] !== false
+              const selected = selectedChannel === channel.name
+              return (
+                <li
+                  key={channel.name}
+                  className={`channel-row${selected ? ' selected' : ''}${visible ? '' : ' hidden-channel'}`}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`顯示通道 ${channel.name}`}
+                    checked={visible}
+                    onChange={() => toggleChannel(channel.name)}
+                  />
+                  <button
+                    type="button"
+                    className="channel-select"
+                    aria-pressed={selected}
+                    onClick={() => selectChannel(channel.name)}
+                  >
+                    <span className="channel-name">{channel.name}</span>
+                    <span className="channel-meta muted small">
+                      {channel.type} · {channel.unit}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  )
+}

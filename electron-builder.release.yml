@@ -1,0 +1,9 @@
+# Release packaging profile for GitHub Releases. Usage:
+#   npm run release:mac      # build artifacts locally (no upload)
+#   npm run publish:mac      # build and publish via GH_TOKEN
+# owner/repo are resolved by electron-builder from package.json "repository"
+# or the git "origin" remote.
+extends: ./electron-builder.yml
+publish:
+  - provider: github
+    releaseType: release

@@ -1,0 +1,268 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { basename, extname } from 'node:path'
+import { isRecord } from '../../shared/validation'
+import type {
+  BackendConfigState,
+  BackendConnectionStatus,
+  BackendEegAnalysisResult,
+  BackendInfo
+} from '../../shared/types'
+import { httpRequest, PacsHttpError } from '../pacs/http'
+import type { BackendConfigStore, SaveBackendConfigResult } from './config-store'
+
+export const BACKEND_HEALTH_TIMEOUT_MS = 5000
+export const BACKEND_ANALYZE_TIMEOUT_MS = 120000
+export const BACKEND_MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+const BACKEND_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+export class BackendServiceError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string
+  ) {
+    super(message)
+    this.name = 'BackendServiceError'
+  }
+}
+
+export interface BackendServiceOptions {
+  store: BackendConfigStore
+  now?: () => number
+  healthTimeoutMs?: number
+  analyzeTimeoutMs?: number
+}
+
+interface UploadPart {
+  field: 'file' | 'companions'
+  path: string
+  name: string
+}
+
+function sizeText(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  return `${Math.round(mb * 10) / 10} MB`
+}
+
+function describeHttpError(err: unknown, timeoutMs: number): string {
+  if (err instanceof PacsHttpError) {
+    if (err.code === 'TIMEOUT') return `連線逾時（${Math.round(timeoutMs / 1000)} 秒內未回應）`
+    if (err.code === 'TLS_ERROR') return `TLS 憑證驗證失敗：${err.message}`
+    return err.message
+  }
+  if (err instanceof Error && err.message !== '') return err.message
+  return '網路請求失敗'
+}
+
+function sanitizeHeaderFilename(name: string): string {
+  return name.replace(/["\r\n\\]/g, '_')
+}
+
+function buildMultipart(parts: Array<{ field: string; name: string; data: Buffer }>, boundary: string): Buffer {
+  const chunks: Buffer[] = []
+  for (const part of parts) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${part.field}"; filename="${sanitizeHeaderFilename(part.name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+        'utf8'
+      )
+    )
+    chunks.push(part.data)
+    chunks.push(Buffer.from('\r\n', 'utf8'))
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'))
+  return Buffer.concat(chunks)
+}
+
+function parseErrorDetail(body: Buffer): string {
+  try {
+    const parsed: unknown = JSON.parse(body.toString('utf8'))
+    if (isRecord(parsed)) {
+      const detail = parsed.detail
+      if (typeof detail === 'string' && detail.trim() !== '') return detail.trim()
+      if (Array.isArray(detail)) {
+        const messages = detail
+          .map((entry) => (isRecord(entry) && typeof entry.msg === 'string' ? entry.msg : ''))
+          .filter((msg) => msg !== '')
+        if (messages.length > 0) return messages.join('；')
+      }
+    }
+  } catch {
+    /* not JSON */
+  }
+  return ''
+}
+
+function toBackendInfo(raw: unknown): BackendInfo | null {
+  if (!isRecord(raw)) return null
+  if (raw.status !== 'ok') return null
+  const str = (value: unknown, fallback: string): string =>
+    typeof value === 'string' && value.trim() !== '' ? value : fallback
+  return {
+    service: str(raw.service, 'mia-backend'),
+    version: str(raw.version, ''),
+    pythonVersion: str(raw.pythonVersion, ''),
+    mneVersion: str(raw.mneVersion, ''),
+    torchVersion: str(raw.torchVersion, ''),
+    cudaAvailable: raw.cudaAvailable === true,
+    deviceName: str(raw.deviceName, 'CPU')
+  }
+}
+
+function toAnalysisResult(raw: unknown): BackendEegAnalysisResult | null {
+  if (!isRecord(raw)) return null
+  const file = raw.file
+  const engine = raw.engine
+  if (!isRecord(file) || !isRecord(engine) || !Array.isArray(raw.channels)) return null
+  if (typeof file.name !== 'string' || typeof engine.device !== 'string') return null
+  const channels = raw.channels.filter(
+    (ch): ch is Record<string, unknown> =>
+      isRecord(ch) &&
+      typeof ch.name === 'string' &&
+      typeof ch.dominantFrequencyHz === 'number' &&
+      isRecord(ch.bands) &&
+      isRecord(ch.relativeBands)
+  )
+  if (channels.length !== raw.channels.length) return null
+  return raw as unknown as BackendEegAnalysisResult
+}
+
+/**
+ * Main-process client for the remote FastAPI GPU backend on x570. All
+ * requests originate here so the renderer never sees the API token and the
+ * renderer CSP can stay `connect-src 'self'`.
+ */
+export class BackendService {
+  private readonly now: () => number
+
+  constructor(private readonly options: BackendServiceOptions) {
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  getConfig(): BackendConfigState {
+    return this.options.store.getState()
+  }
+
+  saveConfig(raw: unknown): SaveBackendConfigResult {
+    return this.options.store.save(raw)
+  }
+
+  async testConnection(): Promise<BackendConnectionStatus> {
+    const { url } = this.options.store.getConnection()
+    if (!url) {
+      return { state: 'error', message: '尚未設定遠端後端 URL，請先於設定頁輸入 x570 後端網址。' }
+    }
+    const timeoutMs = this.options.healthTimeoutMs ?? BACKEND_HEALTH_TIMEOUT_MS
+    const started = this.now()
+    try {
+      const response = await httpRequest({
+        url: `${url}/health`,
+        method: 'GET',
+        timeoutMs,
+        maxBytes: 1024 * 1024
+      })
+      const latencyMs = Math.max(0, Math.round(this.now() - started))
+      const info = toBackendInfo(JSON.parse(response.body.toString('utf8')))
+      if (response.status < 200 || response.status >= 300) {
+        const detail = parseErrorDetail(response.body)
+        return {
+          state: 'error',
+          latencyMs,
+          message: detail !== '' ? `HTTP ${response.status}：${detail}` : `後端回應 HTTP ${response.status}`
+        }
+      }
+      if (!info) return { state: 'error', latencyMs, message: '後端健康檢查回應格式無效' }
+      return { state: 'success', latencyMs, info }
+    } catch (err) {
+      return { state: 'error', message: describeHttpError(err, timeoutMs) }
+    }
+  }
+
+  async analyzeEeg(path: string): Promise<BackendEegAnalysisResult> {
+    const { url, token } = this.options.store.getConnection()
+    if (!url) {
+      throw new BackendServiceError('BACKEND_NOT_CONFIGURED', '尚未設定遠端後端 URL，請先於設定頁設定。')
+    }
+    const trimmed = path.trim()
+    if (trimmed === '') throw new BackendServiceError('VALIDATION_ERROR', '缺少 EEG 檔案路徑')
+    let stat
+    try {
+      stat = statSync(trimmed)
+    } catch {
+      throw new BackendServiceError('FILE_NOT_FOUND', `找不到 EEG 檔案：${trimmed}`)
+    }
+    if (!stat.isFile()) throw new BackendServiceError('FILE_NOT_FOUND', `路徑不是檔案：${trimmed}`)
+    if (stat.size > BACKEND_MAX_UPLOAD_BYTES) {
+      throw new BackendServiceError('BACKEND_FILE_TOO_LARGE', `檔案超過遠端上傳上限（${sizeText(BACKEND_MAX_UPLOAD_BYTES)}）`)
+    }
+
+    const parts: UploadPart[] = [{ field: 'file', path: trimmed, name: basename(trimmed) }]
+    const ext = extname(trimmed).toLowerCase()
+    const companionExts = ext === '.vhdr' ? ['.eeg', '.vmrk'] : ext === '.set' ? ['.fdt'] : []
+    const base = trimmed.slice(0, trimmed.length - ext.length)
+    for (const companionExt of companionExts) {
+      const companionPath = `${base}${companionExt}`
+      if (existsSync(companionPath)) {
+        try {
+          if (statSync(companionPath).isFile()) {
+            parts.push({ field: 'companions', path: companionPath, name: basename(companionPath) })
+          }
+        } catch {
+          /* ignore unreadable companion */
+        }
+      }
+    }
+    const totalBytes = parts.reduce((sum, part) => sum + statSync(part.path).size, 0)
+    if (totalBytes > BACKEND_MAX_UPLOAD_BYTES) {
+      throw new BackendServiceError('BACKEND_FILE_TOO_LARGE', `上傳檔案總大小超過上限（${sizeText(BACKEND_MAX_UPLOAD_BYTES)}）`)
+    }
+    const multipartParts = parts.map((part) => ({
+      field: part.field,
+      name: part.name,
+      data: readFileSync(part.path)
+    }))
+    const boundary = `----miaBoundary${randomUUID().replace(/-/g, '')}`
+    const body = buildMultipart(multipartParts, boundary)
+    const timeoutMs = this.options.analyzeTimeoutMs ?? BACKEND_ANALYZE_TIMEOUT_MS
+
+    let response
+    try {
+      response = await httpRequest({
+        url: `${url}/api/v1/eeg/analyze`,
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+        body,
+        timeoutMs,
+        maxBytes: BACKEND_MAX_RESPONSE_BYTES,
+        ...(token ? { auth: { type: 'bearer' as const, token } } : {})
+      })
+    } catch (err) {
+      const code = err instanceof PacsHttpError && err.code === 'TIMEOUT' ? 'TIMEOUT' : 'NETWORK_ERROR'
+      throw new BackendServiceError(code, describeHttpError(err, timeoutMs))
+    }
+
+    if (response.status < 200 || response.status >= 300) {
+      const detail = parseErrorDetail(response.body)
+      if (response.status === 401) {
+        throw new BackendServiceError('BACKEND_UNAUTHORIZED', detail !== '' ? `後端驗證失敗（HTTP 401）：${detail}` : '後端驗證失敗（HTTP 401）：請檢查 API Token')
+      }
+      if (response.status === 413) {
+        throw new BackendServiceError('BACKEND_FILE_TOO_LARGE', detail !== '' ? detail : '上傳檔案超過後端大小上限')
+      }
+      if (response.status === 422) {
+        throw new BackendServiceError('BACKEND_ANALYSIS_FAILED', detail !== '' ? `分析失敗：${detail}` : '分析失敗：檔案無法解析')
+      }
+      throw new BackendServiceError('HTTP_ERROR', detail !== '' ? `後端回應 HTTP ${response.status}：${detail}` : `後端回應 HTTP ${response.status}`)
+    }
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(response.body.toString('utf8'))
+    } catch {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端回應不是有效的 JSON')
+    }
+    const result = toAnalysisResult(parsed)
+    if (!result) throw new BackendServiceError('INVALID_RESPONSE', '後端分析結果格式無效')
+    return result
+  }
+}

@@ -1,0 +1,466 @@
+import type {
+  BackendConfigInput,
+  DicomRenderRequest,
+  EegSignalRequest,
+  FieldError,
+  ModuleId,
+  PacsAuthType,
+  PacsProfileInput,
+  PacsProtocol,
+  PacsQuery,
+  SettingsUpdate
+} from './types'
+import {
+  ASIDE_MAX,
+  ASIDE_MIN,
+  SIDE_PANE_MAX,
+  SIDE_PANE_MIN,
+  clampAsideWidth,
+  clampSidePaneWidth
+} from './layout'
+
+export const PACS_TIMEOUT_MIN = 1000
+export const PACS_TIMEOUT_MAX = 120000
+export const PACS_TIMEOUT_DEFAULT = 10000
+export const EEG_WINDOW_MIN = 1
+export const EEG_WINDOW_MAX = 60
+export const EEG_WINDOW_DEFAULT = 10
+export const MODULES: ModuleId[] = ['home', 'dicom', 'pacs', 'eeg', 'settings']
+
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: FieldError[] }
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+export function validateSettingsUpdate(raw: unknown): ValidationResult<SettingsUpdate> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: '設定更新必須是物件' }] }
+  const errors: FieldError[] = []
+  const value: SettingsUpdate = {}
+  const allowed = new Set(['pythonPath', 'pacsTimeoutMs', 'eegDefaultWindowSec', 'layout', 'ui'])
+
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) errors.push({ field: key, message: `不支援的設定欄位：${key}` })
+  }
+
+  if ('pythonPath' in raw) {
+    const v = raw.pythonPath
+    if (v === null) value.pythonPath = null
+    else if (typeof v === 'string') value.pythonPath = v.trim() === '' ? null : v.trim()
+    else errors.push({ field: 'pythonPath', message: 'Python 解譯器路徑必須是字串或 null' })
+  }
+
+  if ('pacsTimeoutMs' in raw) {
+    const v = raw.pacsTimeoutMs
+    if (!isFiniteNumber(v) || !Number.isInteger(v) || v < PACS_TIMEOUT_MIN || v > PACS_TIMEOUT_MAX) {
+      errors.push({
+        field: 'pacsTimeoutMs',
+        message: `PACS 逾時必須是 ${PACS_TIMEOUT_MIN}–${PACS_TIMEOUT_MAX} 之間的整數（毫秒）`
+      })
+    } else {
+      value.pacsTimeoutMs = v
+    }
+  }
+
+  if ('eegDefaultWindowSec' in raw) {
+    const v = raw.eegDefaultWindowSec
+    if (!isFiniteNumber(v) || v < EEG_WINDOW_MIN || v > EEG_WINDOW_MAX) {
+      errors.push({
+        field: 'eegDefaultWindowSec',
+        message: `EEG 預設時間視窗必須介於 ${EEG_WINDOW_MIN}–${EEG_WINDOW_MAX} 秒`
+      })
+    } else {
+      value.eegDefaultWindowSec = v
+    }
+  }
+
+  if ('layout' in raw) {
+    const l = raw.layout
+    if (!isRecord(l)) {
+      errors.push({ field: 'layout', message: '版面設定必須是物件' })
+    } else {
+      const layout: NonNullable<SettingsUpdate['layout']> = {}
+      if ('asideWidth' in l) {
+        if (!isFiniteNumber(l.asideWidth)) {
+          errors.push({ field: 'layout.asideWidth', message: `aside 寬度必須是 ${ASIDE_MIN}–${ASIDE_MAX} 的數字` })
+        } else {
+          layout.asideWidth = clampAsideWidth(l.asideWidth)
+        }
+      }
+      if ('sidePaneWidth' in l) {
+        if (!isFiniteNumber(l.sidePaneWidth)) {
+          errors.push({
+            field: 'layout.sidePaneWidth',
+            message: `side pane 寬度必須是 ${SIDE_PANE_MIN}–${SIDE_PANE_MAX} 的數字`
+          })
+        } else {
+          layout.sidePaneWidth = clampSidePaneWidth(l.sidePaneWidth)
+        }
+      }
+      if ('sidePaneCollapsed' in l) {
+        if (typeof l.sidePaneCollapsed !== 'boolean') {
+          errors.push({ field: 'layout.sidePaneCollapsed', message: 'side pane 收合狀態必須是布林值' })
+        } else {
+          layout.sidePaneCollapsed = l.sidePaneCollapsed
+        }
+      }
+      for (const key of Object.keys(l)) {
+        if (!['asideWidth', 'sidePaneWidth', 'sidePaneCollapsed'].includes(key)) {
+          errors.push({ field: `layout.${key}`, message: `不支援的版面欄位：${key}` })
+        }
+      }
+      if (Object.keys(layout).length > 0) value.layout = layout
+    }
+  }
+
+  if ('ui' in raw) {
+    const u = raw.ui
+    if (!isRecord(u)) {
+      errors.push({ field: 'ui', message: 'UI 設定必須是物件' })
+    } else {
+      const ui: NonNullable<SettingsUpdate['ui']> = {}
+      if ('lastModule' in u) {
+        if (typeof u.lastModule !== 'string' || !MODULES.includes(u.lastModule as ModuleId)) {
+          errors.push({ field: 'ui.lastModule', message: '未知的模組識別碼' })
+        } else {
+          ui.lastModule = u.lastModule as ModuleId
+        }
+      }
+      for (const key of Object.keys(u)) {
+        if (key !== 'lastModule') errors.push({ field: `ui.${key}`, message: `不支援的 UI 欄位：${key}` })
+      }
+      if (Object.keys(ui).length > 0) value.ui = ui
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors }
+  if (Object.keys(value).length === 0) {
+    return { ok: false, errors: [{ field: '', message: '沒有可更新的設定欄位' }] }
+  }
+  return { ok: true, value }
+}
+
+export interface ValidatedPacsProfile {
+  input: PacsProfileInput
+  keepExistingSecret: boolean
+}
+
+const AUTH_TYPES: PacsAuthType[] = ['none', 'basic', 'bearer']
+const PROTOCOLS: PacsProtocol[] = ['dicomweb', 'dimse']
+
+export function validatePacsProfileInput(
+  raw: unknown,
+  options: { hasExistingSecret?: boolean } = {}
+): ValidationResult<ValidatedPacsProfile> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: '伺服器設定必須是物件' }] }
+  const errors: FieldError[] = []
+  const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+  if (name.length === 0) errors.push({ field: 'name', message: '請輸入伺服器名稱' })
+  if (name.length > 80) errors.push({ field: 'name', message: '名稱不可超過 80 個字元' })
+
+  const protocol = raw.protocol
+  if (typeof protocol !== 'string' || !PROTOCOLS.includes(protocol as PacsProtocol)) {
+    errors.push({ field: 'protocol', message: '協定類型必須是 dicomweb 或 dimse' })
+    return { ok: false, errors }
+  }
+
+  const input: PacsProfileInput = {
+    name,
+    protocol: protocol as PacsProtocol
+  }
+  if (typeof raw.id === 'string' && raw.id.trim() !== '') input.id = raw.id.trim()
+
+  let keepExistingSecret = false
+  const rawSecret = typeof raw.secret === 'string' ? raw.secret : ''
+
+  if (protocol === 'dicomweb') {
+    const baseUrl = typeof raw.baseUrl === 'string' ? raw.baseUrl.trim() : ''
+    let urlValid = false
+    if (baseUrl.length === 0) {
+      errors.push({ field: 'baseUrl', message: '請輸入 DICOMweb Base URL' })
+    } else {
+      try {
+        const url = new URL(baseUrl)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+          errors.push({ field: 'baseUrl', message: 'Base URL 必須以 http:// 或 https:// 開頭' })
+        } else {
+          urlValid = true
+        }
+      } catch {
+        errors.push({ field: 'baseUrl', message: 'Base URL 格式無效，需包含 http:// 或 https://' })
+      }
+    }
+    if (urlValid) input.baseUrl = baseUrl.replace(/\/+$/, '')
+
+    const authType = (raw.authType ?? 'none') as PacsAuthType
+    if (!AUTH_TYPES.includes(authType)) {
+      errors.push({ field: 'authType', message: '驗證方式必須是 none、basic 或 bearer' })
+    } else {
+      input.authType = authType
+      if (authType === 'basic') {
+        const username = typeof raw.username === 'string' ? raw.username.trim() : ''
+        if (username.length === 0) errors.push({ field: 'username', message: 'Basic 驗證需要使用者名稱' })
+        input.username = username
+        if (rawSecret !== '') input.secret = rawSecret
+        else keepExistingSecret = Boolean(options.hasExistingSecret)
+      } else if (authType === 'bearer') {
+        if (rawSecret !== '') input.secret = rawSecret
+        else if (options.hasExistingSecret) keepExistingSecret = true
+        else errors.push({ field: 'secret', message: 'Bearer 驗證需要 Token' })
+      }
+    }
+    if (typeof raw.verifyTls === 'boolean') input.verifyTls = raw.verifyTls
+    else input.verifyTls = true
+  } else {
+    const host = typeof raw.host === 'string' ? raw.host.trim() : ''
+    if (host.length === 0) {
+      errors.push({ field: 'host', message: '請輸入 PACS 主機位址' })
+    } else if (/\s/.test(host) || /^[a-z]+:\/\//i.test(host)) {
+      errors.push({ field: 'host', message: '主機位址不可包含空白或協定前綴' })
+    } else {
+      input.host = host
+    }
+    const port = raw.port
+    if (!isFiniteNumber(port) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      errors.push({ field: 'port', message: 'Port 必須是 1–65535 的整數' })
+    } else {
+      input.port = port
+    }
+    const called = typeof raw.calledAeTitle === 'string' ? raw.calledAeTitle.trim() : ''
+    if (called.length === 0 || called.length > 16) {
+      errors.push({ field: 'calledAeTitle', message: 'Called AE Title 長度需為 1–16 個字元' })
+    } else {
+      input.calledAeTitle = called
+    }
+    const calling = typeof raw.callingAeTitle === 'string' ? raw.callingAeTitle.trim() : ''
+    if (calling.length === 0 || calling.length > 16) {
+      errors.push({ field: 'callingAeTitle', message: 'Calling AE Title 長度需為 1–16 個字元' })
+    } else {
+      input.callingAeTitle = calling
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors }
+  return { ok: true, value: { input, keepExistingSecret } }
+}
+
+export function validateDicomRenderRequest(raw: unknown): ValidationResult<DicomRenderRequest> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: '渲染請求必須是物件' }] }
+  const errors: FieldError[] = []
+  const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId.trim() : ''
+  if (instanceId.length === 0) errors.push({ field: 'instanceId', message: '缺少 instanceId' })
+  const value: DicomRenderRequest = { instanceId }
+  if (raw.frame !== undefined) {
+    if (!isFiniteNumber(raw.frame) || !Number.isInteger(raw.frame) || raw.frame < 0) {
+      errors.push({ field: 'frame', message: 'frame 必須是非負整數' })
+    } else value.frame = raw.frame
+  }
+  if (raw.windowCenter !== undefined) {
+    if (!isFiniteNumber(raw.windowCenter)) errors.push({ field: 'windowCenter', message: 'windowCenter 必須是數字' })
+    else value.windowCenter = raw.windowCenter
+  }
+  if (raw.windowWidth !== undefined) {
+    if (!isFiniteNumber(raw.windowWidth) || raw.windowWidth <= 0) {
+      errors.push({ field: 'windowWidth', message: 'windowWidth 必須是大於 0 的數字' })
+    } else value.windowWidth = raw.windowWidth
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value }
+}
+
+export function validateEegSignalRequest(raw: unknown): ValidationResult<EegSignalRequest> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: '訊號請求必須是物件' }] }
+  const errors: FieldError[] = []
+  const fileId = typeof raw.fileId === 'string' ? raw.fileId.trim() : ''
+  if (fileId.length === 0) errors.push({ field: 'fileId', message: '缺少 fileId' })
+  const channels = Array.isArray(raw.channels) ? raw.channels.filter((c): c is string => typeof c === 'string') : null
+  if (!channels || channels.length !== (raw.channels as unknown[]).length) {
+    errors.push({ field: 'channels', message: 'channels 必須是字串陣列' })
+  } else if (channels.length > 512) {
+    errors.push({ field: 'channels', message: '通道數量過多' })
+  }
+  const t0 = raw.t0
+  const t1 = raw.t1
+  if (!isFiniteNumber(t0) || t0 < 0) errors.push({ field: 't0', message: 't0 必須是非負數字' })
+  if (!isFiniteNumber(t1)) errors.push({ field: 't1', message: 't1 必須是數字' })
+  else if (isFiniteNumber(t0) && t1 <= t0) errors.push({ field: 't1', message: 't1 必須大於 t0' })
+  const widthPx = raw.widthPx
+  if (!isFiniteNumber(widthPx) || !Number.isInteger(widthPx) || widthPx < 1 || widthPx > 8192) {
+    errors.push({ field: 'widthPx', message: 'widthPx 必須是 1–8192 的整數' })
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      fileId,
+      channels: channels as string[],
+      t0: t0 as number,
+      t1: t1 as number,
+      widthPx: widthPx as number
+    }
+  }
+}
+
+export function validatePacsQuery(raw: unknown): ValidationResult<PacsQuery> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: '查詢條件必須是物件' }] }
+  const errors: FieldError[] = []
+  const value: PacsQuery = {}
+  const textKeys = ['patientName', 'patientId', 'modality', 'accessionNumber', 'studyDescription'] as const
+  for (const key of textKeys) {
+    const v = raw[key]
+    if (v === undefined || v === null) continue
+    if (typeof v !== 'string') {
+      errors.push({ field: key, message: `${key} 必須是字串` })
+      continue
+    }
+    const trimmed = v.trim()
+    if (trimmed.length > 128) {
+      errors.push({ field: key, message: `${key} 過長` })
+      continue
+    }
+    if (trimmed !== '') value[key] = trimmed
+  }
+  for (const key of ['studyDateFrom', 'studyDateTo'] as const) {
+    const v = raw[key]
+    if (v === undefined || v === null) continue
+    if (typeof v !== 'string') {
+      errors.push({ field: key, message: `${key} 必須是字串` })
+      continue
+    }
+    const trimmed = v.trim()
+    if (trimmed === '') continue
+    if (!/^\d{8}$/.test(trimmed)) {
+      errors.push({ field: key, message: '日期格式須為 YYYYMMDD' })
+      continue
+    }
+    value[key] = trimmed
+  }
+  if (value.studyDateFrom && value.studyDateTo && value.studyDateFrom > value.studyDateTo) {
+    errors.push({ field: 'studyDate', message: '開始日期不可晚於結束日期' })
+  }
+  for (const key of Object.keys(raw)) {
+    if (!['patientName', 'patientId', 'modality', 'accessionNumber', 'studyDescription', 'studyDateFrom', 'studyDateTo'].includes(key)) {
+      errors.push({ field: key, message: `不支援的查詢欄位：${key}` })
+    }
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value }
+}
+
+export const UPDATE_FEED_URL_MAX_LENGTH = 2048
+
+/** Validate the self-hosted update feed URL; empty string clears the saved value. */
+export function validateUpdateFeedUrl(raw: unknown): ValidationResult<string | null> {
+  if (typeof raw !== 'string') {
+    return { ok: false, errors: [{ field: 'url', message: '更新來源 URL 必須是字串' }] }
+  }
+  const trimmed = raw.trim()
+  if (trimmed === '') return { ok: true, value: null }
+  if (trimmed.length > UPDATE_FEED_URL_MAX_LENGTH) {
+    return {
+      ok: false,
+      errors: [{ field: 'url', message: `更新來源 URL 不可超過 ${UPDATE_FEED_URL_MAX_LENGTH} 個字元` }]
+    }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return {
+      ok: false,
+      errors: [{ field: 'url', message: '更新來源 URL 格式無效，需以 http:// 或 https:// 開頭' }]
+    }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, errors: [{ field: 'url', message: '更新來源 URL 僅支援 http:// 或 https://' }] }
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return { ok: false, errors: [{ field: 'url', message: '更新來源 URL 不可包含帳號或密碼' }] }
+  }
+  return { ok: true, value: trimmed.replace(/\/+$/, '') }
+}
+
+export const BACKEND_URL_MAX_LENGTH = 2048
+export const BACKEND_TOKEN_MAX_LENGTH = 4096
+
+/** Validate the remote backend URL; an empty string means "clear configuration". */
+export function validateBackendUrl(raw: unknown): ValidationResult<string | null> {
+  if (typeof raw !== 'string') {
+    return { ok: false, errors: [{ field: 'url', message: 'Backend URL 必須是字串' }] }
+  }
+  const trimmed = raw.trim()
+  if (trimmed === '') return { ok: true, value: null }
+  if (trimmed.length > BACKEND_URL_MAX_LENGTH) {
+    return { ok: false, errors: [{ field: 'url', message: `Backend URL 不可超過 ${BACKEND_URL_MAX_LENGTH} 個字元` }] }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return {
+      ok: false,
+      errors: [{ field: 'url', message: 'Backend URL 格式無效，需以 http:// 或 https:// 開頭，例如 http://x570:8787' }]
+    }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      errors: [{ field: 'url', message: 'Backend URL 僅支援 http:// 或 https://' }]
+    }
+  }
+  return { ok: true, value: trimmed.replace(/\/+$/, '') }
+}
+
+export function validateBackendConfigInput(
+  raw: unknown
+): ValidationResult<Omit<BackendConfigInput, 'url'> & { url: string | null }> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: '後端設定必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  const urlResult = validateBackendUrl(raw.url)
+  if (!urlResult.ok) errors.push(...urlResult.errors)
+
+  let clearToken = false
+  if ('clearToken' in raw && raw.clearToken !== undefined) {
+    if (typeof raw.clearToken !== 'boolean') {
+      errors.push({ field: 'clearToken', message: 'clearToken 必須是布林值' })
+    } else {
+      clearToken = raw.clearToken
+    }
+  }
+
+  let token: string | undefined
+  if ('token' in raw && raw.token !== undefined && raw.token !== null) {
+    if (typeof raw.token !== 'string') {
+      errors.push({ field: 'token', message: 'API Token 必須是字串' })
+    } else {
+      const trimmedToken = raw.token.trim()
+      if (trimmedToken.length > BACKEND_TOKEN_MAX_LENGTH) {
+        errors.push({ field: 'token', message: `API Token 不可超過 ${BACKEND_TOKEN_MAX_LENGTH} 個字元` })
+      } else if (trimmedToken !== '') {
+        token = trimmedToken
+      }
+    }
+  }
+  if (clearToken && token !== undefined) {
+    errors.push({ field: 'token', message: '不可同時提供新 Token 與清除 Token' })
+  }
+  if (errors.length > 0) return { ok: false, errors }
+
+  const value: Omit<BackendConfigInput, 'url'> & { url: string | null } = {
+    url: urlResult.ok ? urlResult.value : null
+  }
+  if (token !== undefined) value.token = token
+  if (clearToken) value.clearToken = true
+  return { ok: true, value }
+}
+
+export function validateIdString(raw: unknown, field = 'id'): ValidationResult<string> {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return { ok: false, errors: [{ field, message: `${field} 必須是非空字串` }] }
+  }
+  return { ok: true, value: raw }
+}
