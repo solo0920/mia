@@ -150,8 +150,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
    npm run dist:mac:x64       # 指定 Intel
    ```
 
-   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。DMG 安裝視窗使用 `build/background.png`（540×220），App 圖示與 Applications 連結位於 y=92、水平對稱，上方留白約 52px。由於這是未簽章（或 ad-hoc）版本：
-   - 安裝／開啟 dmg 後將 App 拖到「應用程式」；首次開啟若被 Gatekeeper 阻擋，於 Finder 對 App 按右鍵「打開」，或執行 `xattr -dr com.apple.quarantine "/Applications/MIA Workstation.app"`。
+   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。DMG 安裝視窗使用 `build/background.png`（540×220），App 圖示與 Applications 連結位於 y=92、水平對稱，上方留白約 52px。由於這是未簽章（ad-hoc，`mac.identity: "-"`）版本，未提供 Developer ID 憑證時 electron-builder 會以 ad-hoc 簽署整個 App 與巢狀 framework（含 allow-jit、allow-unsigned-executable-memory、disable-library-validation entitlements），避免 Apple Silicon 出現「app has been modified or damaged」：
+   - 安裝／開啟 dmg 後將 App 拖到「應用程式」，出現提示選「替換」；首次開啟若被 Gatekeeper 阻擋，於 Finder 對 App 按右鍵「打開」，或執行 `xattr -dr com.apple.quarantine "/Applications/MIA Workstation.app"`。
    - .zip 可用於解壓縮替換（亦為自動更新 feed 的 mac 產物）。
 
 3. **Developer ID 簽章與公證（選用，未來啟用 macOS 自動更新時需要）**：準備 Apple Developer ID Application 憑證與公證金鑰，於環境設定 `CSC_LINK`、`CSC_KEY_PASSWORD`，以及 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 後再執行 `npm run dist:mac`。electron-builder 會簽章並公證；簽章後的 App 才會在更新流程中被判斷為可使用 electron-updater 自動安裝。
@@ -190,7 +190,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
   - 舊版 MBP App（0.1.0 或尚未含 GitHub 來源解析與中繼資料重新導向的建置）：請先從 GitHub Releases 頁面手動下載 `MIA-Workstation-<version>-arm64.dmg`（或 zip）並替換 `/Applications/MIA Workstation.app` 一次；安裝含 GitHub 來源的新版（0.2.0 起）後，後續啟動／手動檢查即可直接向 GitHub Releases 更新。
   - 若新封裝為 GitHub 來源但 `<userData>/mia-update.json` 仍留有舊的 `<已設定後端 URL>/updates`（x570），App 會忽略該舊值並使用 GitHub Releases；其他自訂 URL 或 `MIA_UPDATE_FEED_URL` 仍可覆蓋。
 - **由 GitHub Actions 自動建置與發佈 macOS 版本**
-  - `.github/workflows/release-macos.yml`：推送 `v*` 標籤或手動 `workflow_dispatch` 時，在 GitHub-hosted macOS runner 以 Node.js 22 執行 `npm ci` 與 `npm run release:mac:arm64`（`--publish never`，只建置產物）。
+  - `.github/workflows/release-macos.yml`：推送 `v*` 標籤或手動 `workflow_dispatch` 時，在 GitHub-hosted macOS runner 以 Node.js 22 執行 `npm ci`、`npm run build` 與 `npx electron-builder --config electron-builder.release.yml --mac --arm64 --publish never`；未設定 `CSC_LINK` 時使用 `electron-builder.yml` 的 `mac.identity: "-"` 做 ad-hoc 簽章，設定 `CSC_LINK` 時改加 `--config.mac.identity=` 使用 Developer ID 憑證。
+  - 建置後執行 `Verify macOS code signature`（`codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/MIA Workstation.app"`），簽章無效即失敗不發佈。
   - 接著 workflow 以 `GITHUB_TOKEN`（`contents: write`）執行 `Clean duplicate GitHub Releases`（同一 tag 若有多個 Release，只保留附件數最多者並刪除其餘）與 `gh release create/upload --clobber`，建立唯一已發佈的 GitHub Release 並上傳 `latest-mac.yml`、`MIA-Workstation-<version>-arm64.dmg`、`MIA-Workstation-<version>-arm64.zip` 與 zip blockmap；推送標籤時會先驗證 `v<package.json version>` 與標籤完全相同，不一致時失敗且不發佈。
   - 發佈新版本流程（不需在 MBP 本機建置，也不需上傳 x570）：
 
@@ -207,7 +208,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
     Workflow 完成後，GitHub Releases 頁面會出現對應版本與附件；已安裝 0.2.0 以上的 App 下次啟動（或手動「說明 → 檢查更新…」）會看到新版本提示。也可在 GitHub Actions 頁面手動執行 `Release macOS`（使用目前 `package.json` 版本）。
   - 本機建置備援：`npm run release:mac` 或 `npm run release:mac:arm64` 只在 `dist/` 產生產物（`--publish never`）；直接由 electron-builder 發佈的 `publish:mac` 已移除（會競爭建立重複 Release），本機發佈請使用 `gh release create/upload --clobber`。
-  - **Developer ID 簽章與公證（選用）**：在 GitHub repo 的 **Settings → Secrets and variables → Actions** 加入 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；workflow 會自動傳入 electron-builder 簽章與公證（需 Apple Developer Program 的 Developer ID Application 憑證）。未設定時仍會建置並發佈未簽章 App，更新下載完成後顯示手動引導（「開啟下載位置」替換 App）。
+  - **Developer ID 簽章與公證（選用）**：在 GitHub repo 的 **Settings → Secrets and variables → Actions** 加入 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；workflow 會自動傳入 electron-builder 簽章與公證（需 Apple Developer Program 的 Developer ID Application 憑證）。未設定時仍會建置並發佈 ad-hoc 簽章 App（有效簽章但未公證，首次開啟需右鍵「打開」或移除 quarantine），更新下載完成後顯示手動引導（「開啟下載位置」替換 App）。
 - **選用自架 generic 靜態來源（x570 `/updates` 後備）**
   - 仍可在更新對話框輸入任何放有 `latest*.yml` 的目錄 URL（例如 `http://x570:8787/updates`），或以 `MIA_UPDATE_FEED_URL=http://x570:8787/updates` 啟動 App 覆蓋；x570 FastAPI 的 `GET /updates/{filename}` 與 `./updates:/data/updates:ro` 掛載維持不變，作為不依賴 GitHub 的自架替代方案。
   - 目錄結構：

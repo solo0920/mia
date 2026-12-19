@@ -64,7 +64,18 @@ jobs:
           write_env APPLE_TEAM_ID "$APPLE_TEAM_ID_VALUE"
 
       - name: Build macOS release artifacts
-        run: npm run release:mac:arm64
+        run: |
+          npm run build
+          builder_args=(--config electron-builder.release.yml --mac --arm64 --publish never)
+          if [ -n "${CSC_LINK:-}" ]; then
+            builder_args+=(--config.mac.identity=)
+          fi
+          npx electron-builder "${builder_args[@]}"
+
+      - name: Verify macOS code signature
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/MIA Workstation.app"
+          codesign -dv --verbose=4 "dist/mac-arm64/MIA Workstation.app" 2>&1 | grep -E "Identifier=|Signature=|Authority=|TeamIdentifier=" || true
 
       - name: Clean duplicate GitHub Releases
         env:

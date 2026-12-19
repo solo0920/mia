@@ -23,6 +23,9 @@ mac:
     - zip
   category: public.app-category.medical
   artifactName: MIA-Workstation-${version}-${arch}.${ext}
+  # Ad-hoc sign when no Developer ID certificate is configured; workflow
+  # overrides this with --config.mac.identity= when CSC_LINK is provided.
+  identity: "-"
 dmg:
   # Window size comes from build/background.png (540x220). Both icons sit on
   # the vertical center line and align with the background arrow; the top

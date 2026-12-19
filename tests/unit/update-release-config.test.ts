@@ -20,6 +20,7 @@ describe('electron-builder release configuration', () => {
     expect(base).toContain('nsis')
     expect(base).toContain('AppImage')
     expect(base).toMatch(/mac:[\s\S]*- dmg[\s\S]*- zip/)
+    expect(base).toMatch(/mac:[\s\S]*identity:\s*['"]-['"]/)
   })
 
   it('defines local release scripts without direct electron-builder publishing', () => {
@@ -63,7 +64,13 @@ describe('electron-builder release configuration', () => {
     expect(workflow).toContain('persist-credentials: false')
     expect(workflow).toContain('package.json')
     expect(workflow).toContain('npm ci')
-    expect(workflow).toContain('npm run release:mac:arm64')
+    expect(workflow).toContain('npm run build')
+    expect(workflow).toContain('electron-builder.release.yml')
+    expect(workflow).toContain('--mac')
+    expect(workflow).toContain('--arm64')
+    expect(workflow).toContain('--publish never')
+    expect(workflow).toContain('--config.mac.identity=')
+    expect(workflow).toContain('codesign --verify --deep --strict')
     expect(workflow).not.toContain('npm run publish:mac')
     expect(workflow).toContain('Clean duplicate GitHub Releases')
     expect(workflow).toContain('gh release create')
