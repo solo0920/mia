@@ -151,7 +151,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
    npm run dist:mac:x64       # 指定 Intel
    ```
 
-   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。DMG 安裝視窗使用 `build/background.png`（540×300），App 圖示與 Applications 連結水平對稱、垂直置中。由於這是未簽章（或 ad-hoc）版本：
+   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。DMG 安裝視窗使用 `build/background.png`（540×220），App 圖示與 Applications 連結位於 y=92、水平對稱，上方留白約 52px。由於這是未簽章（或 ad-hoc）版本：
    - 安裝／開啟 dmg 後將 App 拖到「應用程式」；首次開啟若被 Gatekeeper 阻擋，於 Finder 對 App 按右鍵「打開」，或執行 `xattr -dr com.apple.quarantine "/Applications/MIA Workstation.app"`。
    - .zip 可用於解壓縮替換（亦為自動更新 feed 的 mac 產物）。
 

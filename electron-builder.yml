@@ -24,14 +24,15 @@ mac:
   category: public.app-category.medical
   artifactName: MIA-Workstation-${version}-${arch}.${ext}
 dmg:
-  # Window size comes from build/background.png (540x300). Both icons sit on
-  # the vertical center line and align with the background arrow.
+  # Window size comes from build/background.png (540x220). Both icons sit on
+  # the vertical center line and align with the background arrow; the top
+  # whitespace is half of the 0.2.1 layout.
   contents:
     - x: 130
-      y: 143
+      y: 92
       type: file
     - x: 410
-      y: 143
+      y: 92
       type: link
       path: /Applications
 linux:
