@@ -23,6 +23,17 @@ mac:
     - zip
   category: public.app-category.medical
   artifactName: MIA-Workstation-${version}-${arch}.${ext}
+dmg:
+  # Window size comes from build/background.png (540x300). Both icons sit on
+  # the vertical center line and align with the background arrow.
+  contents:
+    - x: 130
+      y: 143
+      type: file
+    - x: 410
+      y: 143
+      type: link
+      path: /Applications
 linux:
   target:
     - AppImage

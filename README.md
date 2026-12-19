@@ -151,7 +151,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
    npm run dist:mac:x64       # 指定 Intel
    ```
 
-   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。由於這是未簽章（或 ad-hoc）版本：
+   產出位於 `dist/`：`MIA-Workstation-<version>-<arch>.dmg` 與 `.zip`（electron-builder mac target 為 dmg + zip）。DMG 安裝視窗使用 `build/background.png`（540×300），App 圖示與 Applications 連結水平對稱、垂直置中。由於這是未簽章（或 ad-hoc）版本：
    - 安裝／開啟 dmg 後將 App 拖到「應用程式」；首次開啟若被 Gatekeeper 阻擋，於 Finder 對 App 按右鍵「打開」，或執行 `xattr -dr com.apple.quarantine "/Applications/MIA Workstation.app"`。
    - .zip 可用於解壓縮替換（亦為自動更新 feed 的 mac 產物）。
 
@@ -233,7 +233,7 @@ npm run typecheck && npm test && npm run backend:test && npm run build && npm ru
 npx electron-builder --dir
 ```
 
-- **測試**：43 個 Vitest 測試檔、362 個測試（`tests/unit`、`tests/integration`、`tests/renderer`）與 13 個 Python pytest 測試（`backend/tests/test_server.py`）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
+- **測試**：44 個 Vitest 測試檔、364 個測試（`tests/unit`、`tests/integration`、`tests/renderer`）與 13 個 Python pytest 測試（`backend/tests/test_server.py`）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
 - **E2E（`tests/e2e/run-e2e.mjs`）**：使用 Playwright 的 `_electron` 驅動**實際建置後的 Electron 應用程式**，啟動參數為 `--no-sandbox --ozone-platform=headless --disable-gpu`，不需要 X display 或 Xvfb。E2E 會先啟動：
   - 真實 FastAPI/PyTorch 後端（`uvicorn backend.server.app:app`，隨機 port、`MIA_BACKEND_API_TOKEN`、`MIA_BACKEND_UPDATES_DIR` 指向測試用 updates 目錄）；
   - 透過後端 `/updates` 託管 `latest-linux.yml` 與假 AppImage（版本與目前 App 相同／9.9.9）；
