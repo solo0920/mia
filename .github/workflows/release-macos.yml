@@ -63,7 +63,61 @@ jobs:
           write_env APPLE_APP_SPECIFIC_PASSWORD "$APPLE_APP_SPECIFIC_PASSWORD_VALUE"
           write_env APPLE_TEAM_ID "$APPLE_TEAM_ID_VALUE"
 
-      - name: Build and publish macOS release
-        run: npm run publish:mac
+      - name: Build macOS release artifacts
+        run: npm run release:mac:arm64
+
+      - name: Clean duplicate GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process')
+          const { readFileSync, unlinkSync } = require('node:fs')
+
+          const repo = process.env.GITHUB_REPOSITORY
+          const releases = JSON.parse(readFileSync('releases.json', 'utf8'))
+          const byTag = new Map()
+          for (const release of releases) {
+            if (release.draft) continue
+            const list = byTag.get(release.tag_name) ?? []
+            list.push(release)
+            byTag.set(release.tag_name, list)
+          }
+
+          for (const [tag, items] of byTag) {
+            if (items.length <= 1) continue
+            const score = (release) => (release.assets?.length ?? 0) * 1e12 + release.id
+            const keep = items.reduce((best, item) => (score(item) > score(best) ? item : best))
+            for (const release of items) {
+              if (release.id === keep.id) continue
+              const count = release.assets?.length ?? 0
+              console.log(`Deleting duplicate release ${release.id} for ${tag} (${count} assets); keeping ${keep.id}`)
+              execFileSync(
+                'gh',
+                ['api', '-X', 'DELETE', `repos/${repo}/releases/${release.id}`],
+                { stdio: 'inherit' }
+              )
+            }
+          }
+          unlinkSync('releases.json')
+          NODE
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v${version}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "MIA Workstation ${tag#v}" \
+              --notes "MIA Workstation ${tag#v}" \
+              --target "${GITHUB_SHA}"
+          fi
+          gh release upload "$tag" \
+            dist/latest-mac.yml \
+            "dist/MIA-Workstation-${version}-arm64.dmg" \
+            "dist/MIA-Workstation-${version}-arm64.zip" \
+            "dist/MIA-Workstation-${version}-arm64.zip.blockmap" \
+            --clobber

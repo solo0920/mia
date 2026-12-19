@@ -63,8 +63,7 @@ python3 -m venv .venv
 | `npm run package` | 建置並使用 electron-builder 產生目前平台未封裝目錄（`dist/<platform>-unpacked/`）。 |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | 建置並產生各平台安裝檔（dmg/zip、NSIS、AppImage/deb）。 |
 | `npm run dist:mac:x64` / `dist:mac:arm64` | 指定 macOS 架構產出 dmg/zip。 |
-| `npm run release:mac` / `release:win` / `release:linux` | 以 `electron-builder.release.yml`（GitHub publish provider）產出安裝檔與 `latest*.yml` 更新中繼資料；只建置不發佈（`--publish never`）。 |
-| `npm run publish:mac` | 建置 macOS arm64 並以 `--publish always` 發佈 GitHub Release（需 `GH_TOKEN`）；GitHub Actions workflow 亦呼叫此腳本。 |
+| `npm run release:mac` / `release:mac:arm64` / `release:win` / `release:linux` | 以 `electron-builder.release.yml`（GitHub publish provider）產出安裝檔與 `latest*.yml` 更新中繼資料；只建置不發佈（`--publish never`），GitHub Release 由 workflow 以 `gh` CLI 發佈。 |
 
 ## 遠端 GPU 後端（x570）與 Docker 開發
 
@@ -191,8 +190,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
   - 舊版 MBP App（0.1.0 或尚未含 GitHub 來源解析與中繼資料重新導向的建置）：請先從 GitHub Releases 頁面手動下載 `MIA-Workstation-<version>-arm64.dmg`（或 zip）並替換 `/Applications/MIA Workstation.app` 一次；安裝含 GitHub 來源的新版（0.2.0 起）後，後續啟動／手動檢查即可直接向 GitHub Releases 更新。
   - 若新封裝為 GitHub 來源但 `<userData>/mia-update.json` 仍留有舊的 `<已設定後端 URL>/updates`（x570），App 會忽略該舊值並使用 GitHub Releases；其他自訂 URL 或 `MIA_UPDATE_FEED_URL` 仍可覆蓋。
 - **由 GitHub Actions 自動建置與發佈 macOS 版本**
-  - `.github/workflows/release-macos.yml`：推送 `v*` 標籤或手動 `workflow_dispatch` 時，在 GitHub-hosted macOS runner 以 Node.js 22 執行 `npm ci` 與 `npm run publish:mac`（`npm run build && electron-builder --config electron-builder.release.yml --mac --arm64 --publish always`）。
-  - Workflow 使用 `GITHUB_TOKEN`（`permissions: contents: write`）建立已發佈的 GitHub Release，上傳 `latest-mac.yml`、`MIA-Workstation-<version>-arm64-mac.zip` 與 dmg；推送標籤時會先驗證 `v<package.json version>` 與標籤完全相同，不一致時失敗且不發佈。
+  - `.github/workflows/release-macos.yml`：推送 `v*` 標籤或手動 `workflow_dispatch` 時，在 GitHub-hosted macOS runner 以 Node.js 22 執行 `npm ci` 與 `npm run release:mac:arm64`（`--publish never`，只建置產物）。
+  - 接著 workflow 以 `GITHUB_TOKEN`（`contents: write`）執行 `Clean duplicate GitHub Releases`（同一 tag 若有多個 Release，只保留附件數最多者並刪除其餘）與 `gh release create/upload --clobber`，建立唯一已發佈的 GitHub Release 並上傳 `latest-mac.yml`、`MIA-Workstation-<version>-arm64.dmg`、`MIA-Workstation-<version>-arm64.zip` 與 zip blockmap；推送標籤時會先驗證 `v<package.json version>` 與標籤完全相同，不一致時失敗且不發佈。
   - 發佈新版本流程（不需在 MBP 本機建置，也不需上傳 x570）：
 
     ```bash
@@ -207,7 +206,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
     ```
 
     Workflow 完成後，GitHub Releases 頁面會出現對應版本與附件；已安裝 0.2.0 以上的 App 下次啟動（或手動「說明 → 檢查更新…」）會看到新版本提示。也可在 GitHub Actions 頁面手動執行 `Release macOS`（使用目前 `package.json` 版本）。
-  - 本機建置／發佈備援：`npm run release:mac` 只在 `dist/` 產生產物（`--publish never`）；`GH_TOKEN=<token> npm run publish:mac` 可由 MBP 直接發佈 GitHub Release。
+  - 本機建置備援：`npm run release:mac` 或 `npm run release:mac:arm64` 只在 `dist/` 產生產物（`--publish never`）；直接由 electron-builder 發佈的 `publish:mac` 已移除（會競爭建立重複 Release），本機發佈請使用 `gh release create/upload --clobber`。
   - **Developer ID 簽章與公證（選用）**：在 GitHub repo 的 **Settings → Secrets and variables → Actions** 加入 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；workflow 會自動傳入 electron-builder 簽章與公證（需 Apple Developer Program 的 Developer ID Application 憑證）。未設定時仍會建置並發佈未簽章 App，更新下載完成後顯示手動引導（「開啟下載位置」替換 App）。
 - **選用自架 generic 靜態來源（x570 `/updates` 後備）**
   - 仍可在更新對話框輸入任何放有 `latest*.yml` 的目錄 URL（例如 `http://x570:8787/updates`），或以 `MIA_UPDATE_FEED_URL=http://x570:8787/updates` 啟動 App 覆蓋；x570 FastAPI 的 `GET /updates/{filename}` 與 `./updates:/data/updates:ro` 掛載維持不變，作為不依賴 GitHub 的自架替代方案。
@@ -219,7 +218,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
       latest-mac.yml         # macOS 中繼資料（zip）
       latest-linux.yml       # Linux 中繼資料（AppImage）
       MIA-Workstation-0.2.0-setup.exe
-      MIA-Workstation-0.2.0-arm64-mac.zip
+      MIA-Workstation-0.2.0-arm64.zip
       MIA-Workstation-0.2.0-x86_64.AppImage
     ```
 

@@ -22,7 +22,7 @@ describe('electron-builder release configuration', () => {
     expect(base).toMatch(/mac:[\s\S]*- dmg[\s\S]*- zip/)
   })
 
-  it('defines local release scripts for all platforms and a GitHub publish script for macOS arm64', () => {
+  it('defines local release scripts without direct electron-builder publishing', () => {
     const pkg = JSON.parse(read('package.json')) as {
       scripts: Record<string, string>
       dependencies: Record<string, string>
@@ -39,13 +39,14 @@ describe('electron-builder release configuration', () => {
       expect(script).toContain(flag)
       expect(script).toContain('--publish never')
     }
-    const publishMac = pkg.scripts['publish:mac']
-    expect(publishMac).toBeTruthy()
-    expect(publishMac).toContain('npm run build')
-    expect(publishMac).toContain('--config electron-builder.release.yml')
-    expect(publishMac).toContain('--mac')
-    expect(publishMac).toContain('--arm64')
-    expect(publishMac).toContain('--publish always')
+    const releaseMacArm64 = pkg.scripts['release:mac:arm64']
+    expect(releaseMacArm64).toBeTruthy()
+    expect(releaseMacArm64).toContain('npm run build')
+    expect(releaseMacArm64).toContain('--config electron-builder.release.yml')
+    expect(releaseMacArm64).toContain('--mac')
+    expect(releaseMacArm64).toContain('--arm64')
+    expect(releaseMacArm64).toContain('--publish never')
+    expect(pkg.scripts['publish:mac']).toBeUndefined()
     expect(pkg.dependencies['electron-updater']).toMatch(/^\d+\.\d+\.\d+/)
     expect(pkg.dependencies.yaml).toMatch(/^\d+\.\d+\.\d+/)
   })
@@ -62,7 +63,12 @@ describe('electron-builder release configuration', () => {
     expect(workflow).toContain('persist-credentials: false')
     expect(workflow).toContain('package.json')
     expect(workflow).toContain('npm ci')
-    expect(workflow).toContain('npm run publish:mac')
+    expect(workflow).toContain('npm run release:mac:arm64')
+    expect(workflow).not.toContain('npm run publish:mac')
+    expect(workflow).toContain('Clean duplicate GitHub Releases')
+    expect(workflow).toContain('gh release create')
+    expect(workflow).toContain('gh release upload')
+    expect(workflow).toContain('--clobber')
     expect(workflow).toContain('secrets.GITHUB_TOKEN')
     expect(workflow).toContain('Configure optional code signing')
     expect(workflow).toContain('write_env CSC_LINK')

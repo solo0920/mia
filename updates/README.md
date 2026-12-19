@@ -16,7 +16,7 @@
    ```bash
    npm run release:mac
    ```
-   `dist/` 會產生 `latest-mac.yml`、`MIA-Workstation-<version>-arm64-mac.zip` 與 dmg 等。
+   `dist/` 會產生 `latest-mac.yml`、`MIA-Workstation-<version>-arm64.zip` 與 dmg 等。
 2. 將 `latest-mac.yml` 與 zip 安裝檔上傳到 x570 的本目錄：
    ```bash
    scp dist/latest-mac.yml dist/MIA-Workstation-*-arm64*.zip solo@100.67.216.108:/home/solo/projects/mia/updates/

@@ -33,9 +33,9 @@
     "dist:mac:x64": "npm run build && electron-builder --mac --x64",
     "dist:mac:arm64": "npm run build && electron-builder --mac --arm64",
     "release:mac": "npm run build && electron-builder --config electron-builder.release.yml --mac --publish never",
+    "release:mac:arm64": "npm run build && electron-builder --config electron-builder.release.yml --mac --arm64 --publish never",
     "release:win": "npm run build && electron-builder --config electron-builder.release.yml --win --publish never",
-    "release:linux": "npm run build && electron-builder --config electron-builder.release.yml --linux --publish never",
-    "publish:mac": "npm run build && electron-builder --config electron-builder.release.yml --mac --arm64 --publish always"
+    "release:linux": "npm run build && electron-builder --config electron-builder.release.yml --linux --publish never"
   },
   "dependencies": {
     "dcmjs": "0.50.3",
