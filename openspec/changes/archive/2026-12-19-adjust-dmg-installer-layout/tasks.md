@@ -12,5 +12,5 @@
 
 ## 3. 發佈與歸檔
 
-- [ ] 3.1 提交並推送 `main`、建立與推送 `v0.2.1` 標籤，確認 GitHub Actions `Release macOS` 成功、Release 附件含 `latest-mac.yml`（版號 0.2.1）與新 dmg／zip
-- [ ] 3.2 驗證 `openspec validate adjust-dmg-installer-layout --strict`，同步 `app-update` 主規格，`openspec validate --specs --strict` 通過後歸檔至 `openspec/changes/archive/2026-12-19-adjust-dmg-installer-layout`
+- [x] 3.1 提交並推送 `main`、建立與推送 `v0.2.1` 標籤，確認 GitHub Actions `Release macOS` 成功、Release 附件含 `latest-mac.yml`（版號 0.2.1）與新 dmg／zip
+- [x] 3.2 驗證 `openspec validate adjust-dmg-installer-layout --strict`，同步 `app-update` 主規格，`openspec validate --specs --strict` 通過後歸檔至 `openspec/changes/archive/2026-12-19-adjust-dmg-installer-layout`
