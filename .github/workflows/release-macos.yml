@@ -36,13 +36,34 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Configure optional code signing
+        env:
+          CSC_LINK_VALUE: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD_VALUE: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID_VALUE: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD_VALUE: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID_VALUE: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          write_env() {
+            name="$1"
+            value="$2"
+            if [ -z "$value" ]; then
+              return 0
+            fi
+            delimiter="MIA_ENV_$(date +%s)_${RANDOM}"
+            {
+              printf '%s<<%s\n' "$name" "$delimiter"
+              printf '%s\n' "$value"
+              printf '%s\n' "$delimiter"
+            } >> "$GITHUB_ENV"
+          }
+          write_env CSC_LINK "$CSC_LINK_VALUE"
+          write_env CSC_KEY_PASSWORD "$CSC_KEY_PASSWORD_VALUE"
+          write_env APPLE_ID "$APPLE_ID_VALUE"
+          write_env APPLE_APP_SPECIFIC_PASSWORD "$APPLE_APP_SPECIFIC_PASSWORD_VALUE"
+          write_env APPLE_TEAM_ID "$APPLE_TEAM_ID_VALUE"
+
       - name: Build and publish macOS release
         run: npm run publish:mac
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional Developer ID signing and notarization secrets.
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

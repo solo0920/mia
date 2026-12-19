@@ -64,6 +64,12 @@ describe('electron-builder release configuration', () => {
     expect(workflow).toContain('npm ci')
     expect(workflow).toContain('npm run publish:mac')
     expect(workflow).toContain('secrets.GITHUB_TOKEN')
+    expect(workflow).toContain('Configure optional code signing')
+    expect(workflow).toContain('write_env CSC_LINK')
+    // Empty optional secrets must not be exported into the publish step:
+    // electron-builder treats an empty CSC_LINK as a certificate path.
+    expect(workflow).not.toMatch(/^\s+CSC_LINK:\s*\$\{\{\s*secrets\.CSC_LINK\s*\}\}/m)
+    expect(workflow).not.toMatch(/^\s+CSC_KEY_PASSWORD:\s*\$\{\{\s*secrets\.CSC_KEY_PASSWORD\s*\}\}/m)
     for (const secret of [
       'CSC_LINK',
       'CSC_KEY_PASSWORD',
