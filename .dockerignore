@@ -16,3 +16,14 @@ docs
 *.log
 .env
 backend/tests
+var
+data
+mia-data
+datasets/raw
+datasets/quarantine
+datasets/downloads
+datasets/derived
+__pycache__
+*.pyc
+.pytest_cache
+.DS_Store

@@ -14,3 +14,17 @@ playwright-report/
 # x570 update artifacts (keep the directory documentation)
 updates/*
 !updates/README.md
+
+# Dataset governance runtime data (never commit downloaded/raw datasets)
+var/
+data/
+mia-data/
+datasets/raw/
+datasets/quarantine/
+datasets/downloads/
+datasets/derived/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
