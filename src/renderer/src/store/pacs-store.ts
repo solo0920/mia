@@ -220,6 +220,7 @@ export interface PacsState {
   init(): Promise<void>
   selectProfile(id: string): Promise<void>
   openNewProfileForm(): void
+  openLocalOrthancForm(baseUrl?: string): void
   openEditProfileForm(id: string): void
   closeProfileForm(): void
   setFormField<K extends keyof ProfileFormValues>(field: K, value: ProfileFormValues[K]): void
@@ -355,6 +356,24 @@ export const usePacsStore = create<PacsState>((set, get) => ({
     set({
       formOpen: true,
       formValues: emptyProfileForm(),
+      formErrors: {},
+      formError: null,
+      deleteConfirmId: null
+    })
+  },
+
+  openLocalOrthancForm(baseUrl) {
+    set({
+      formOpen: true,
+      formValues: {
+        ...emptyProfileForm(),
+        name: '本機 Orthanc Demo',
+        protocol: 'dicomweb',
+        baseUrl: baseUrl ?? 'http://127.0.0.1:8042/dicom-web/',
+        authType: 'basic',
+        username: 'orthanc',
+        verifyTls: false
+      },
       formErrors: {},
       formError: null,
       deleteConfirmId: null

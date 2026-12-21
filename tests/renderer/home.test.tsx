@@ -16,7 +16,7 @@ import {
   uninstallCanvasMock,
   type MockMiaController
 } from './helpers/mock-mia'
-import { renderHydratedApp } from './helpers/app'
+import { clickNav, renderHydratedApp } from './helpers/app'
 import { resetAllStores } from './helpers/reset'
 
 let mia: MockMiaController
@@ -37,9 +37,15 @@ afterEach(() => {
   uninstallCanvasMock()
 })
 
+async function renderHome() {
+  const utils = await renderHydratedApp()
+  clickNav('首頁')
+  return utils
+}
+
 describe('Home dashboard', () => {
   it('shows guidance when there are no recent items', async () => {
-    await renderHydratedApp()
+    await renderHome()
     expect(screen.getByRole('heading', { name: '歡迎使用 MIA 工作台' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '最近開啟項目' })).toBeInTheDocument()
     expect(screen.getByText(/尚無最近開啟的項目/)).toBeInTheDocument()
@@ -52,7 +58,7 @@ describe('Home dashboard', () => {
   })
 
   it('switches to DICOM module and opens the file dialog from the import shortcut', async () => {
-    await renderHydratedApp()
+    await renderHome()
     fireEvent.click(screen.getByRole('button', { name: /匯入 DICOM/ }))
     await waitFor(() => expect(mia.api.dicom.pickFiles).toHaveBeenCalledTimes(1))
     expect(useAppStore.getState().activeModule).toBe('dicom')
@@ -61,7 +67,7 @@ describe('Home dashboard', () => {
   })
 
   it('opens the EEG dialog from the EEG shortcut and navigates to PACS/settings shortcuts', async () => {
-    await renderHydratedApp()
+    await renderHome()
     fireEvent.click(screen.getByRole('button', { name: /開啟 EEG/ }))
     await waitFor(() => expect(mia.api.eeg.pickFile).toHaveBeenCalledTimes(1))
     expect(useAppStore.getState().activeModule).toBe('eeg')
@@ -84,7 +90,7 @@ describe('Home dashboard', () => {
       message: '找不到可用的 Python 解譯器；請安裝 Python 3 與 MNE（pip install mne）',
       resolvedFrom: 'path'
     }
-    await renderHydratedApp()
+    await renderHome()
     const home = document.querySelector('[data-module="home"]') as HTMLElement
     await waitFor(() => expect(within(home).getByText(/不可用/)).toBeInTheDocument())
     expect(within(home).getByText(/找不到可用的 Python 解譯器/)).toBeInTheDocument()
@@ -98,7 +104,7 @@ describe('Home dashboard', () => {
 
   it('shows ready engine status with MNE version on home', async () => {
     mia.engineStatus = { state: 'ready', mneVersion: '1.13.2', pythonVersion: '3.12.16', pythonPath: '/venv/bin/python' }
-    await renderHydratedApp()
+    await renderHome()
     const home = document.querySelector('[data-module="home"]') as HTMLElement
     await waitFor(() => expect(within(home).getByText('狀態：就緒')).toBeInTheDocument())
     expect(within(home).getByText(/MNE 1.13.2/)).toBeInTheDocument()
@@ -140,7 +146,7 @@ describe('Home dashboard', () => {
     const { settingsUpdate } = { settingsUpdate: null }
     void settingsUpdate
 
-    await renderHydratedApp()
+    await renderHome()
     const home = document.querySelector('[data-module="home"]') as HTMLElement
     await waitFor(() => expect(within(home).getByText('missing.dcm')).toBeInTheDocument())
     expect(mia.api.settings.refreshRecentAvailability).toHaveBeenCalled()
@@ -197,7 +203,7 @@ describe('Home dashboard', () => {
       ok: true,
       data: sampleEegMeta({ fileId: 'f9', path, name: 'fixture.edf' })
     })
-    await renderHydratedApp()
+    await renderHome()
     fireEvent.click(screen.getByRole('button', { name: /開啟 EEG/ }))
     await waitFor(() => expect(mia.api.eeg.load).toHaveBeenCalledWith('/data/eeg/fixture.edf'))
     await waitFor(() => expect(mia.api.settings.addRecent).toHaveBeenCalledWith({ kind: 'eeg', label: 'fixture.edf', path: '/data/eeg/fixture.edf' }))
@@ -242,7 +248,7 @@ describe('Home dashboard', () => {
         scanned: 1
       }
     })
-    await renderHydratedApp()
+    await renderHome()
     fireEvent.click(screen.getByRole('button', { name: /匯入 DICOM/ }))
     await waitFor(() => expect(mia.api.settings.addRecent).toHaveBeenCalledWith({ kind: 'dicom', label: 'ct_gray_1.dcm', path: '/data/dicom/ct_gray_1.dcm' }))
     expect(useDicomStore.getState().instances).toHaveLength(1)

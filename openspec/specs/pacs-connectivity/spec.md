@@ -26,6 +26,13 @@
 - **WHEN** 設定檔包含密碼或 Bearer Token 並被儲存或發生連線錯誤
 - **THEN** 介面與 IPC 回傳僅顯示遮蔽後的值，日誌與錯誤訊息不包含原始秘密
 
+### Requirement: 本機 Demo Orthanc 預設設定引導
+當 PACS 模組尚無任何設定檔時，aside SHALL 顯示本機安全 Demo Orthanc 的預設端點資訊（DICOMweb `http://127.0.0.1:8042/dicom-web/`、DIMSE `127.0.0.1:4242`、AE Title `MIA_DEMO`）與「建立本機 Orthanc 設定」動作。點擊後 SHALL 開啟預填表單（名稱「本機 Orthanc Demo」、DICOMweb、Basic Auth、使用者名稱 `orthanc`），但 MUST NOT 預填或自動寫入密碼；密碼僅由使用者在表單中輸入並由安全儲存保存。
+
+#### Scenario: 建立本機 Orthanc 設定
+- **WHEN** 使用者在尚無設定檔時點擊「建立本機 Orthanc 設定」
+- **THEN** 表單預填本機 Orthanc 的 DICOMweb URL、Basic Auth 與使用者名稱，密碼欄位保持空白
+
 ### Requirement: DICOMweb 連線測試
 
 對 DICOMweb 設定檔，應用程式 SHALL 提供「測試連線」，送出最小 QIDO-RS 請求（`GET {base}/studies?limit=1`）並顯示成功（含伺服器回應時間）或失敗原因（HTTP 狀態碼、驗證失敗、逾時、TLS 或網路錯誤）。測試 SHALL 在設定的逾時時間（預設 10 秒）內完成。

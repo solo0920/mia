@@ -4,6 +4,8 @@ import { fieldErrorsFromError } from '../../../shared/errors'
 import { diagnosticText, resolveAboutInfo } from '../lib/diagnostics'
 import { getMia } from '../lib/mia'
 import { BackendSettings } from './BackendSettings'
+import { DatasetsSettings } from './DatasetsSettings'
+import { SourcesSettings } from './SourcesSettings'
 import { useAppStore } from '../store/app-store'
 import { ENGINE_SOURCE_LABELS, ENGINE_STATE_LABELS, useEngineStore } from '../store/engine-store'
 import {
@@ -424,6 +426,8 @@ export function SettingsModule(): React.JSX.Element {
       {category === 'general' ? <GeneralSettings /> : null}
       {category === 'eeg' ? <EegEngineSettings /> : null}
       {category === 'backend' ? <BackendSettings /> : null}
+      {category === 'datasets' ? <DatasetsSettings /> : null}
+      {category === 'sources' ? <SourcesSettings /> : null}
       {category === 'about' ? <AboutSettings /> : null}
     </div>
   )

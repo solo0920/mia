@@ -6,7 +6,7 @@
 export function buildCsp(options: { dev: boolean; devServerUrl?: string | null }): string {
   const base = [
     "default-src 'self'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://*.googleusercontent.com https://lh3.googleusercontent.com",
     "font-src 'self' data:",
     "media-src 'self' blob:",
     "worker-src 'self' blob:",

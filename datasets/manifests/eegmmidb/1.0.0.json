@@ -1,0 +1,386 @@
+{
+  "attribution": "EEG Motor Movement/Imagery Dataset (eegmmidb 1.0.0), Schalk et al., PhysioNet, DOI 10.13026/C28G6P, licensed under ODC-By-1.0.",
+  "citation": "Schalk, G. (2009). EEG Motor Movement/Imagery Dataset (version 1.0.0). PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P",
+  "dataset_id": "eegmmidb",
+  "entries": [
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R04.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R06.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "5369364f2c4e81ca141679d6dd2ba6ece61c7eb53d7fae31241b308876e1b6b3"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R08.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "358fb5189220725141968ae285fbe9e3f36210b834ffba71d940af308e3aca68"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R10.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "20de1c7746c2349d16bda5e9f1b0ac7b7ad1581102a2e30dd2ac422696f62fb1"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R12.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "2b281c9b687b4c4176e83251d74743721f2d6ebd76656a972a3b9c44d9d88cd5"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R14.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "2110c48e3106898e3dbca47e39b330637afd3d3b8bc2da3ba1e44f4ac1118137"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "fcd37831378c411d50c223d97ffbc00949be2271d093f1d8e56bbe7c02bd1539"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "08b07a8495a51ddca66a91fcc1275651f2d3e6b0a7a56711f06769b4ecbb8d53"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "02d64941f6bcd1635bc7dd187a9553331b73933e9771f4e7c59249dfc5632c5a"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "817961f28a7acfebc45c664f1a9e40dcf4a8e1e1e51dc089062d7e3e2cef44e9"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "a3d166b23375942a5ccf352924f7766f0ca9cfd1bac7951175e710d978f5239f"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "21e20c72ae3f52cc95f6fd6d4b5b958e28fc85bc0d3886f494de97a82c2aa24d"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R04.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "7d0732eea963488a53153835524e55c2b68220b0a0c7c5be99e535a9f5367e7f"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R06.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "8d48a46397416bbea19eb6b97474aaade72029364231202295bbda805ed79c97"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R08.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "0f50978bb972e693b8c758a9223a2d9fa35c7f117226391090bcc32a83ce765d"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R10.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "99429f0075f59216a10b75eea4029a7ded7bccec34d17100b08a55770cf1f014"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R12.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "bbf7137bfa7905724741e95359fa090439d4422c07bdba16c792acb09ebd6421"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R14.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "c80a7a0fab93074cdead76450b49ba8d27b7183f1baa406daf5207d2c1825194"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "c9ddf0294961f0b877192a2479802b9c6c88403682a17b5ad679fd6485aa6f59"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "2d9afd10462b0dc93c07e605ce6dd49ddf42c856c843a18a8236cbf08c9af7fa"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "1ab5909b183413283a7ea76e35311a68a4688558f0044b9faab3987291cbdb92"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "8f8034251a5bc4bf8dd8ecc1869da6ffd9e61bb9d9f8a4ae0df9003d72d40e9f"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "c44b7be0464d86be4d460ec66432869b7b3e8dcaa2067af02d6e772abf5c11de"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "06a3c88276f1db76214f8b1068878add45b22836327fe6b95d0231d415cce752"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "956d0857b17b040955fee9b2384f818f85bfb02248c387d9aa7930c42934ca0c"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "07260f0bc56394b88fc506823779ebaf9e0b6ab6286608b010900155a4d206dc"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "eeed6c328ee256dd2c20d1808e05819bed4ce56b8de1c57914ded00565b6b7bc"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "a5721f5a8229799b6323e26f5f2fa149c121ff87d4ba73b30fe9280602aee140"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "dfaf07c8ecc583b07363485596258e66a75fb33169496c62918c6dd0803814ce"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "77d5b9b1f03074e96c0e42234f57363272fa90501661cbe038bd387f3ce922e0"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "4bd532bb728e1f2ed2afc0a5c162830a07465b6a4a58e105d1316c6ff1921f3b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "fc5e1cc21df8b1de6a63fe1a063db27d14ac882d6105057c9d4f924365730a4d"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "006e55ec16590f5f5b9230ac53a2f8fd0660960fa7b4b512ff61f8f7e2f8714e"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "d4a1d432d4c703decce7f7ce0a6d7c05a030fd19f562fe2be52d4c581ca24365"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "296b5cb14549098dc55ee047cc9ff63faccf480e432b94797ff73cc7209b7353"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "4fb5946ed7a29268af9b1770db80d4c6a3dbeacab4be573b6da9c095b8a5e68b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R04.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "3b31e50c4a5ebbb25459b1ebdf802b7ca86010857637580aacd53067350553a6"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R06.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "9f6e8d2367dd2965fe71380ad6d42c94e13848d589516fda86fa0eb93481998e"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R08.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "fa8cfc38727e908be4626cf82b19533f7a761f102319696e53e4ee2d61b1092b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R10.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "acd9571b0a6b1f864807e556d09d913592d1eff978e7469bb68a9fefed62e172"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R12.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "70cd3287d6b4821661521954206f86dde9f5e62904edd76cc0cf1d03fe112df3"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R14.edf",
+      "size_bytes": 2596896,
+      "source_sha256": "d6245b9bf35efde8522982146138e2f03fc352217579cb0c8f4d83eedd7d8c9c"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "034a26131e1425e6374a459e5887b1f831f7bfdb101a3658d2cd07620cf2c06b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "c2afadf0b5cbc8764825fbe26ae358df677c46ce44c6e8622e4fa3d47d6abb14"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "534c25b65a4fa68afe29a5c0272a686ac474e638c86521b177660d888401f374"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "6a7934c18466078caf899f724cf13b665d98e41fac9d978d9521f89021e0377c"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "ddced4ba4dc801313554039823fa1826d0dd52648f87a5ee5ada8e9cdd0678c8"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "19c943fb32f7749b7e37d8765f84a3bbf76c4ac7ea48ff29fa074322ebcad885"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "705f53460954e465e7a6ef45bd1f64e675548c08e9238dfb1f448713f9e559f8"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "c6665f0c93288610a0f3cc379edb8064072e7b276722358912a76e899bd6b194"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "a8121c688ffca3db1d3b1f61dd53d6636ac91763cd2269b39636c65dfc6e4fe2"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "eeeeb3a1fad45ab52993a7696c8f86b0f4cb7de3aa68a62cb2b1379fe87b4084"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "0c3f9700d6bfd8a8dd797803d61b80852688709011e5863f4e13e9ec3948191f"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "e9ffb381cf76880a63c95ffe80106e9339a290f1fa9632e7575515b4900a820b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R04.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "8e68b22936cbcb7f84ed8ff037cb4a99f01064589d181c8056dbef06c1c7159b"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R06.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "5f5c213f1f7db4bdb52d8d54e8074d7f5e73655b1e040d41a7916d3d0a00b666"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R08.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "b468e77d0c8a73377b4510220c6be95bdefd572f6ed5c4b5f539c9dc0bdef485"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R10.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "693b0d9240095c01eb8ec5b2d0b3887cfbb8fbfeb85a04076b79c297b5b7d42c"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R12.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "0983609a12e6fd9b3ae99fd6968938ec5a3b012948894602233a65b720ac3975"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R14.edf",
+      "size_bytes": 2555616,
+      "source_sha256": "138893d950405102e1536365290ac15255688eaab181170afbd5178e6714ae2e"
+    }
+  ],
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "ODC-By-1.0",
+    "snapshot_path": "datasets/license-snapshots/eegmmidb/1.0.0.txt",
+    "snapshot_sha256": "4de9fe604cfdefe505220cfa826b422185c33ba04010cf6556a07916bfa1e9d9",
+    "url": "https://opendatacommons.org/licenses/by/1-0/"
+  },
+  "license_verified": true,
+  "modality": "eeg",
+  "notes": "T1 public de-identified EEG motor movement/imagery dataset subset (10 subjects, imagery runs 04, 06, 08, 10, 12, 14). 用於 EEG baseline 與非臨床診斷示範，不宣稱情緒辨識能力。",
+  "schema_version": 1,
+  "source": {
+    "doi": "10.13026/C28G6P",
+    "name": "PhysioNet EEG Motor Movement/Imagery Dataset",
+    "url": "https://physionet.org/files/eegmmidb/1.0.0/"
+  },
+  "tier": "T1",
+  "title": "EEG Motor Movement/Imagery Dataset (EEGMMIDB) 1.0.0",
+  "version": "1.0.0"
+}

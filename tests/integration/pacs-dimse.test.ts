@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import {
   dimseFindSeries,
   dimseFindStudies,
   dimseGet,
+  dimseSupportsStorageSopClass,
   mapDimseInstance,
   mapDimseSeries,
   mapDimseStudy,
@@ -359,4 +360,47 @@ describe('DIMSE C-GET', () => {
     // Timeout closes the request and the local server.
     await expect(pending).rejects.toBeInstanceOf(DimseError)
   }, 15000)
+})
+
+
+describe('DIMSE EEG Waveform SOP Class boundary', () => {
+  it('supports SC preview but clearly rejects Routine Scalp EEG Waveform C-GET before opening a port', async () => {
+    expect(dimseSupportsStorageSopClass('1.2.840.10008.5.1.4.1.1.9.7.1')).toBe(false)
+    expect(dimseSupportsStorageSopClass('1.2.840.10008.5.1.4.1.1.7.2')).toBe(true)
+    const dir = mkdtempSync(join(tmpdir(), 'mia-dimse-eeg-'))
+    let listening = false
+    try {
+      await expect(
+        dimseGet(target(await freePort()), {
+          level: 'study',
+          studyInstanceUid: '1.2.840.10008.9',
+          cacheDir: dir,
+          timeoutMs: 1000,
+          sopClassUids: ['1.2.840.10008.5.1.4.1.1.9.7.1'],
+          onScpListening: () => {
+            listening = true
+          }
+        })
+      ).rejects.toMatchObject({ code: 'CGET_SOP_CLASS_UNSUPPORTED' })
+      expect(listening).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes Modality/ModalitiesInStudy=EEG through C-FIND study queries', async () => {
+    const scp = await mock({
+      findStudies: [
+        {
+          PatientID: 'ANONYMOUS',
+          StudyInstanceUID: '1.2.840.10008.9',
+          ModalitiesInStudy: 'EEG',
+          StudyDescription: 'Routine Scalp EEG'
+        }
+      ]
+    })
+    const studies = await dimseFindStudies(target(scp.port), { modality: 'EEG' })
+    expect(studies[0]?.studyInstanceUid).toBe('1.2.840.10008.9')
+    expect(scp.record.findCalls[0]?.elements.ModalitiesInStudy).toBe('EEG')
+  })
 })

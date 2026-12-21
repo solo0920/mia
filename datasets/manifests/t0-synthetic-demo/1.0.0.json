@@ -1,0 +1,45 @@
+{
+  "dataset_id": "t0-synthetic-demo",
+  "entries": [
+    {
+      "license_id": "CC0-1.0",
+      "path": "eeg/synthetic_t0.edf",
+      "size_bytes": 544,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/synthetic_t0.dcm",
+      "size_bytes": 564,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "metadata/synthetic_metadata.json",
+      "size_bytes": 220,
+      "source_sha256": null
+    }
+  ],
+  "generator": {
+    "kind": "t0-synthetic",
+    "seed": "mia-t0-v1"
+  },
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "CC0-1.0",
+    "snapshot_path": "datasets/license-snapshots/t0-synthetic-demo/1.0.0.txt",
+    "snapshot_sha256": "90efd4bd92427c7a73f8b040da3f17722dc660fe2baeac695f2b0f044b544579",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "license_verified": true,
+  "modality": "synthetic",
+  "schema_version": 1,
+  "source": {
+    "doi": null,
+    "name": "MIA T0 Synthetic Generator",
+    "url": "synthetic://t0-synthetic-demo"
+  },
+  "tier": "T0",
+  "title": "MIA T0 Synthetic Demo",
+  "version": "1.0.0"
+}

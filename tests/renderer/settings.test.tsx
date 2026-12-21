@@ -33,7 +33,7 @@ function summaryValue(root: HTMLElement, label: string): string | null {
   return dt?.nextElementSibling?.textContent ?? null
 }
 
-async function openSettings(category?: '一般' | 'EEG 引擎' | '遠端後端' | '關於') {
+async function openSettings(category?: '一般' | 'EEG 引擎' | '遠端後端' | '資料集' | '關於') {
   await renderHydratedApp()
   clickNav('設定')
   const main = document.querySelector('[data-module="settings"]') as HTMLElement
@@ -63,11 +63,13 @@ describe('Settings navigation, summary and general form', () => {
   it('shows categories, effective settings side pane and populated general fields', async () => {
     const { main, aside, sidePane } = await openSettings()
     const categories = within(aside).getAllByRole('button')
-    expect(categories).toHaveLength(4)
+    expect(categories).toHaveLength(6)
     expect(categories[0]).toHaveTextContent('一般')
     expect(categories[1]).toHaveTextContent('EEG 引擎')
     expect(categories[2]).toHaveTextContent('遠端後端')
-    expect(categories[3]).toHaveTextContent('關於')
+    expect(categories[3]).toHaveTextContent('資料集')
+    expect(categories[4]).toHaveTextContent('資料來源')
+    expect(categories[5]).toHaveTextContent('關於')
     expect(categories[0]).toHaveAttribute('aria-current', 'page')
 
     // Backend settings summary in the side pane.

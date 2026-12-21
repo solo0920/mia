@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "providerId": "tcia-idc",
+  "sourceId": "tcia-idc-controlled",
+  "name": "TCIA / IDC",
+  "description": "醫學影像公開與受控資料來源。受控存取資料需依 NCI CRDC／dbGaP 流程申請；第一版僅顯示說明。",
+  "adapterId": "tcia-idc",
+  "adapterVersion": "0.1.0",
+  "baseUrl": "https://portal.imaging.datacommons.cancer.gov/",
+  "protocol": "https",
+  "apiVersion": "reference",
+  "accessMode": "controlled",
+  "enabled": false,
+  "disabledReason": "受控影像需經 NCI CRDC／dbGaP 外部申請；第一版不支援自動下載。",
+  "credentialRef": null,
+  "capabilities": {
+    "search": false,
+    "browse": false,
+    "subsetDownload": false,
+    "recordSelection": false,
+    "runSelection": false,
+    "resumable": false,
+    "remoteChecksum": false,
+    "pagination": false
+  },
+  "policy": {
+    "rateLimitPerMinute": null,
+    "maxConcurrency": 1,
+    "maxFileBytes": null,
+    "maxDatasetBytes": null,
+    "resumePolicy": "provider-defined",
+    "checksumPolicy": "provider-defined",
+    "subsetPolicy": "disabled",
+    "transferPolicy": "controlled-access-policy"
+  },
+  "terms": {
+    "termsVersion": null,
+    "termsUrl": "https://portal.imaging.datacommons.cancer.gov/",
+    "contentHash": null,
+    "retrievedAt": null,
+    "effectiveAt": null,
+    "checkedAt": null,
+    "checkedBy": null,
+    "nextReviewAt": null,
+    "note": "同一資料集內不同影像可能有不同授權與受控存取限制。"
+  },
+  "notes": "來源條款與可用入口可能變動；實際以來源官方公告為準，不在此自動沿用舊政策。"
+}

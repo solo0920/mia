@@ -1,0 +1,347 @@
+{
+  "dataset_id": "t0-pacs-demo",
+  "entries": [
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/cr/chest/series-01/instance-01.dcm",
+      "size_bytes": 9178,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-01.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-02.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-03.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-04.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-05.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-06.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-07.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-08.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-09.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-10.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-11.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-12.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-13.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-14.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-15.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-16.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-17.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-18.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-19.dcm",
+      "size_bytes": 9182,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-20.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-21.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-22.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-23.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-24.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-25.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-26.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-27.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-28.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-29.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-30.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-31.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-32.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-33.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-34.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-35.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-36.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-37.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-38.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-39.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/ct/chest/series-01/instance-40.dcm",
+      "size_bytes": 9184,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-flair/instance-01.dcm",
+      "size_bytes": 9172,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-flair/instance-02.dcm",
+      "size_bytes": 9172,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-flair/instance-03.dcm",
+      "size_bytes": 9172,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-flair/instance-04.dcm",
+      "size_bytes": 9172,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t1/instance-01.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t1/instance-02.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t1/instance-03.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t1/instance-04.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t2/instance-01.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t2/instance-02.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t2/instance-03.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dicom/mr/brain/series-t2/instance-04.dcm",
+      "size_bytes": 9170,
+      "source_sha256": null
+    }
+  ],
+  "generator": {
+    "kind": "t0-synthetic",
+    "seed": "mia-t0-pacs-v1",
+    "version": 1
+  },
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "CC0-1.0",
+    "snapshot_path": "datasets/license-snapshots/t0-pacs-demo/1.0.0.txt",
+    "snapshot_sha256": "a32aa2f7da1f880c0f3da99bc22fb3de038119e75e29d02017d54225abfa5eae",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "license_verified": true,
+  "modality": "dicom",
+  "notes": "Deterministic T0 synthetic PACS demo dataset. PatientName is intentionally empty and PatientID uses the ANONYMOUS placeholder; not clinical data.",
+  "schema_version": 1,
+  "source": {
+    "doi": null,
+    "name": "MIA T0 Synthetic PACS Generator",
+    "url": "synthetic://t0-pacs-demo"
+  },
+  "tier": "T0",
+  "title": "MIA T0 PACS Demo",
+  "version": "1.0.0"
+}

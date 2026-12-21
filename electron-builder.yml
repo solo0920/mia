@@ -11,6 +11,20 @@ extraResources:
     to: backend/eeg_service.py
   - from: backend/requirements.txt
     to: backend/requirements.txt
+  - from: backend/streaming
+    to: backend/streaming
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/fixtures/fixture.edf
+    to: backend/fixtures/fixture.edf
+  - from: README.md
+    to: docs/README.md
+  - from: updates/README.md
+    to: docs/updates/README.md
+  - from: openspec/specs
+    to: docs/openspec/specs
 asarUnpack:
   - node_modules/dcmjs-imaging/build/*.wasm
 win:

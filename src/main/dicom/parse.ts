@@ -1,16 +1,14 @@
 import dcmjs from 'dcmjs'
 import dicomParser from 'dicom-parser'
-import type { DicomInstanceMeta, DicomTag, DicomWindowPreset } from '../../shared/types'
+import type { DicomInstanceMeta, DicomTag, DicomWaveformSummary, DicomWindowPreset } from '../../shared/types'
+import { DicomParseError } from './errors'
+import {
+  SUPPORTED_WAVEFORM_TRANSFER_SYNTAXES,
+  isWaveformSopClass,
+  parseWaveformSummaryFromDataSet
+} from './waveform'
 
-export class DicomParseError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string = 'PARSE_ERROR'
-  ) {
-    super(message)
-    this.name = 'DicomParseError'
-  }
-}
+export { DicomParseError }
 
 function clean(value: string | undefined | null): string {
   return (value ?? '').replace(/\0/g, '').trim()
@@ -136,9 +134,30 @@ export function parseDicomInstance(buffer: Buffer, options: ParseOptions): Dicom
   }
 
   const sopInstanceUid = str('x00080018') || `unknown-sop-${options.instanceId}`
+  const sopClassUid = str('x00080016')
   const studyInstanceUid = str('x0020000d') || 'unknown-study'
   const seriesInstanceUid = str('x0020000e') || 'unknown-series'
   const hasPixelData = Boolean(dataSet.elements['x7fe00010'])
+  const transferSyntaxUid = str('x00020010')
+  const hasWaveformData = isWaveformSopClass(sopClassUid)
+  let waveform: DicomWaveformSummary | undefined
+  if (hasWaveformData) {
+    if (transferSyntaxUid && !SUPPORTED_WAVEFORM_TRANSFER_SYNTAXES.includes(transferSyntaxUid)) {
+      throw new DicomParseError(
+        `不支援的 Waveform transfer syntax：${transferSyntaxUid}（僅支援 Explicit/Implicit VR Little Endian）`,
+        'UNSUPPORTED_TRANSFER_SYNTAX'
+      )
+    }
+    try {
+      waveform = parseWaveformSummaryFromDataSet(dataSet)
+    } catch (err) {
+      if (err instanceof DicomParseError) throw err
+      throw new DicomParseError(
+        err instanceof Error ? err.message : 'Waveform 中繼資料解析失敗',
+        'CORRUPT_WAVEFORM'
+      )
+    }
+  }
 
   const centers = parseNumberList(str('x00281050'))
   const widths = parseNumberList(str('x00281051'))
@@ -171,7 +190,7 @@ export function parseDicomInstance(buffer: Buffer, options: ParseOptions): Dicom
     source: options.source,
     ...(options.sourcePath ? { sourcePath: options.sourcePath } : {}),
     sopInstanceUid,
-    sopClassUid: str('x00080016'),
+    sopClassUid,
     studyInstanceUid,
     seriesInstanceUid,
     modality: str('x00080060'),
@@ -184,13 +203,15 @@ export function parseDicomInstance(buffer: Buffer, options: ParseOptions): Dicom
     instanceNumber: Number.isFinite(instanceNumberParsed) ? instanceNumberParsed : null,
     rows: uint('x00280010') ?? 0,
     columns: uint('x00280011') ?? 0,
-    transferSyntaxUid: str('x00020010'),
+    transferSyntaxUid,
     bitsAllocated: uint('x00280100') ?? 0,
     numberOfFrames,
     windowPresets,
     rescaleSlope: slopeRaw === 0 ? 1 : slopeRaw,
     rescaleIntercept: parseDs(str('x00281052'), 0),
     hasPixelData,
+    hasWaveformData,
+    ...(waveform ? { waveform } : {}),
     isColor,
     tags
   }

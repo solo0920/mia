@@ -13,6 +13,7 @@ const EDF = join(FIXTURES, 'fixture.edf')
 const BDF = join(FIXTURES, 'fixture.bdf')
 const BRAINVISION = join(FIXTURES, 'fixture_brainvision.vhdr')
 const FIF = join(FIXTURES, 'fixture.fif')
+const EPoched_SET = join(FIXTURES, 'fixture_epoched.set')
 const BROKEN = join(FIXTURES, 'broken.edf')
 
 const active: EegService[] = []
@@ -27,6 +28,7 @@ afterEach(async () => {
 function makeService(options: {
   pythonPath?: string | null
   projectRoot?: string
+  venvRoots?: string[]
   getPythonPath?: () => string | null
   env?: NodeJS.ProcessEnv
   restartDelaysMs?: number[]
@@ -36,6 +38,7 @@ function makeService(options: {
     getConfiguredPythonPath:
       options.getPythonPath ?? (() => (options.pythonPath === undefined ? null : options.pythonPath ?? null)),
     projectRoot,
+    ...(options.venvRoots ? { venvRoots: options.venvRoots } : {}),
     scriptPath: SCRIPT,
     env: options.env ?? { PATH: process.env.PATH ?? '' },
     ...(options.restartDelaysMs
@@ -87,6 +90,17 @@ describe('resolveEegPaths', () => {
     })
     expect(packaged.projectRoot).toBe('/app/resources')
     expect(packaged.scriptPath).toBe('/app/resources/backend/eeg_service.py')
+    expect(packaged.venvRoots).toEqual([])
+
+    const packagedWithWorkspace = resolveEegPaths({
+      isPackaged: true,
+      appPath: '/app/src',
+      resourcesPath: '/app/resources',
+      env: {},
+      workspaceRoot: '/Users/demo/projects/mia'
+    })
+    expect(packagedWithWorkspace.projectRoot).toBe('/app/resources')
+    expect(packagedWithWorkspace.venvRoots).toEqual(['/Users/demo/projects/mia'])
   })
 
   it('honours MIA_EEG_SCRIPT overrides', () => {
@@ -223,6 +237,38 @@ describe('EegService engine lifecycle', () => {
     expect(sigBdf.channels).toHaveLength(1)
   })
 
+  it('loads epoched EEGLAB .set files by concatenating epochs with boundary annotations', async () => {
+    const service = makeService()
+    const meta = await service.load(EPoched_SET)
+    expect(meta.format).toBe('EEGLAB')
+    expect(meta.name).toBe('fixture_epoched.set')
+    expect(meta.sfreq).toBe(100)
+    expect(meta.nChannels).toBe(2)
+    expect(meta.durationSec).toBe(3)
+    expect(meta.channels.map((channel) => channel.name)).toEqual(['Fz', 'Cz'])
+    expect(meta.annotations).toEqual([
+      { onset: 0, duration: 0, description: 'Epoch 1' },
+      { onset: 1, duration: 0, description: 'Epoch 2' },
+      { onset: 2, duration: 0, description: 'Epoch 3' }
+    ])
+
+    const signal = await service.signal({
+      fileId: meta.fileId,
+      channels: ['Fz'],
+      t0: 0,
+      t1: 3,
+      widthPx: 30
+    })
+    expect(signal.channels).toHaveLength(1)
+    expect(signal.channels[0]?.minMax).toHaveLength(60)
+    expect(signal.channels[0]?.minMax.some((value) => Math.abs(value) > 0)).toBe(true)
+
+    const psd = await service.psd(meta.fileId, 'Cz')
+    expect(psd.freqs.length).toBeGreaterThan(4)
+    expect(psd.psdDb).toHaveLength(psd.freqs.length)
+    await service.unload(meta.fileId)
+  })
+
   it('reports readable errors for corrupt and unsupported files without losing the engine', async () => {
     const service = makeService()
     await expect(service.load(BROKEN)).rejects.toMatchObject({ code: 'LOAD_FAILED' })
@@ -351,6 +397,19 @@ describe('EegService restart and failure handling', () => {
     expect(status.state).toBe('unavailable')
     expect(status.message).toContain('pip install mne')
     expect(service.enginePid).toBeNull()
+  })
+
+  it('reuses workspace venvRoots when the packaged resources dir has no .venv', () => {
+    const resourcesRoot = mkdtempSync(join(tmpdir(), 'mia-packaged-resources-'))
+    const service = makeService({
+      projectRoot: resourcesRoot,
+      venvRoots: [ROOT],
+      env: { PATH: '' }
+    })
+    const status = service.getStatus()
+    expect(status.state).toBe('not-started')
+    expect(status.pythonPath).toBe(VENV_PYTHON)
+    expect(status.resolvedFrom).toBe('.venv')
   })
 
   it('testEngine checks the configured interpreter, reports missing MNE and leaves the main engine stopped', async () => {

@@ -26,6 +26,8 @@ export interface EegServiceOptions {
   getConfiguredPythonPath: () => string | null
   /** Project root containing `.venv` (or resources dir when packaged). */
   projectRoot: string
+  /** Additional workspace roots searched for `.venv` (packaged workspace fallback). */
+  venvRoots?: string[]
   /** Absolute path to backend/eeg_service.py. */
   scriptPath: string
   env?: NodeJS.ProcessEnv
@@ -48,14 +50,23 @@ export function resolveEegPaths(options: {
   appPath: string
   resourcesPath: string
   env: NodeJS.ProcessEnv
-}): { projectRoot: string; scriptPath: string } {
+  /** Resolved MIA workspace root; packaged builds look here for `.venv`. */
+  workspaceRoot?: string
+}): { projectRoot: string; scriptPath: string; venvRoots: string[] } {
   const projectRoot = options.isPackaged ? options.resourcesPath : options.appPath
   const override = options.env['MIA_EEG_SCRIPT']
   const scriptPath =
     typeof override === 'string' && override.trim() !== ''
       ? resolvePath(override)
       : resolvePath(projectRoot, 'backend', 'eeg_service.py')
-  return { projectRoot, scriptPath }
+  const resolvedProjectRoot = resolvePath(projectRoot)
+  const workspaceRoot =
+    typeof options.workspaceRoot === 'string' && options.workspaceRoot.trim() !== ''
+      ? resolvePath(options.workspaceRoot)
+      : null
+  const venvRoots =
+    workspaceRoot && workspaceRoot !== resolvedProjectRoot ? [workspaceRoot] : []
+  return { projectRoot, scriptPath, venvRoots }
 }
 
 /**
@@ -81,7 +92,8 @@ export class EegService {
     return resolvePython({
       configuredPath: this.options.getConfiguredPythonPath(),
       env: this.options.env ?? process.env,
-      projectRoot: this.options.projectRoot
+      projectRoot: this.options.projectRoot,
+      ...(this.options.venvRoots ? { venvRoots: this.options.venvRoots } : {})
     })
   }
 
@@ -169,6 +181,7 @@ export class EegService {
           configuredPath: null,
           env: this.options.env ?? process.env,
           projectRoot: this.options.projectRoot,
+          ...(this.options.venvRoots ? { venvRoots: this.options.venvRoots } : {}),
           strictCandidate: trimmed
         })
       } else {
@@ -181,6 +194,7 @@ export class EegService {
           configuredPath: null,
           env: this.options.env ?? process.env,
           projectRoot: this.options.projectRoot,
+          ...(this.options.venvRoots ? { venvRoots: this.options.venvRoots } : {}),
           strictCandidate: configured
         })
       } else {

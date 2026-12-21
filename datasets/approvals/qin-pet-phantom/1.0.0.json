@@ -1,0 +1,14 @@
+{
+  "approved_for": {
+    "demo": false,
+    "download": true,
+    "redistribution": false,
+    "remote_transfer": false,
+    "training": false
+  },
+  "license_snapshot_sha256": "089006603764f658ac9f10e3f4c740084b05feef142224720cb31bce6aad7fc6",
+  "manifest_sha256": "e594201f42960cccf72253ba90bc373aafd5d5361d8a34b54bb9765be3fb08eb",
+  "review_note": "人工核准下載 IDC qin_pet_phantom 的 CC BY series（idc_index_version=idc-index 0.14.0 / v26）；僅核准 download，training/demo/redistribution/remote_transfer 未核准。需依 CC BY 標示來源與作者。單人專案自我簽核僅防止忘記，非法律合規保證。",
+  "reviewed_at": "2026-12-20T00:00:00Z",
+  "schema_version": 1
+}

@@ -5,6 +5,11 @@ context: |
   All artifacts must be written in zh-TW.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
 
+rules:
+  tasks:
+    - "tasks.md 的全部實作任務（n 項）之後，MUST 新增第 n+1 項作為唯一一項獨立的 [使用者驗收] 任務（本專案以獨立分組 ## 6. 人工驗收 的 6.1 [使用者驗收] 表示）；不得在各分組重複插入人工驗收任務。"
+    - "[使用者驗收] 任務由使用者人工審閱後自行勾選；AI 不得代勾、代取消或捏造驗收結果；批次操作與 Apply 流程不得勾選 [使用者驗收] 任務。"
+
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
 # Example:

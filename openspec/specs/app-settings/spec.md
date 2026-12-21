@@ -27,7 +27,7 @@
 - **THEN** 儲存被拒絕並回傳欄位驗證錯誤，已持久化的設定值不變
 
 ### Requirement: 設定頁面
-設定模組 SHALL 在 aside 顯示設定分類（一般、EEG 引擎、遠端後端、關於），main 顯示對應表單與即時驗證訊息，side pane 顯示目前生效設定摘要（含遠端後端 URL 與 Token 狀態）與環境資訊。「一般」表單 SHALL 包含 PACS 逾時（毫秒）與 EEG 預設時間視窗（秒）欄位，以及「儲存」、「還原」與「重設為預設值」控制。儲存成功或失敗 SHALL 顯示明確回饋。
+設定模組 SHALL 在 aside 顯示設定分類（一般、EEG 引擎、遠端後端、資料集、關於），main 顯示對應表單與即時驗證訊息，side pane 顯示目前生效設定摘要（含遠端後端 URL 與 Token 狀態）與環境資訊。「一般」表單 SHALL 包含 PACS 逾時（毫秒）與 EEG 預設時間視窗（秒）欄位，以及「儲存」、「還原」與「重設為預設值」控制。儲存成功或失敗 SHALL 顯示明確回饋。「資料集」分類 SHALL 顯示後端 gate 狀態、預設資料位置（workspace、runtime 資料根目錄、manifest／approval 目錄與 T0 範例 EEG 路徑），並提供在 Finder 顯示 runtime 資料根目錄的控制；預設資料根目錄 SHALL 為 `<workspace>/var/mia-data`，可使用環境變數 `MIA_DATA_ROOT` 覆寫。
 
 #### Scenario: 分類切換
 - **WHEN** 使用者在 aside 點選「EEG 引擎」分類
@@ -36,6 +36,10 @@
 #### Scenario: 遠端後端分類
 - **WHEN** 使用者在 aside 點選「遠端後端」分類
 - **THEN** main 顯示 Backend URL、API Token、「儲存」、「還原」與「測試連線」控制
+
+#### Scenario: 資料集分類顯示預設資料位置
+- **WHEN** 使用者在 aside 點選「資料集」分類
+- **THEN** main 顯示目前 workspace、runtime 資料根目錄、manifest／approval 目錄與 T0 範例 EEG 路徑，並提供「在 Finder 顯示」開啟 runtime 資料根目錄
 
 #### Scenario: 儲存成功
 - **WHEN** 使用者輸入合法的 `pacsTimeoutMs` 並點擊「儲存」

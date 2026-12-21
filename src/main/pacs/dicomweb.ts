@@ -209,7 +209,11 @@ export function buildQidoStudiesUrl(baseUrl: string, query: PacsQuery, options: 
   if (query.studyDateFrom || query.studyDateTo) {
     params.set('StudyDate', `${query.studyDateFrom ?? ''}-${query.studyDateTo ?? ''}`)
   }
-  if (query.modality) params.set('ModalitiesInStudy', query.modality)
+  if (query.modality) {
+    params.set('ModalitiesInStudy', query.modality)
+    // Orthanc also accepts Modality=EEG for study-level QIDO; keep CT/MR queries unchanged.
+    if (query.modality.trim().toUpperCase() === 'EEG') params.set('Modality', 'EEG')
+  }
   if (query.accessionNumber) params.set('AccessionNumber', query.accessionNumber)
   if (query.studyDescription) params.set('StudyDescription', query.studyDescription)
   if (options.limit !== undefined) params.set('limit', String(options.limit))

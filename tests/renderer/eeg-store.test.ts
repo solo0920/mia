@@ -44,13 +44,13 @@ afterEach(() => {
 })
 
 describe('EEG timeline math helpers', () => {
-  it('clamps window length between 1s and 60s/duration and clamps t0', () => {
+  it('clamps window length between 0.25s and 60s/duration and clamps t0', () => {
     expect(clampWindowSec(5, 10)).toBe(5)
-    expect(clampWindowSec(0.2, 10)).toBe(1)
+    expect(clampWindowSec(0.2, 10)).toBe(0.25)
     expect(clampWindowSec(99, 10)).toBe(10)
     expect(clampWindowSec(99, 120)).toBe(60)
-    expect(clampWindowSec(0, 0.5)).toBe(0.5)
-    expect(clampWindowSec(Number.NaN, 10)).toBe(1)
+    expect(clampWindowSec(0, 0.5)).toBe(0.25)
+    expect(clampWindowSec(Number.NaN, 10)).toBe(0.25)
 
     expect(clampT0(4, 5, 10)).toBe(4)
     expect(clampT0(8, 5, 10)).toBe(5)
@@ -227,7 +227,7 @@ describe('useEegStore', () => {
     expect(useEegStore.getState().windowSec).toBe(5)
 
     useEegStore.getState().setWindowSec(0.1)
-    expect(useEegStore.getState().windowSec).toBe(1)
+    expect(useEegStore.getState().windowSec).toBe(0.25)
     useEegStore.getState().setWindowSec(120)
     expect(useEegStore.getState().windowSec).toBe(20)
     expect(useEegStore.getState().t0).toBe(0)
@@ -262,6 +262,30 @@ describe('useEegStore', () => {
     useEegStore.getState().setWindowSec(1)
     expect(useEegStore.getState().t0).toBe(10)
     expect(useEegStore.getState().windowSec).toBe(1)
+  })
+
+  it('zooms and pans a one-second recording below its full length', async () => {
+    fns.eegLoad = async () => ({
+      ok: true,
+      data: sampleEegMeta({ durationSec: 1, sfreq: 16, nChannels: 1, channels: [{ name: 'EEG1', type: 'eeg', unit: 'µV' }] })
+    })
+    await useEegStore.getState().loadPath('/data/t0.edf')
+    expect(useEegStore.getState().windowSec).toBe(1)
+
+    useEegStore.getState().zoomIn()
+    expect(useEegStore.getState().windowSec).toBeCloseTo(0.8, 5)
+    expect(useEegStore.getState().t0).toBe(0)
+    useEegStore.getState().jumpEnd()
+    expect(useEegStore.getState().t0).toBeCloseTo(0.2, 5)
+    useEegStore.getState().jumpStart()
+    expect(useEegStore.getState().t0).toBe(0)
+    useEegStore.getState().pan(0.3)
+    expect(useEegStore.getState().t0).toBeCloseTo(0.2, 5)
+    useEegStore.getState().zoomOut()
+    expect(useEegStore.getState().windowSec).toBe(1)
+    expect(useEegStore.getState().t0).toBe(0)
+    useEegStore.getState().setWindowSec(0.1)
+    expect(useEegStore.getState().windowSec).toBe(0.25)
   })
 
   it('stores PSD errors without clearing signal data', async () => {

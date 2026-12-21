@@ -1,16 +1,27 @@
+import { resetAcceptanceStoreForTests } from '../../../src/renderer/src/store/acceptance-store'
+import { resetAccountStoreForTests } from '../../../src/renderer/src/store/account-store'
 import { resetAppStoreForTests } from '../../../src/renderer/src/store/app-store'
 import { resetBackendFormForTests } from '../../../src/renderer/src/store/backend-form-store'
 import { resetDicomStoreForTests } from '../../../src/renderer/src/store/dicom-store'
 import { resetEegStoreForTests } from '../../../src/renderer/src/store/eeg-store'
 import { resetEngineStoreForTests } from '../../../src/renderer/src/store/engine-store'
+import { resetDownloadsStoreForTests } from '../../../src/renderer/src/store/downloads-store'
 import { resetLayoutStoreForTests } from '../../../src/renderer/src/store/layout-store'
+import { resetLibraryStoreForTests } from '../../../src/renderer/src/store/library-store'
+import { resetOpenSpecStoreForTests } from '../../../src/renderer/src/store/openspec-store'
 import { resetPacsStoreForTests } from '../../../src/renderer/src/store/pacs-store'
 import { resetSettingsFormForTests } from '../../../src/renderer/src/store/settings-form-store'
 import { resetUpdateStoreForTests } from '../../../src/renderer/src/store/update-store'
+import { resetStreamStoreForTests } from '../../../src/renderer/src/store/stream-store'
 
 export function resetAllStores(): void {
+  resetAcceptanceStoreForTests()
+  resetAccountStoreForTests()
   resetAppStoreForTests()
   resetLayoutStoreForTests()
+  resetDownloadsStoreForTests()
+  resetLibraryStoreForTests()
+  resetOpenSpecStoreForTests()
   resetEngineStoreForTests()
   resetSettingsFormForTests()
   resetBackendFormForTests()
@@ -18,4 +29,5 @@ export function resetAllStores(): void {
   resetDicomStoreForTests()
   resetPacsStoreForTests()
   resetEegStoreForTests()
+  resetStreamStoreForTests()
 }

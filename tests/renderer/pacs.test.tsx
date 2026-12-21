@@ -162,6 +162,20 @@ describe('PACS configuration UI', () => {
     expect(within(aside).getByLabelText('Base URL')).toBeInTheDocument()
   })
 
+  it('prefills the local Orthanc demo profile without storing a password', async () => {
+    installMock([])
+    const { aside } = await openPacs()
+    const button = await within(aside).findByRole('button', { name: '建立本機 Orthanc 設定' })
+    expect(within(aside).getByText('http://127.0.0.1:8042/dicom-web/')).toBeInTheDocument()
+    fireEvent.click(button)
+    expect(within(aside).getByLabelText('名稱')).toHaveValue('本機 Orthanc Demo')
+    expect(within(aside).getByLabelText('協定類型')).toHaveValue('dicomweb')
+    expect(within(aside).getByLabelText('Base URL')).toHaveValue('http://127.0.0.1:8042/dicom-web/')
+    expect(within(aside).getByLabelText('驗證方式')).toHaveValue('basic')
+    expect(within(aside).getByLabelText('使用者名稱')).toHaveValue('orthanc')
+    expect(within(aside).getByLabelText('密碼')).toHaveValue('')
+  })
+
   it('validates profile fields, saves DICOMweb/DIMSE profiles and edits existing ones', async () => {
     installMock([])
     const { aside } = await openPacs()
@@ -652,5 +666,161 @@ describe('PACS DIMSE workflow', () => {
     expect(usePacsStore.getState().dimseRetrieving).toBe(false)
     expect(within(main).getByRole('button', { name: 'C-GET 擷取 Study DOE^JOHN' })).toBeEnabled()
     expect(within(main).queryByRole('heading', { name: /已擷取的影像/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('PACS EEG DICOM workflow', () => {
+  it('retrieves Waveform as metadata-only and SC preview with 13 frames in the shared viewer', async () => {
+    installMock([webProfile()], 'p1')
+    const { aside, main, sidePane } = await openPacs()
+    await waitFor(() => expect(within(aside).getByLabelText('病人姓名')).toBeInTheDocument())
+
+    const waveformSeries = sampleSeries({
+      seriesInstanceUid: '1.2.840.10008.9.1',
+      modality: 'EEG',
+      seriesDescription: 'Routine Scalp EEG',
+      seriesNumber: '1'
+    })
+    const previewSeries = sampleSeries({
+      seriesInstanceUid: '1.2.840.10008.9.2',
+      modality: 'OT',
+      seriesDescription: 'EEG Preview (Non-Diagnostic)',
+      seriesNumber: '2'
+    })
+    const waveformInstance = sampleInstance({
+      seriesInstanceUid: waveformSeries.seriesInstanceUid,
+      sopInstanceUid: '1.2.840.10008.9.1.1',
+      sopClassUid: '1.2.840.10008.5.1.4.1.1.9.7.1',
+      rows: null,
+      columns: null,
+      instanceNumber: 1
+    })
+    const previewInstance = sampleInstance({
+      seriesInstanceUid: previewSeries.seriesInstanceUid,
+      sopInstanceUid: '1.2.840.10008.9.2.1',
+      sopClassUid: '1.2.840.10008.5.1.4.1.1.7.2',
+      rows: 1200,
+      columns: 1600,
+      instanceNumber: 1
+    })
+    fns.queryStudies = async () => ({
+      ok: true,
+      data: [sampleStudy({ studyDescription: 'Routine Scalp EEG', modalities: 'EEG\\OT' })]
+    })
+    fns.querySeries = vi.fn(async () => ({ ok: true, data: [waveformSeries, previewSeries] }))
+    fns.queryInstances = vi.fn(async (_id: string, _study: string, series: string) => ({
+      ok: true,
+      data: [series === waveformSeries.seriesInstanceUid ? waveformInstance : previewInstance]
+    }))
+    const waveformMeta = sampleDicomMeta({
+      instanceId: 'pacs-wf-1',
+      source: 'pacs',
+      sopInstanceUid: waveformInstance.sopInstanceUid,
+      sopClassUid: waveformInstance.sopClassUid,
+      studyInstanceUid: waveformInstance.studyInstanceUid,
+      seriesInstanceUid: waveformInstance.seriesInstanceUid,
+      modality: 'EEG',
+      seriesDescription: 'Routine Scalp EEG',
+      instanceNumber: 1,
+      rows: 0,
+      columns: 0,
+      hasPixelData: false,
+      hasWaveformData: true,
+      waveform: {
+        multiplexGroups: 1,
+        channels: [
+          {
+            index: 0,
+            label: 'Fc5',
+            codedSource: { codeValue: '7:1105', codingScheme: 'MDC', codeMeaning: 'FC5' },
+            unit: 'uV',
+            sensitivity: 1,
+            correctionFactor: 1,
+            baseline: 0,
+            bitsStored: 16
+          }
+        ],
+        samplingFrequency: 160,
+        sampleCount: 20000,
+        durationSec: 125,
+        bitsAllocated: 16,
+        bitsStored: 16,
+        sampleInterpretation: 'SS',
+        annotations: [{ onsetSec: 0, durationSec: 4.2, text: 'T0', channelIndexes: [0] }]
+      }
+    })
+    const previewMeta = sampleDicomMeta({
+      instanceId: 'pacs-sc-1',
+      source: 'pacs',
+      sopInstanceUid: previewInstance.sopInstanceUid,
+      sopClassUid: previewInstance.sopClassUid,
+      studyInstanceUid: previewInstance.studyInstanceUid,
+      seriesInstanceUid: previewInstance.seriesInstanceUid,
+      modality: 'OT',
+      seriesDescription: 'EEG Preview (Non-Diagnostic)',
+      instanceNumber: 1,
+      rows: 1200,
+      columns: 1600,
+      numberOfFrames: 13,
+      hasPixelData: true,
+      hasWaveformData: false
+    })
+    fns.retrieveDicomweb = vi.fn(async (_id: string, ref: { sopInstanceUid: string }) => ({
+      ok: true as const,
+      data: ref.sopInstanceUid === waveformInstance.sopInstanceUid ? waveformMeta : previewMeta
+    }))
+    fns.render = async (request: DicomRenderRequest) => ({
+      ok: true,
+      data: sampleDicomRender({
+        instanceId: request.instanceId,
+        frame: request.frame ?? 0,
+        frames: 13,
+        width: 4,
+        height: 4,
+        pixels: new Uint8Array(64).fill(128)
+      })
+    })
+
+    fireEvent.click(within(aside).getByRole('button', { name: '查詢 Studies' }))
+    fireEvent.click(await within(main).findByRole('button', { name: /展開 Study DOE\^JOHN/ }))
+    await waitFor(() => expect(within(main).getByText(/Routine Scalp EEG/)).toBeInTheDocument())
+    expect(within(main).getByText(/EEG Preview \(Non-Diagnostic\)/)).toBeInTheDocument()
+    fireEvent.click(within(main).getByRole('button', { name: /展開 Series EEG Routine Scalp EEG/ }))
+    await waitFor(() => expect(within(main).getByText(/Instance 1/)).toBeInTheDocument())
+    fireEvent.click(within(main).getByText(/Instance 1/).closest('button') as HTMLElement)
+
+    const viewerPane = await within(main).findByRole('region', { name: 'PACS 影像檢視' })
+    await waitFor(() =>
+      expect(within(viewerPane).getByText(/原生波形檢視將於後續版本提供/)).toBeInTheDocument()
+    )
+    expect(within(viewerPane).getByText('160 Hz')).toBeInTheDocument()
+    expect(within(viewerPane).queryByRole('img', { name: 'DICOM 影像' })).not.toBeInTheDocument()
+    expect(mia.api.dicom.render).not.toHaveBeenCalled()
+    expect(within(sidePane).getByRole('region', { name: 'Waveform 摘要' })).toBeInTheDocument()
+    expect(within(sidePane).getByText('Fc5')).toBeInTheDocument()
+
+    const previewToggle = within(main).getByRole('button', {
+      name: /展開 Series OT EEG Preview/
+    })
+    fireEvent.click(previewToggle)
+    await waitFor(() =>
+      expect(within(main).getByRole('button', { name: /收合 Series OT EEG Preview/ })).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      )
+    )
+    const previewInstanceButton = within(main)
+      .getAllByText(/Instance 1/)
+      .map((node) => node.closest('button') as HTMLElement)
+      .find((button) => button.textContent?.includes('1600×1200')) as HTMLElement
+    fireEvent.click(previewInstanceButton)
+    await waitFor(() =>
+      expect(within(viewerPane).getByText('幀 1/13')).toBeInTheDocument()
+    )
+    const slider = within(viewerPane).getByLabelText('幀索引') as HTMLInputElement
+    expect(slider.max).toBe('12')
+    fireEvent.change(slider, { target: { value: '12' } })
+    await waitFor(() => expect(within(viewerPane).getByText('幀 13/13')).toBeInTheDocument())
+    expect(mia.api.dicom.render).toHaveBeenLastCalledWith({ instanceId: 'pacs-sc-1', frame: 12 })
   })
 })

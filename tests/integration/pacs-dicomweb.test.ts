@@ -21,9 +21,29 @@ const STUDY_UID = '1.2.826.0.1.3680043.8.498.100'
 const SERIES_UID = '1.2.826.0.1.3680043.8.498.100.1'
 const SOP1 = '1.2.826.0.1.3680043.8.498.100.1.1'
 const SOP2 = '1.2.826.0.1.3680043.8.498.100.1.2'
-const SOP_SINGLE = '1.2.826.0.1.3680043.8.498.100.1.901'
+// Same UID length as SOP1 so the mock can retag CT1_BYTES in place.
+const SOP_SINGLE = '1.2.826.0.1.3680043.8.498.100.1.8'
 const SOP_MISSING = '1.2.826.0.1.3680043.8.498.100.1.902'
 const SOP_ERROR = '1.2.826.0.1.3680043.8.498.100.1.903'
+const SOP_MISMATCH = '1.2.826.0.1.3680043.8.498.100.1.904'
+
+function retagSopInstanceUid(buffer: Buffer, from: string, to: string): Buffer {
+  const output = Buffer.from(buffer)
+  const source = Buffer.from(from, 'ascii')
+  const target = Buffer.from(to, 'ascii')
+  if (source.length !== target.length) throw new Error('retag requires equal UID lengths')
+  let offset = 0
+  let replaced = 0
+  while ((offset = output.indexOf(source, offset)) !== -1) {
+    target.copy(output, offset)
+    offset += target.length
+    replaced += 1
+  }
+  if (replaced === 0) throw new Error(`UID ${from} not found in fixture`)
+  return output
+}
+
+const SINGLE_PART_BYTES = retagSopInstanceUid(CT1_BYTES, SOP1, SOP_SINGLE)
 
 const STUDIES_JSON = [
   {
@@ -196,6 +216,11 @@ beforeAll(async () => {
         return
       }
       if (sop === SOP_SINGLE) {
+        res.writeHead(200, { 'Content-Type': 'application/dicom' })
+        res.end(SINGLE_PART_BYTES)
+        return
+      }
+      if (sop === SOP_MISMATCH) {
         res.writeHead(200, { 'Content-Type': 'application/dicom' })
         res.end(CT1_BYTES)
         return
@@ -412,8 +437,22 @@ describe('PacsService DICOMweb', () => {
       seriesInstanceUid: SERIES_UID,
       sopInstanceUid: SOP_SINGLE
     })
-    expect(meta.sopInstanceUid).toBe(SOP1)
-    expect(existsSync(join(dir, 'cache', profileId, `${SOP_SINGLE}.dcm`))).toBe(true)
+    expect(meta.sopInstanceUid).toBe(SOP_SINGLE)
+    const cachePath = join(dir, 'cache', profileId, `${SOP_SINGLE}.dcm`)
+    expect(existsSync(cachePath)).toBe(true)
+    expect(readFileSync(cachePath).equals(SINGLE_PART_BYTES)).toBe(true)
+  })
+
+  it('rejects a single-part response whose SOP Instance UID does not match and removes cache', async () => {
+    const { service, profileId, dir } = setup()
+    await expect(
+      service.retrieveDicomwebInstance(profileId, {
+        studyInstanceUid: STUDY_UID,
+        seriesInstanceUid: SERIES_UID,
+        sopInstanceUid: SOP_MISMATCH
+      })
+    ).rejects.toMatchObject({ code: 'SOP_UID_MISMATCH' })
+    expect(existsSync(join(dir, 'cache', profileId, `${SOP_MISMATCH}.dcm`))).toBe(false)
   })
 
   it('maps 404 and 500 retrieval failures while keeping prior images usable', async () => {

@@ -1,0 +1,2886 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mia.local/schemas/ai-platform-foundation.schema.json",
+  "title": "MIA AI Research Platform Foundation Contracts",
+  "description": "Foundation-only JSON Schema contracts for MIA research, execution, tracking, evaluation and governance records. No runtime service or MLflow dependency is implied.",
+  "$defs": {
+    "environment": {
+      "type": "object",
+      "x-writer": "Training/Evaluation environment recorder",
+      "x-reader": "MIA manifest/evaluation validators、Evaluation Center",
+      "properties": {
+        "container_digest": {
+          "description": "固定執行容器 digest（sha256:<64 hex>）",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "container_platform": {
+          "description": "容器平台（例如 linux/amd64）",
+          "type": "string"
+        },
+        "environment_lock_hash": {
+          "description": "套件／環境 lock 檔案的 canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "gpu_model": {
+          "description": "執行 GPU 型號或未量測標記",
+          "type": "string"
+        },
+        "gpu_compute_capability": {
+          "description": "GPU compute capability 或未量測標記",
+          "type": "string"
+        },
+        "nvidia_driver_version": {
+          "description": "NVIDIA driver 版本或未量測標記",
+          "type": "string"
+        },
+        "cuda_runtime_version": {
+          "description": "CUDA runtime 版本",
+          "type": "string"
+        },
+        "cudnn_version": {
+          "description": "cuDNN 版本",
+          "type": "string"
+        },
+        "pytorch_version": {
+          "description": "PyTorch 版本",
+          "type": "string"
+        },
+        "mne_version": {
+          "description": "MNE 版本（必須與 preprocessing spec 的 mne implementation_version 一致）",
+          "type": "string"
+        },
+        "deterministic_algorithms": {
+          "description": "是否啟用 torch deterministic algorithms",
+          "type": "boolean"
+        },
+        "cudnn_deterministic": {
+          "description": "cuDNN deterministic 設定",
+          "type": "boolean"
+        },
+        "cudnn_benchmark": {
+          "description": "cuDNN benchmark 設定",
+          "type": "boolean"
+        },
+        "random_seed": {
+          "description": "固定 random seed",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "container_digest",
+        "container_platform",
+        "environment_lock_hash",
+        "gpu_model",
+        "gpu_compute_capability",
+        "nvidia_driver_version",
+        "cuda_runtime_version",
+        "cudnn_version",
+        "pytorch_version",
+        "mne_version",
+        "deterministic_algorithms",
+        "cudnn_deterministic",
+        "cudnn_benchmark",
+        "random_seed"
+      ],
+      "additionalProperties": false
+    },
+    "labelSpec": {
+      "type": "object",
+      "x-writer": "Research/Governance label specification author",
+      "x-reader": "Dataset Snapshot builder、Training/Evaluation label mapping validator",
+      "properties": {
+        "schema_version": {
+          "description": "Label spec schema 版本",
+          "const": 1
+        },
+        "spec_id": {
+          "description": "Label spec 識別碼",
+          "type": "string",
+          "pattern": "^LABEL-[A-Za-z0-9._-]+$"
+        },
+        "task_name": {
+          "description": "任務名稱（例如 motor_imagery_run_conditioned）",
+          "type": "string"
+        },
+        "task_labels": {
+          "type": "array",
+          "description": "納入分類的語意標籤清單",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "unmapped_policy": {
+          "description": "未映射 annotation 的政策；Foundation 只允許拒絕而非靜默丟棄",
+          "const": "reject"
+        },
+        "rules": {
+          "type": "array",
+          "description": "依 run 與 annotation 條件的映射規則清單",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule_id": {
+                "description": "規則識別碼",
+                "type": "string",
+                "pattern": "^R[0-9]{2}$"
+              },
+              "run_numbers": {
+                "type": "array",
+                "description": "符合此規則的 run 編號（EEGMMIDB 需要依 run 條件映射）",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9]{2}$"
+                },
+                "minItems": 1
+              },
+              "annotation_code": {
+                "description": "來源 annotation 代碼（例如 T0/T1/T2）",
+                "type": "string"
+              },
+              "label": {
+                "description": "映射後的語意標籤",
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule_id",
+              "run_numbers",
+              "annotation_code",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "spec_id",
+        "task_name",
+        "task_labels",
+        "unmapped_policy",
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "preprocessingSpec": {
+      "type": "object",
+      "x-writer": "Research/Preprocessing spec author",
+      "x-reader": "Dataset Snapshot builder、Training/Evaluation preprocessing validators",
+      "properties": {
+        "schema_version": {
+          "description": "Preprocessing spec schema 版本",
+          "const": 1
+        },
+        "spec_id": {
+          "description": "Preprocessing spec 識別碼",
+          "type": "string",
+          "pattern": "^PREP-[A-Za-z0-9._-]+$"
+        },
+        "operators": {
+          "type": "array",
+          "description": "宣告式 preprocessing operator 順序清單",
+          "items": {
+            "type": "object",
+            "properties": {
+              "operator": {
+                "description": "有限 operator 名稱",
+                "type": "string",
+                "enum": [
+                  "bandpass",
+                  "resample",
+                  "epoch",
+                  "normalization"
+                ]
+              },
+              "implementation": {
+                "description": "實作函式或模組名稱（宣告式固定語意）",
+                "type": "string"
+              },
+              "implementation_version": {
+                "description": "實作版本；MNE operator 必須與 manifest environment.mne_version 一致",
+                "type": "string"
+              },
+              "l_freq_hz": {
+                "description": "Bandpass 低截止頻率（Hz）",
+                "type": "number"
+              },
+              "h_freq_hz": {
+                "description": "Bandpass 高截止頻率（Hz）",
+                "type": "number"
+              },
+              "method": {
+                "description": "Bandpass／resample 方法（例如 fir、fft）",
+                "type": "string"
+              },
+              "phase": {
+                "description": "Bandpass phase response（例如 zero）",
+                "type": "string"
+              },
+              "fir_design": {
+                "description": "FIR design（例如 firwin）",
+                "type": "string"
+              },
+              "fir_window": {
+                "description": "FIR window（例如 hamming）",
+                "type": "string"
+              },
+              "padding": {
+                "description": "Boundary padding 策略（例如 reflect_limited）",
+                "type": "string"
+              },
+              "sampling_rate_hz": {
+                "description": "Resample 目標取樣率（Hz）",
+                "type": "number"
+              },
+              "tmin_s": {
+                "description": "Epoch 起始秒數",
+                "type": "number"
+              },
+              "tmax_s": {
+                "description": "Epoch 結束秒數",
+                "type": "number"
+              },
+              "reject_by_annotation": {
+                "description": "是否依 annotation 排除 epoch",
+                "type": "boolean"
+              },
+              "normalization_method": {
+                "description": "Normalization 方法（例如 zscore）",
+                "type": "string"
+              },
+              "fit_scope": {
+                "description": "Normalization 統計只能 fit 在 train split",
+                "const": "train_only"
+              },
+              "apply_to": {
+                "type": "array",
+                "description": "套用 normalization 的 split 清單",
+                "items": {
+                  "type": "string",
+                  "description": "套用 normalization 的 split",
+                  "enum": [
+                    "train",
+                    "validation",
+                    "test"
+                  ]
+                },
+                "minItems": 1
+              },
+              "frozen_state_path": {
+                "description": "凍結 normalization 參數在 model package 內的相對路徑；Evaluation 只能讀取不得重新 fit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operator",
+              "implementation",
+              "implementation_version"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "spec_id",
+        "operators"
+      ],
+      "additionalProperties": false
+    },
+    "datasetSnapshot": {
+      "type": "object",
+      "x-writer": "MIA Dataset Snapshot Builder",
+      "x-reader": "MIA Governance、Manifest/Projection builders、Evaluation Center",
+      "properties": {
+        "schema_version": {
+          "description": "DatasetSnapshot schema 版本",
+          "const": 1
+        },
+        "snapshot_id": {
+          "description": "Dataset Snapshot 識別碼",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "source_datasets": {
+          "type": "array",
+          "description": "來源治理資料集參照清單",
+          "items": {
+            "type": "object",
+            "properties": {
+              "dataset_id": {
+                "description": "來源資料集 ID",
+                "type": "string"
+              },
+              "version": {
+                "description": "來源資料集版本",
+                "type": "string"
+              },
+              "manifest_sha256": {
+                "description": "來源 manifest SHA-256",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "approval_sha256": {
+                "description": "來源治理 approval SHA-256",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "license_id": {
+                "description": "來源授權 ID",
+                "type": "string"
+              },
+              "license_snapshot_sha256": {
+                "description": "來源 license snapshot SHA-256",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "dataset_id",
+              "version",
+              "manifest_sha256",
+              "approval_sha256",
+              "license_id",
+              "license_snapshot_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "cohort_definition": {
+          "type": "object",
+          "properties": {
+            "inclusion_rule": {
+              "description": "納入研究 cohort 的條件",
+              "type": "string"
+            },
+            "exclusion_rule": {
+              "description": "排除條件",
+              "type": "string"
+            },
+            "subject_count": {
+              "description": "受試者數（不得以 epoch 數取代）",
+              "type": "integer",
+              "minimum": 1
+            },
+            "recording_count": {
+              "description": "recording 檔案數",
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "inclusion_rule",
+            "exclusion_rule",
+            "subject_count",
+            "recording_count"
+          ],
+          "additionalProperties": false,
+          "description": "Cohort 納入／排除條件與受試者、recording 計數"
+        },
+        "label_spec_id": {
+          "description": "引用的 label spec 識別碼",
+          "type": "string"
+        },
+        "label_spec_hash": {
+          "description": "Label spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_spec_id": {
+          "description": "引用的 preprocessing spec 識別碼",
+          "type": "string"
+        },
+        "preprocessing_spec_hash": {
+          "description": "Preprocessing spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "split_manifest": {
+          "type": "object",
+          "properties": {
+            "subject_key_rule": {
+              "description": "跨資料集受試者鍵命名空間規則（dataset_id:SUBJ-NNNN）",
+              "type": "string"
+            },
+            "train": {
+              "type": "array",
+              "description": "Train split 的 pseudonymous subject keys",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              },
+              "minItems": 1
+            },
+            "validation": {
+              "type": "array",
+              "description": "Validation split 的 pseudonymous subject keys",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              },
+              "minItems": 1
+            },
+            "test": {
+              "type": "array",
+              "description": "Test split 的 pseudonymous subject keys",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              },
+              "minItems": 1
+            },
+            "external_test": {
+              "type": "array",
+              "description": "External test split 的 pseudonymous subject keys（可為空）",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              }
+            },
+            "external_overlap_status": {
+              "description": "External test 與訓練來源重疊檢查狀態",
+              "type": "string",
+              "enum": [
+                "verified_no_overlap",
+                "unknown",
+                "not_applicable"
+              ]
+            },
+            "external_overlap_basis": {
+              "description": "External overlap 判定依據",
+              "type": "string"
+            }
+          },
+          "required": [
+            "subject_key_rule",
+            "train",
+            "validation",
+            "test",
+            "external_test",
+            "external_overlap_status",
+            "external_overlap_basis"
+          ],
+          "additionalProperties": false,
+          "description": "完整 train/validation/test/external_test pseudonymous subject split 與 external overlap 狀態"
+        },
+        "split_manifest_hash": {
+          "description": "Split manifest canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "quality_report_hash": {
+          "description": "Quality report canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "file_manifest": {
+          "type": "array",
+          "description": "Snapshot 全部檔案的相對路徑、大小與 SHA-256",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "description": "Snapshot 內部去識別化相對路徑（例如 SUBJ-0001/R04.edf）",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "對應的 pseudonymous subject key",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              },
+              "size_bytes": {
+                "description": "檔案大小（bytes）",
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "description": "檔案內容 SHA-256（snapshot 建立時全量驗證）",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "source_path": {
+                "description": "治理內部來源相對路徑；Training projection 必須剝除",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "subject_id",
+              "size_bytes",
+              "sha256",
+              "source_path"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "privacy_status": {
+          "description": "建立 snapshot 時的隱私審查狀態；目前治理資格另由 status record 管理",
+          "const": "approved"
+        },
+        "snapshot_manifest_hash": {
+          "description": "Snapshot manifest canonical SHA-256（排除本欄位）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "created_at": {
+          "description": "建立時間（不可變紀錄要求 updated_at == created_at）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（不可變紀錄僅新增版本，不原地修改）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "source_datasets",
+        "cohort_definition",
+        "label_spec_id",
+        "label_spec_hash",
+        "preprocessing_spec_id",
+        "preprocessing_spec_hash",
+        "split_manifest",
+        "split_manifest_hash",
+        "quality_report_hash",
+        "file_manifest",
+        "privacy_status",
+        "snapshot_manifest_hash",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "datasetSnapshotStatus": {
+      "type": "object",
+      "x-writer": "MIA Governance",
+      "x-reader": "Manifest builder、Execution/Evaluation gates",
+      "properties": {
+        "schema_version": {
+          "description": "Status record schema 版本",
+          "const": 1
+        },
+        "snapshot_id": {
+          "description": "對應的 immutable snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "lifecycle_status": {
+          "description": "Snapshot 生命週期狀態",
+          "type": "string",
+          "enum": [
+            "active",
+            "superseded"
+          ]
+        },
+        "governance_eligibility": {
+          "description": "目前治理使用資格",
+          "type": "string",
+          "enum": [
+            "approved",
+            "suspended",
+            "revoked"
+          ]
+        },
+        "reason": {
+          "description": "狀態變更原因",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（治理決策可改變狀態，不需修改 snapshot 內容）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "lifecycle_status",
+        "governance_eligibility",
+        "reason",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "executionManifest": {
+      "type": "object",
+      "x-writer": "MIA Governance / Execution Manifest builder",
+      "x-reader": "Training Job Service (future)、Training Worker via projection、Evaluation Center",
+      "properties": {
+        "schema_version": {
+          "description": "ExecutionManifest record schema 版本",
+          "const": 1
+        },
+        "execution_manifest_id": {
+          "description": "Execution Manifest 識別碼",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "execution_manifest_hash": {
+          "description": "Manifest canonical SHA-256（排除本欄位）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "project_id": {
+          "description": "Research project ID",
+          "type": "string",
+          "pattern": "^PRJ-[0-9]{4}$"
+        },
+        "experiment_id": {
+          "description": "Experiment ID",
+          "type": "string",
+          "pattern": "^EXP-[0-9]{4}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "使用之 Dataset Snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "snapshot_manifest_hash": {
+          "description": "綁定的 snapshot manifest SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "split_manifest_hash": {
+          "description": "完整 split manifest SHA-256（由 MIA Governance 管理，不暴露 test 路徑）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label_spec_hash": {
+          "description": "綁定的 label spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_spec_hash": {
+          "description": "綁定的 preprocessing spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_spec_id": {
+          "description": "模型規格識別碼",
+          "type": "string"
+        },
+        "model_spec_hash": {
+          "description": "模型規格 canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "code_bundle_hash": {
+          "description": "核准訓練程式碼 bundle SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "git_commit": {
+          "description": "程式碼 git commit",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment",
+          "description": "固定執行環境與重現性欄位"
+        },
+        "worker_requirements": {
+          "type": "object",
+          "properties": {
+            "device": {
+              "description": "Worker 運算裝置",
+              "type": "string",
+              "enum": [
+                "cuda",
+                "cpu"
+              ]
+            },
+            "gpu_count": {
+              "description": "必要 GPU 數量",
+              "type": "integer",
+              "minimum": 0
+            },
+            "min_vram_gb": {
+              "description": "最低 GPU VRAM（GB）",
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "device",
+            "gpu_count",
+            "min_vram_gb"
+          ],
+          "additionalProperties": false,
+          "description": "Training Worker 必要運算裝置與資源需求"
+        },
+        "resource_limits": {
+          "type": "object",
+          "properties": {
+            "cpu_cores": {
+              "description": "CPU core 上限",
+              "type": "integer",
+              "minimum": 1
+            },
+            "ram_gb": {
+              "description": "RAM 上限（GB）",
+              "type": "number",
+              "minimum": 0
+            },
+            "gpu_memory_gb": {
+              "description": "GPU memory 上限（GB）",
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "cpu_cores",
+            "ram_gb",
+            "gpu_memory_gb"
+          ],
+          "additionalProperties": false,
+          "description": "Training 執行資源上限"
+        },
+        "timeout_policy": {
+          "type": "object",
+          "properties": {
+            "timeout_seconds": {
+              "description": "執行 timeout 秒數",
+              "type": "integer",
+              "minimum": 1
+            },
+            "on_timeout": {
+              "description": "Timeout 時行為",
+              "type": "string",
+              "enum": [
+                "fail_job"
+              ]
+            }
+          },
+          "required": [
+            "timeout_seconds",
+            "on_timeout"
+          ],
+          "additionalProperties": false,
+          "description": "Timeout 秒數與逾時行為"
+        },
+        "retry_policy": {
+          "type": "object",
+          "properties": {
+            "max_attempts": {
+              "description": "最大嘗試次數（每次重試建立新 Run）",
+              "type": "integer",
+              "minimum": 1
+            },
+            "retry_on": {
+              "type": "array",
+              "description": "允許重試的原因清單",
+              "items": {
+                "type": "string",
+                "description": "可重試原因",
+                "enum": [
+                  "worker_lost",
+                  "transient_error"
+                ]
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "max_attempts",
+            "retry_on"
+          ],
+          "additionalProperties": false,
+          "description": "重試上限與可重試原因"
+        },
+        "cancellation_policy": {
+          "description": "取消策略（例如 cooperative_then_terminate）",
+          "type": "string"
+        },
+        "network_access_policy": {
+          "description": "Training container 預設禁止網路",
+          "const": "deny_all"
+        },
+        "artifact_upload_policy": {
+          "type": "object",
+          "properties": {
+            "allowed_artifact_types": {
+              "type": "array",
+              "description": "允許上傳的 artifact 類型清單",
+              "items": {
+                "type": "string",
+                "description": "允許上傳的 artifact 類型",
+                "enum": [
+                  "checkpoint",
+                  "model_artifact",
+                  "metrics",
+                  "log",
+                  "plot",
+                  "report"
+                ]
+              },
+              "minItems": 1
+            },
+            "max_size_bytes": {
+              "description": "單一 artifact 大小上限（bytes）",
+              "type": "integer",
+              "minimum": 1
+            },
+            "require_approved_workspace": {
+              "description": "是否只允許核准 run workspace 輸出",
+              "type": "boolean"
+            },
+            "checkpoint_access_policy": {
+              "description": "Checkpoint 存取政策",
+              "const": "restricted"
+            }
+          },
+          "required": [
+            "allowed_artifact_types",
+            "max_size_bytes",
+            "require_approved_workspace",
+            "checkpoint_access_policy"
+          ],
+          "additionalProperties": false,
+          "description": "允許上傳的 artifact 類型、大小與來源政策"
+        },
+        "approval_ids": {
+          "type": "array",
+          "description": "建立 manifest 時重新驗證的治理核准識別碼",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "tracker_config": {
+          "type": "object",
+          "properties": {
+            "adapter": {
+              "description": "Tracker adapter；Foundation 只定義 local spool 契約",
+              "const": "local_event_spool"
+            },
+            "sync_mode": {
+              "description": "同步模式；Foundation 不啟用 MLflow",
+              "const": "offline_spool"
+            }
+          },
+          "required": [
+            "adapter",
+            "sync_mode"
+          ],
+          "additionalProperties": false,
+          "description": "Tracker adapter 與同步模式（Foundation 只允許 local event spool）"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（不可變 manifest 僅新增版本）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "execution_manifest_id",
+        "execution_manifest_hash",
+        "project_id",
+        "experiment_id",
+        "dataset_snapshot_id",
+        "snapshot_manifest_hash",
+        "split_manifest_hash",
+        "label_spec_hash",
+        "preprocessing_spec_hash",
+        "model_spec_id",
+        "model_spec_hash",
+        "code_bundle_hash",
+        "git_commit",
+        "environment",
+        "worker_requirements",
+        "resource_limits",
+        "timeout_policy",
+        "retry_policy",
+        "cancellation_policy",
+        "network_access_policy",
+        "artifact_upload_policy",
+        "approval_ids",
+        "tracker_config",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "trainingWorkerProjection": {
+      "type": "object",
+      "x-writer": "MIA Governance (projection builder)",
+      "x-reader": "Training Worker、container mount verifier",
+      "properties": {
+        "schema_version": {
+          "description": "Projection schema 版本",
+          "const": 1
+        },
+        "projection_id": {
+          "description": "Training Execution Projection 識別碼",
+          "type": "string",
+          "pattern": "^TP-[0-9]{4}$"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "source_execution_manifest_id": {
+          "description": "來源 canonical execution manifest ID",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "execution_manifest_hash": {
+          "description": "來源 manifest canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "來源 snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "train_subject_ids": {
+          "type": "array",
+          "description": "投影允許的 train subjects（pseudonymous）",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+          },
+          "minItems": 1
+        },
+        "validation_subject_ids": {
+          "type": "array",
+          "description": "投影允許的 validation subjects（pseudonymous）",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+          },
+          "minItems": 1
+        },
+        "files": {
+          "type": "array",
+          "description": "只包含 train/validation 的檔案清單；不得包含 test 檔名或 hash",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "description": "Snapshot 內部相對路徑（僅 train/validation）",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "Pseudonymous subject key",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+              },
+              "size_bytes": {
+                "description": "檔案大小（bytes）",
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "description": "檔案 SHA-256",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "subject_id",
+              "size_bytes",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "mounts": {
+          "type": "array",
+          "description": "Container 只掛載 train/validation 的宣告",
+          "items": {
+            "type": "object",
+            "properties": {
+              "split": {
+                "description": "允許掛載的 split",
+                "type": "string",
+                "enum": [
+                  "train",
+                  "validation"
+                ]
+              },
+              "mount_path": {
+                "description": "Container 內掛載路徑",
+                "type": "string"
+              },
+              "read_only": {
+                "description": "是否唯讀掛載",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "split",
+              "mount_path",
+              "read_only"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "projection_hash": {
+          "description": "Projection canonical SHA-256（排除本欄位）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "projection_id",
+        "created_at",
+        "source_execution_manifest_id",
+        "execution_manifest_hash",
+        "dataset_snapshot_id",
+        "train_subject_ids",
+        "validation_subject_ids",
+        "files",
+        "mounts",
+        "projection_hash"
+      ],
+      "additionalProperties": false
+    },
+    "trainingJob": {
+      "type": "object",
+      "x-writer": "MIA Training Job Service (future contract)",
+      "x-reader": "Scheduler、Worker、Research Registry",
+      "properties": {
+        "schema_version": {
+          "description": "TrainingJob schema 版本",
+          "const": 1
+        },
+        "job_id": {
+          "description": "Training Job 識別碼",
+          "type": "string",
+          "pattern": "^JOB-[0-9]{4}$"
+        },
+        "execution_manifest_id": {
+          "description": "綁定之 execution manifest ID",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "綁定之 snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "state": {
+          "description": "Job 狀態機狀態",
+          "type": "string",
+          "enum": [
+            "queued",
+            "leased",
+            "running",
+            "succeeded",
+            "failed",
+            "canceled",
+            "expired"
+          ]
+        },
+        "attempt_count": {
+          "description": "已建立／嘗試的 TrainingRun 次數",
+          "type": "integer",
+          "minimum": 0
+        },
+        "run_ids": {
+          "type": "array",
+          "description": "此 Job 產生的所有 Run（含失敗／aborted）",
+          "items": {
+            "type": "string",
+            "pattern": "^RUN-[0-9]{4}$"
+          }
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "job_id",
+        "execution_manifest_id",
+        "dataset_snapshot_id",
+        "state",
+        "attempt_count",
+        "run_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "trainingRun": {
+      "type": "object",
+      "x-writer": "MIA Control Plane + Worker reporting contract",
+      "x-reader": "Research Registry、Evaluation Center、Tracker adapter",
+      "properties": {
+        "schema_version": {
+          "description": "TrainingRun schema 版本",
+          "const": 1
+        },
+        "run_id": {
+          "description": "Training Run 識別碼（MIA 產生）",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "job_id": {
+          "description": "所屬 Job ID",
+          "type": "string",
+          "pattern": "^JOB-[0-9]{4}$"
+        },
+        "attempt": {
+          "description": "Job 內第幾次嘗試",
+          "type": "integer",
+          "minimum": 1
+        },
+        "worker_id": {
+          "description": "執行 Worker ID",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "lease_id": {
+          "description": "執行期間 lease ID",
+          "type": "string",
+          "pattern": "^LEASE-[A-Za-z0-9._-]+$"
+        },
+        "fencing_token": {
+          "description": "執行世代 fencing token",
+          "type": "integer",
+          "minimum": 1
+        },
+        "execution_manifest_id": {
+          "description": "執行使用之 manifest ID",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "status": {
+          "description": "Run 狀態",
+          "type": "string",
+          "enum": [
+            "created",
+            "running",
+            "completed",
+            "failed",
+            "aborted"
+          ]
+        },
+        "exit_reason": {
+          "description": "結束原因（成功或失敗代碼）",
+          "type": "string"
+        },
+        "tracking_status": {
+          "description": "Tracker 同步狀態",
+          "type": "string",
+          "enum": [
+            "local_only",
+            "pending",
+            "synced",
+            "failed"
+          ]
+        },
+        "started_at": {
+          "description": "開始時間",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "finished_at": {
+          "description": "結束時間",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "job_id",
+        "attempt",
+        "worker_id",
+        "lease_id",
+        "fencing_token",
+        "execution_manifest_id",
+        "status",
+        "exit_reason",
+        "tracking_status",
+        "started_at",
+        "finished_at",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "artifactRecord": {
+      "type": "object",
+      "x-writer": "MIA Artifact Registry (future)",
+      "x-reader": "Evaluation Center、Model Registry、Governance audit",
+      "properties": {
+        "schema_version": {
+          "description": "ArtifactRecord schema 版本",
+          "const": 1
+        },
+        "artifact_id": {
+          "description": "Artifact 識別碼",
+          "type": "string",
+          "pattern": "^ART-[0-9]{4}$"
+        },
+        "run_id": {
+          "description": "來源 Run ID",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "artifact_type": {
+          "description": "Artifact 類型",
+          "type": "string",
+          "enum": [
+            "checkpoint",
+            "model_artifact",
+            "metrics",
+            "log",
+            "plot",
+            "report"
+          ]
+        },
+        "uri": {
+          "description": "受控 artifact URI（不得為任意路徑）",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Artifact 內容 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size_bytes": {
+          "description": "Artifact 大小（bytes）",
+          "type": "integer",
+          "minimum": 0
+        },
+        "privacy_class": {
+          "description": "Artifact 隱私分類",
+          "type": "string",
+          "enum": [
+            "public_research",
+            "internal",
+            "restricted"
+          ]
+        },
+        "access_policy": {
+          "description": "Artifact 存取政策",
+          "type": "string",
+          "enum": [
+            "project_reviewers",
+            "restricted_governance"
+          ]
+        },
+        "retention_policy": {
+          "description": "保存政策",
+          "type": "string"
+        },
+        "source_path_class": {
+          "description": "Artifact 來源只允許核准 run workspace 輸出",
+          "const": "approved_run_workspace"
+        },
+        "fencing_token": {
+          "description": "登錄 Artifact 時驗證的 fencing token",
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "description": "Artifact 登錄狀態",
+          "type": "string",
+          "enum": [
+            "pending_staging",
+            "available",
+            "quarantined",
+            "orphaned"
+          ]
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "artifact_id",
+        "run_id",
+        "artifact_type",
+        "uri",
+        "sha256",
+        "size_bytes",
+        "privacy_class",
+        "access_policy",
+        "retention_policy",
+        "source_path_class",
+        "fencing_token",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "modelPackageManifest": {
+      "type": "object",
+      "x-writer": "Training Run / model packaging contract",
+      "x-reader": "Evaluation Center loader/validator、Model Registry",
+      "properties": {
+        "schema_version": {
+          "description": "Model package manifest schema 版本",
+          "const": 1
+        },
+        "model_spec_id": {
+          "description": "模型規格 ID",
+          "type": "string"
+        },
+        "model_spec_hash": {
+          "description": "Model spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "template_id": {
+          "description": "核准模板 ID",
+          "type": "string",
+          "pattern": "^TPL-[0-9]{4}$"
+        },
+        "template_hash": {
+          "description": "核准模板 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "weights_path": {
+          "description": "State dict 相對路徑（例如 weights.pt）",
+          "type": "string"
+        },
+        "weights_sha256": {
+          "description": "State dict SHA-256；Evaluation 以 torch.load(weights_only=True) 載入",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_state_path": {
+          "description": "凍結 normalization 參數相對路徑",
+          "type": "string"
+        },
+        "preprocessing_state_sha256": {
+          "description": "凍結 normalization 參數 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_bundle_hash": {
+          "description": "模型程式碼 source bundle SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "environment_lock_hash": {
+          "description": "環境 lock SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "container_digest": {
+          "description": "模型建立容器 digest",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "model_card_stub_path": {
+          "description": "Model Card stub 相對路徑",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "model_spec_id",
+        "model_spec_hash",
+        "template_id",
+        "template_hash",
+        "weights_path",
+        "weights_sha256",
+        "preprocessing_state_path",
+        "preprocessing_state_sha256",
+        "source_bundle_hash",
+        "environment_lock_hash",
+        "container_digest",
+        "model_card_stub_path",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "evaluationManifest": {
+      "type": "object",
+      "x-writer": "MIA Evaluation Center manifest builder",
+      "x-reader": "Evaluation Worker (future)、Evaluation Report validator",
+      "properties": {
+        "schema_version": {
+          "description": "Evaluation manifest schema 版本",
+          "const": 1
+        },
+        "evaluation_manifest_id": {
+          "description": "Evaluation Manifest 識別碼",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "evaluation_manifest_hash": {
+          "description": "Evaluation Manifest canonical SHA-256（排除本欄位）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "project_id": {
+          "description": "Research project ID",
+          "type": "string",
+          "pattern": "^PRJ-[0-9]{4}$"
+        },
+        "experiment_id": {
+          "description": "Experiment ID",
+          "type": "string",
+          "pattern": "^EXP-[0-9]{4}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "使用之 snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "snapshot_manifest_hash": {
+          "description": "綁定 snapshot manifest SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "split_manifest_hash": {
+          "description": "完整 split manifest SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "test_split_hash": {
+          "description": "Test split 專屬 hash；只用於 Evaluation",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "label_spec_hash": {
+          "description": "綁定 label spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_spec_hash": {
+          "description": "綁定 preprocessing spec canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_spec_id": {
+          "description": "模型規格 ID",
+          "type": "string"
+        },
+        "model_spec_hash": {
+          "description": "模型規格 canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_version_id": {
+          "description": "受評模型版本 ID",
+          "type": "string",
+          "pattern": "^MVER-[0-9]{4}$"
+        },
+        "model_artifact_sha256": {
+          "description": "受評 model artifact SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_state_sha256": {
+          "description": "凍結 preprocessing state SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "template_id": {
+          "description": "核准模板 ID",
+          "type": "string",
+          "pattern": "^TPL-[0-9]{4}$"
+        },
+        "template_hash": {
+          "description": "核准模板 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evaluator_version": {
+          "description": "獨立法規評鑑程式契約版本",
+          "type": "string"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment",
+          "description": "Evaluation 執行環境與重現性欄位"
+        },
+        "resource_limits": {
+          "type": "object",
+          "properties": {
+            "cpu_cores": {
+              "description": "CPU core 上限",
+              "type": "integer",
+              "minimum": 1
+            },
+            "ram_gb": {
+              "description": "RAM 上限（GB）",
+              "type": "number",
+              "minimum": 0
+            },
+            "gpu_memory_gb": {
+              "description": "GPU memory 上限（GB）",
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "cpu_cores",
+            "ram_gb",
+            "gpu_memory_gb"
+          ],
+          "additionalProperties": false,
+          "description": "Training 執行資源上限"
+        },
+        "timeout_policy": {
+          "type": "object",
+          "properties": {
+            "timeout_seconds": {
+              "description": "Evaluation timeout 秒數",
+              "type": "integer",
+              "minimum": 1
+            },
+            "on_timeout": {
+              "description": "Timeout 時行為",
+              "type": "string",
+              "enum": [
+                "fail_evaluation"
+              ]
+            }
+          },
+          "required": [
+            "timeout_seconds",
+            "on_timeout"
+          ],
+          "additionalProperties": false,
+          "description": "Timeout 秒數與逾時行為"
+        },
+        "network_access_policy": {
+          "description": "Evaluation container 禁止網路",
+          "const": "deny_all"
+        },
+        "approval_id": {
+          "description": "正式評鑑核准 ID",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（不可變 manifest 僅新增版本）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "evaluation_manifest_id",
+        "evaluation_manifest_hash",
+        "project_id",
+        "experiment_id",
+        "dataset_snapshot_id",
+        "snapshot_manifest_hash",
+        "split_manifest_hash",
+        "test_split_hash",
+        "label_spec_hash",
+        "preprocessing_spec_hash",
+        "model_spec_id",
+        "model_spec_hash",
+        "model_version_id",
+        "model_artifact_sha256",
+        "preprocessing_state_sha256",
+        "template_id",
+        "template_hash",
+        "evaluator_version",
+        "environment",
+        "resource_limits",
+        "timeout_policy",
+        "network_access_policy",
+        "approval_id",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "evaluationReport": {
+      "type": "object",
+      "x-writer": "MIA Evaluation Center（獨立評鑑）",
+      "x-reader": "Model Registry、Human reviewer、Research Knowledge Base",
+      "properties": {
+        "schema_version": {
+          "description": "EvaluationReport schema 版本",
+          "const": 1
+        },
+        "evaluation_report_hash": {
+          "description": "Evaluation Report canonical SHA-256（排除本欄位）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evaluation_id": {
+          "description": "Evaluation 識別碼",
+          "type": "string",
+          "pattern": "^EVAL-[0-9]{4}$"
+        },
+        "evaluation_manifest_id": {
+          "description": "獨立 Evaluation Manifest ID",
+          "type": "string",
+          "pattern": "^EM-[0-9]{4}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "使用的 snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "test_split_hash": {
+          "description": "受評 test split hash",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_version_id": {
+          "description": "受評模型版本 ID",
+          "type": "string",
+          "pattern": "^MVER-[0-9]{4}$"
+        },
+        "model_spec_hash": {
+          "description": "模型規格 canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_artifact_sha256": {
+          "description": "受評 model artifact SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "preprocessing_state_sha256": {
+          "description": "凍結 preprocessing state SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "template_id": {
+          "description": "核准模板 ID",
+          "type": "string",
+          "pattern": "^TPL-[0-9]{4}$"
+        },
+        "template_hash": {
+          "description": "核准模板 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "metric_authority": {
+          "description": "正式指標權威來源；不接受訓練程式自報數字",
+          "const": "independent_evaluation_center"
+        },
+        "purpose": {
+          "description": "評鑑用途分類",
+          "type": "string",
+          "enum": [
+            "exploratory",
+            "confirmatory"
+          ]
+        },
+        "training_self_report_status": {
+          "description": "與訓練端自報值的一致性狀態；僅供重現性警示，不作為正式結論",
+          "type": "string",
+          "enum": [
+            "match",
+            "reproducibility_warning",
+            "not_available"
+          ]
+        },
+        "label_exact_match": {
+          "description": "分類預測標籤是否完全一致",
+          "type": "boolean"
+        },
+        "tolerance_policy": {
+          "type": "object",
+          "properties": {
+            "policy_id": {
+              "description": "Task policy 識別碼",
+              "type": "string"
+            },
+            "policy_hash": {
+              "description": "Policy canonical SHA-256（排除 policy_hash）",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "labels_must_match_exactly": {
+              "description": "分類標籤是否要求完全一致",
+              "type": "boolean"
+            },
+            "metric_abs_tolerance": {
+              "type": "object",
+              "properties": {
+                "balanced_accuracy": {
+                  "description": "Balanced accuracy 絕對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "macro_f1": {
+                  "description": "Macro F1 絕對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "cohen_kappa": {
+                  "description": "Cohen's kappa 絕對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "balanced_accuracy",
+                "macro_f1",
+                "cohen_kappa"
+              ],
+              "additionalProperties": false,
+              "description": "各指標的絕對誤差容忍值"
+            },
+            "metric_rel_tolerance": {
+              "type": "object",
+              "properties": {
+                "balanced_accuracy": {
+                  "description": "Balanced accuracy 相對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "macro_f1": {
+                  "description": "Macro F1 相對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "cohen_kappa": {
+                  "description": "Cohen's kappa 相對容忍值",
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "balanced_accuracy",
+                "macro_f1",
+                "cohen_kappa"
+              ],
+              "additionalProperties": false,
+              "description": "各指標的相對誤差容忍值"
+            },
+            "fixed_before_evaluation": {
+              "description": "容忍值是否在正式評鑑前固定",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "policy_id",
+            "policy_hash",
+            "labels_must_match_exactly",
+            "metric_abs_tolerance",
+            "metric_rel_tolerance",
+            "fixed_before_evaluation"
+          ],
+          "additionalProperties": false,
+          "description": "正式評鑑前固定的 task tolerance policy"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment",
+          "description": "Evaluation 執行環境"
+        },
+        "environment_match": {
+          "description": "與 training manifest 環境是否一致",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "Evaluation 結論狀態",
+          "type": "string",
+          "enum": [
+            "complete",
+            "environment_mismatch",
+            "reproducibility_warning",
+            "failed"
+          ]
+        },
+        "reproducibility_level": {
+          "description": "達成的重現性等級（第一版只承諾 environment 與 computational）",
+          "type": "string",
+          "enum": [
+            "environment",
+            "computational",
+            "bitwise"
+          ]
+        },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "balanced_accuracy": {
+              "description": "Balanced accuracy",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "macro_f1": {
+              "description": "Macro F1",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "cohen_kappa": {
+              "description": "Cohen's kappa",
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "confusion_matrix": {
+              "type": "object",
+              "properties": {
+                "labels": {
+                  "type": "array",
+                  "description": "Confusion matrix 標籤順序",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                "values": {
+                  "type": "array",
+                  "description": "Confusion matrix 整數列",
+                  "items": {
+                    "type": "array",
+                    "description": "列資料",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "labels",
+                "values"
+              ],
+              "additionalProperties": false,
+              "description": "標籤順序與 N×N 整數 confusion matrix"
+            },
+            "per_subject": {
+              "type": "array",
+              "description": "Per-subject 評鑑結果",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "subject_id": {
+                    "description": "Test subject 的 pseudonymous ID",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]+:SUBJ-[0-9]{4}$"
+                  },
+                  "balanced_accuracy": {
+                    "description": "該受試者 balanced accuracy",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "n_epochs": {
+                    "description": "該受試者評估 epoch 數",
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "subject_id",
+                  "balanced_accuracy",
+                  "n_epochs"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "baseline_comparison": {
+              "type": "object",
+              "description": "additive-only baseline 對照（majority-class 與簡單 logistic regression；僅供研究對照，不是可部署模型）",
+              "properties": {
+                "majority_class": {
+                  "type": "object",
+                  "description": "以 train split 多數類預測 test split 的 majority-class baseline",
+                  "properties": {
+                    "label": {
+                      "description": "Train split 多數類標籤",
+                      "type": "string"
+                    },
+                    "balanced_accuracy": {
+                      "description": "Majority-class balanced accuracy",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "macro_f1": {
+                      "description": "Majority-class macro F1",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "cohen_kappa": {
+                      "description": "Majority-class Cohen's kappa",
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "confusion_matrix": {
+                      "type": "object",
+                      "description": "Majority-class confusion matrix",
+                      "properties": {
+                        "labels": {
+                          "description": "Confusion matrix 標籤順序",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "values": {
+                          "description": "Confusion matrix 整數列",
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "description": "列資料",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "labels",
+                        "values"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "balanced_accuracy",
+                    "macro_f1",
+                    "cohen_kappa",
+                    "confusion_matrix"
+                  ],
+                  "additionalProperties": false
+                },
+                "logistic_regression": {
+                  "type": "object",
+                  "description": "以 numpy／torch 實作的簡單 deterministic logistic regression baseline（不新增 sklearn）",
+                  "properties": {
+                    "feature": {
+                      "description": "Baseline 特徵定義識別字串",
+                      "type": "string"
+                    },
+                    "seed": {
+                      "description": "Baseline deterministic seed",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "balanced_accuracy": {
+                      "description": "Logistic regression balanced accuracy",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "macro_f1": {
+                      "description": "Logistic regression macro F1",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "cohen_kappa": {
+                      "description": "Logistic regression Cohen's kappa",
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "confusion_matrix": {
+                      "type": "object",
+                      "description": "Logistic regression confusion matrix",
+                      "properties": {
+                        "labels": {
+                          "description": "Confusion matrix 標籤順序",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "values": {
+                          "description": "Confusion matrix 整數列",
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "description": "列資料",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "labels",
+                        "values"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "feature",
+                    "seed",
+                    "balanced_accuracy",
+                    "macro_f1",
+                    "cohen_kappa",
+                    "confusion_matrix"
+                  ],
+                  "additionalProperties": false
+                },
+                "note": {
+                  "description": "Baseline 僅供研究對照、不是可部署模型的聲明",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "majority_class",
+                "logistic_regression",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "balanced_accuracy",
+            "macro_f1",
+            "cohen_kappa",
+            "confusion_matrix",
+            "per_subject"
+          ],
+          "additionalProperties": false,
+          "description": "獨立評鑑重算的正式指標、confusion matrix、per-subject 結果與 additive baseline 對照"
+        },
+        "test_contamination_risk": {
+          "description": "重複使用 test split 的污染風險",
+          "type": "string",
+          "enum": [
+            "none",
+            "possible",
+            "detected"
+          ]
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（不可變報告僅新增版本）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "evaluation_report_hash",
+        "evaluation_id",
+        "evaluation_manifest_id",
+        "dataset_snapshot_id",
+        "test_split_hash",
+        "model_version_id",
+        "model_spec_hash",
+        "model_artifact_sha256",
+        "preprocessing_state_sha256",
+        "template_id",
+        "template_hash",
+        "metric_authority",
+        "purpose",
+        "training_self_report_status",
+        "label_exact_match",
+        "tolerance_policy",
+        "environment",
+        "environment_match",
+        "status",
+        "reproducibility_level",
+        "metrics",
+        "test_contamination_risk",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "testEvaluationUsage": {
+      "type": "object",
+      "x-writer": "MIA Evaluation Center usage ledger",
+      "x-reader": "Research Governance、Evaluation gate",
+      "properties": {
+        "schema_version": {
+          "description": "Test usage schema 版本",
+          "const": 1
+        },
+        "evaluation_id": {
+          "description": "對應 Evaluation Report ID",
+          "type": "string",
+          "pattern": "^EVAL-[0-9]{4}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "使用之 snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "test_split_hash": {
+          "description": "被使用的 test split hash",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "model_version_id": {
+          "description": "受評模型版本 ID",
+          "type": "string",
+          "pattern": "^MVER-[0-9]{4}$"
+        },
+        "model_artifact_sha256": {
+          "description": "受評 artifact SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evaluator_version": {
+          "description": "Evaluator 契約版本",
+          "type": "string"
+        },
+        "container_digest": {
+          "description": "Evaluation 容器 digest",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "purpose": {
+          "description": "評鑑目的",
+          "type": "string",
+          "enum": [
+            "exploratory",
+            "confirmatory"
+          ]
+        },
+        "operator": {
+          "description": "執行操作者",
+          "type": "string"
+        },
+        "executed_at": {
+          "description": "執行時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "approval_id": {
+          "description": "正式 confirmatory 評鑑必須有核准 ID；exploratory 可為 null",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "evaluation_id",
+        "dataset_snapshot_id",
+        "test_split_hash",
+        "model_version_id",
+        "model_artifact_sha256",
+        "evaluator_version",
+        "container_digest",
+        "purpose",
+        "operator",
+        "executed_at",
+        "approval_id",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "modelVersion": {
+      "type": "object",
+      "x-writer": "MIA Model Registry",
+      "x-reader": "Research UI、Human reviewer、Governance",
+      "properties": {
+        "schema_version": {
+          "description": "ModelVersion schema 版本",
+          "const": 1
+        },
+        "model_version_id": {
+          "description": "Model Version 識別碼",
+          "type": "string",
+          "pattern": "^MVER-[0-9]{4}$"
+        },
+        "model_id": {
+          "description": "Model 識別碼",
+          "type": "string",
+          "pattern": "^MODEL-[0-9]{4}$"
+        },
+        "version": {
+          "description": "人類可讀版本（例如 v1）",
+          "type": "string"
+        },
+        "model_spec_id": {
+          "description": "模型規格 ID",
+          "type": "string"
+        },
+        "model_spec_hash": {
+          "description": "模型規格 canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_run_id": {
+          "description": "來源 Training Run ID",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "artifact_id": {
+          "description": "來源 model artifact ID",
+          "type": "string",
+          "pattern": "^ART-[0-9]{4}$"
+        },
+        "artifact_sha256": {
+          "description": "Model artifact SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dataset_snapshot_id": {
+          "description": "訓練 dataset snapshot ID",
+          "type": "string",
+          "pattern": "^SNAP-[0-9]{4}$"
+        },
+        "evaluation_report_id": {
+          "description": "獨立 Evaluation Report ID",
+          "type": "string",
+          "pattern": "^EVAL-[0-9]{4}$"
+        },
+        "status": {
+          "description": "MIA Model Registry 狀態",
+          "type": "string",
+          "enum": [
+            "candidate",
+            "evaluating",
+            "validated",
+            "released",
+            "rejected",
+            "deprecated"
+          ]
+        },
+        "human_review_status": {
+          "description": "人工審核狀態",
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "model_version_id",
+        "model_id",
+        "version",
+        "model_spec_id",
+        "model_spec_hash",
+        "source_run_id",
+        "artifact_id",
+        "artifact_sha256",
+        "dataset_snapshot_id",
+        "evaluation_report_id",
+        "status",
+        "human_review_status",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "modelTemplateApproval": {
+      "type": "object",
+      "x-writer": "MIA Governance / model template reviewer",
+      "x-reader": "Evaluation Center、Model packaging",
+      "properties": {
+        "schema_version": {
+          "description": "Template approval schema 版本",
+          "const": 1
+        },
+        "template_id": {
+          "description": "模板 ID",
+          "type": "string",
+          "pattern": "^TPL-[0-9]{4}$"
+        },
+        "template_version": {
+          "description": "模板版本",
+          "type": "string"
+        },
+        "template_sha256": {
+          "description": "模板程式碼／source bundle SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "approved_by": {
+          "description": "核准者識別",
+          "type": "string"
+        },
+        "approved_at": {
+          "description": "核准時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "approval_record_id": {
+          "description": "核准紀錄 ID",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（不可變核准僅新增版本）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "template_id",
+        "template_version",
+        "template_sha256",
+        "approved_by",
+        "approved_at",
+        "approval_record_id",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "trackerEvent": {
+      "type": "object",
+      "x-writer": "Tracker Adapter (LocalTracker event spool contract)",
+      "x-reader": "Tracker sync、Audit verifier",
+      "properties": {
+        "schema_version": {
+          "description": "Tracker event schema 版本",
+          "const": 1
+        },
+        "event_id": {
+          "description": "UUID event_id（同步冪等鍵）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "run_id": {
+          "description": "所屬 Training Run ID（MIA 產生）",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "sequence_number": {
+          "description": "每 Run 單調遞增 sequence",
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_type": {
+          "description": "Tracker event 類型",
+          "type": "string",
+          "enum": [
+            "run_started",
+            "params_logged",
+            "metrics_logged",
+            "tags_logged",
+            "artifact_staged",
+            "artifact_registered",
+            "run_finished",
+            "run_failed"
+          ]
+        },
+        "timestamp": {
+          "description": "MIA 控制平面時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "payload": {
+          "description": "已通過 TelemetrySanitizer 白名單的結構化 payload",
+          "type": "object"
+        },
+        "payload_hash": {
+          "description": "Payload canonical SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "sequence_number",
+        "event_type",
+        "timestamp",
+        "payload",
+        "payload_hash"
+      ],
+      "additionalProperties": false
+    },
+    "auditEntry": {
+      "type": "object",
+      "x-writer": "MIA Control Plane audit logger",
+      "x-reader": "Audit chain verifier、Research Governance",
+      "properties": {
+        "schema_version": {
+          "description": "Audit entry schema 版本",
+          "const": 1
+        },
+        "sequence": {
+          "description": "Audit chain 單調遞增序號",
+          "type": "integer",
+          "minimum": 1
+        },
+        "timestamp": {
+          "description": "MIA 控制平面時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "actor": {
+          "description": "操作者或控制平面元件",
+          "type": "string"
+        },
+        "event_type": {
+          "description": "Audit 事件類型",
+          "type": "string"
+        },
+        "subject_ref": {
+          "description": "事件主體 ID（例如 JOB-0001、RUN-0002）",
+          "type": "string"
+        },
+        "payload": {
+          "description": "不含 PHI 原值或秘密的稽核摘要",
+          "type": "object"
+        },
+        "prev_hash": {
+          "description": "前一筆 entry_hash；genesis 為 64 個 0",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "entry_hash": {
+          "description": "本筆 canonical SHA-256（排除 entry_hash，包含 prev_hash）",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "sequence",
+        "timestamp",
+        "actor",
+        "event_type",
+        "subject_ref",
+        "payload",
+        "prev_hash",
+        "entry_hash"
+      ],
+      "additionalProperties": false
+    },
+    "workerRegistration": {
+      "type": "object",
+      "x-writer": "MIA Worker Registry",
+      "x-reader": "Scheduler、Worker auth",
+      "properties": {
+        "schema_version": {
+          "description": "Worker registration schema 版本",
+          "const": 1
+        },
+        "worker_id": {
+          "description": "Worker 識別碼",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "display_name": {
+          "description": "Worker 顯示名稱",
+          "type": "string"
+        },
+        "device": {
+          "description": "Worker 裝置類型",
+          "type": "string",
+          "enum": [
+            "cuda",
+            "cpu",
+            "mps"
+          ]
+        },
+        "gpu_model": {
+          "description": "GPU 型號或 none",
+          "type": "string"
+        },
+        "cpu_cores": {
+          "description": "CPU core 數",
+          "type": "integer",
+          "minimum": 1
+        },
+        "ram_gb": {
+          "description": "RAM 容量（GB）",
+          "type": "number",
+          "minimum": 0
+        },
+        "credential_fingerprint": {
+          "description": "Worker 憑證 fingerprint；實際發放／輪替留待後續 change",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "created_at": {
+          "description": "建立時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "worker_id",
+        "display_name",
+        "device",
+        "gpu_model",
+        "cpu_cores",
+        "ram_gb",
+        "credential_fingerprint",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "workerLease": {
+      "type": "object",
+      "x-writer": "MIA Training Job Service (lease contract)",
+      "x-reader": "Worker、fencing validator",
+      "properties": {
+        "schema_version": {
+          "description": "Worker lease schema 版本",
+          "const": 1
+        },
+        "lease_id": {
+          "description": "Lease 識別碼",
+          "type": "string",
+          "pattern": "^LEASE-[A-Za-z0-9._-]+$"
+        },
+        "job_id": {
+          "description": "被租用的 Job ID",
+          "type": "string",
+          "pattern": "^JOB-[0-9]{4}$"
+        },
+        "worker_id": {
+          "description": "取得 lease 的 Worker ID",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "fencing_token": {
+          "description": "單調遞增執行世代 token",
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "description": "Lease 狀態",
+          "type": "string",
+          "enum": [
+            "active",
+            "expired",
+            "released"
+          ]
+        },
+        "created_at": {
+          "description": "Lease 建立時間（MIA 控制平面時間）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "updated_at": {
+          "description": "最後更新時間（MIA 控制平面時間）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "expires_at": {
+          "description": "Lease 到期時間（MIA 控制平面時間，不信任 Worker 時鐘）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "lease_id",
+        "job_id",
+        "worker_id",
+        "fencing_token",
+        "state",
+        "created_at",
+        "updated_at",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "workerHeartbeat": {
+      "type": "object",
+      "x-writer": "MIA Control Plane heartbeat response / Worker request",
+      "x-reader": "Worker、Scheduler",
+      "properties": {
+        "schema_version": {
+          "description": "Worker heartbeat schema 版本",
+          "const": 1
+        },
+        "worker_id": {
+          "description": "Worker ID（request）",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "lease_id": {
+          "description": "Lease ID（request）",
+          "type": "string",
+          "pattern": "^LEASE-[A-Za-z0-9._-]+$"
+        },
+        "fencing_token": {
+          "description": "Fencing token（request）",
+          "type": "integer",
+          "minimum": 1
+        },
+        "accepted": {
+          "description": "MIA 控制平面是否接受 heartbeat（response）",
+          "type": "boolean"
+        },
+        "server_time": {
+          "description": "MIA 控制平面時間（response）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "lease_expires_at": {
+          "description": "MIA 控制平面回報的 lease 到期時間（response）",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "worker_id",
+        "lease_id",
+        "fencing_token",
+        "accepted",
+        "server_time",
+        "lease_expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "artifactUploadAuthorization": {
+      "type": "object",
+      "x-writer": "MIA Control Plane",
+      "x-reader": "Worker artifact uploader",
+      "properties": {
+        "schema_version": {
+          "description": "Artifact upload authorization schema 版本",
+          "const": 1
+        },
+        "upload_id": {
+          "description": "Upload authorization ID",
+          "type": "string",
+          "pattern": "^UPL-[0-9]{4}$"
+        },
+        "job_id": {
+          "description": "Job ID",
+          "type": "string",
+          "pattern": "^JOB-[0-9]{4}$"
+        },
+        "run_id": {
+          "description": "Run ID",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "worker_id": {
+          "description": "Worker ID",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "lease_id": {
+          "description": "目前有效 lease ID",
+          "type": "string",
+          "pattern": "^LEASE-[A-Za-z0-9._-]+$"
+        },
+        "fencing_token": {
+          "description": "授權時驗證的 fencing token",
+          "type": "integer",
+          "minimum": 1
+        },
+        "artifact_type": {
+          "description": "允許的 artifact 類型",
+          "type": "string",
+          "enum": [
+            "checkpoint",
+            "model_artifact",
+            "metrics",
+            "log",
+            "plot",
+            "report"
+          ]
+        },
+        "filename": {
+          "description": "核准的暫存檔名（不得含路徑穿越）",
+          "type": "string"
+        },
+        "max_size_bytes": {
+          "description": "此次上傳大小上限（bytes）",
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at": {
+          "description": "Upload authorization 到期時間",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "upload_id",
+        "job_id",
+        "run_id",
+        "worker_id",
+        "lease_id",
+        "fencing_token",
+        "artifact_type",
+        "filename",
+        "max_size_bytes",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "artifactFinalizeRequest": {
+      "type": "object",
+      "x-writer": "Worker",
+      "x-reader": "MIA Artifact Registry / fencing verifier",
+      "properties": {
+        "schema_version": {
+          "description": "Artifact finalize request schema 版本",
+          "const": 1
+        },
+        "upload_id": {
+          "description": "對應 upload authorization ID",
+          "type": "string",
+          "pattern": "^UPL-[0-9]{4}$"
+        },
+        "job_id": {
+          "description": "Job ID",
+          "type": "string",
+          "pattern": "^JOB-[0-9]{4}$"
+        },
+        "run_id": {
+          "description": "Run ID",
+          "type": "string",
+          "pattern": "^RUN-[0-9]{4}$"
+        },
+        "worker_id": {
+          "description": "Worker ID",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+        },
+        "lease_id": {
+          "description": "Lease ID",
+          "type": "string",
+          "pattern": "^LEASE-[A-Za-z0-9._-]+$"
+        },
+        "fencing_token": {
+          "description": "登錄前必須再次驗證的 fencing token",
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "description": "上傳內容 SHA-256",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size_bytes": {
+          "description": "上傳內容大小（bytes）",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "upload_id",
+        "job_id",
+        "run_id",
+        "worker_id",
+        "lease_id",
+        "fencing_token",
+        "sha256",
+        "size_bytes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

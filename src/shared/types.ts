@@ -1,6 +1,6 @@
 // Shared types used by the main process, preload bridge and renderer.
 
-export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'settings'
+export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'settings'
 
 export interface AppError {
   code: string
@@ -54,6 +54,7 @@ export interface AppSettings {
   recentItems: RecentItem[]
   ui: {
     lastModule: ModuleId
+    navOrder: ModuleId[]
   }
 }
 
@@ -63,6 +64,31 @@ export interface SettingsUpdate {
   eegDefaultWindowSec?: number
   layout?: Partial<LayoutSettings>
   ui?: Partial<AppSettings['ui']>
+}
+
+export interface AccountUser {
+  sub: string
+  email: string
+  name: string
+  picture?: string
+}
+
+export interface AccountState {
+  currentUser: AccountUser | null
+  googleConfigured: boolean
+}
+
+export interface GoogleAuthConfigState {
+  clientId: string
+  hasClientSecret: boolean
+  configured: boolean
+  source: 'env' | 'bundled' | 'settings' | 'none'
+}
+
+export interface GoogleAuthConfigInput {
+  clientId: string
+  clientSecret?: string
+  clearClientSecret?: boolean
 }
 
 export interface BackendConfigState {
@@ -98,6 +124,803 @@ export interface AppInfo {
   arch: string
   userDataPath: string
   isPackaged: boolean
+}
+
+export interface ProjectDoc {
+  /** POSIX-style path relative to the documentation root. */
+  path: string
+  name: string
+}
+
+export interface AppLocations {
+  workspaceRoot: string
+  dataRoot: string
+  datasetsRoot: string
+  eegSamplePath: string
+  eegSampleExists: boolean
+  orthancWebUrl: string
+  orthancDimseHost: string
+  orthancDimsePort: number
+  orthancAeTitle: string
+}
+
+// ---------------------------------------------------------------------------
+// OpenSpec review workspace
+// ---------------------------------------------------------------------------
+
+export type OpenSpecDocumentKind = 'proposal' | 'design' | 'tasks' | 'spec' | 'other'
+
+export interface OpenSpecTask {
+  line: number
+  checked: boolean
+  text: string
+  acceptance: boolean
+}
+
+export interface OpenSpecDocumentInfo {
+  /** Workspace-relative POSIX path. */
+  path: string
+  name: string
+  kind: OpenSpecDocumentKind
+  title: string
+}
+
+export interface OpenSpecSpecDeltaInfo {
+  capability: string
+  path: string
+  added: number
+  modified: number
+  removed: number
+  renamed: number
+}
+
+export interface OpenSpecChangeSummary {
+  name: string
+  archived: boolean
+  archiveDate: string | null
+  /** Workspace-relative POSIX path to the change directory. */
+  workspacePath: string
+  title: string
+  summary: string
+  documents: OpenSpecDocumentInfo[]
+  specDeltas: OpenSpecSpecDeltaInfo[]
+  completedTasks: number
+  totalTasks: number
+  remainingTasks: string[]
+  status: 'complete' | 'in-progress' | 'no-tasks' | 'archived'
+  validateValid: boolean | null
+  validationMessage: string
+  archiveBlocked: boolean
+  archiveBlockers: string[]
+}
+
+export interface OpenSpecOverview {
+  workspaceRoot: string | null
+  workspaceFound: boolean
+  changes: OpenSpecChangeSummary[]
+  archived: OpenSpecChangeSummary[]
+  specs: string[]
+  generatedAt: string
+  cliAvailable: boolean
+  cliMessage: string | null
+}
+
+export interface OpenSpecDocument {
+  path: string
+  name: string
+  kind: OpenSpecDocumentKind
+  title: string
+  content: string
+  hash: string
+  tasks: OpenSpecTask[]
+}
+
+export interface OpenSpecTaskToggleInput {
+  change: string
+  line: number
+  checked: boolean
+  baseHash: string
+}
+
+export interface OpenSpecTaskToggleResult {
+  change: string
+  content: string
+  hash: string
+  tasks: OpenSpecTask[]
+}
+
+export interface OpenSpecSetAllTasksInput {
+  change: string
+  checked: boolean
+  baseHash: string
+}
+
+export type OpenSpecApplyStatus = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export type OpenSpecApplySpanKind =
+  | 'session'
+  | 'step'
+  | 'tool-read'
+  | 'tool-search'
+  | 'tool-edit'
+  | 'tool-command'
+  | 'tool-task'
+  | 'tool-other'
+  | 'output'
+  | 'verify'
+
+export type OpenSpecApplySpanStatus = 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface OpenSpecApplySpan {
+  id: string
+  kind: OpenSpecApplySpanKind
+  /** Tool name or stage label, e.g. `read` or `Agent 步驟`. */
+  label: string
+  detail: string
+  status: OpenSpecApplySpanStatus
+  /** Offset from Apply start, in milliseconds. */
+  startMs: number
+  durationMs: number
+  tokensIn?: number
+  tokensOut?: number
+}
+
+export interface OpenSpecApplyTrace {
+  sessionId: string | null
+  model: string | null
+  spans: OpenSpecApplySpan[]
+  steps: number
+  toolCalls: number
+  tokensIn: number
+  tokensOut: number
+  elapsedMs: number
+}
+
+export interface OpenSpecApplyRemainingTask {
+  id: string | null
+  text: string
+  error?: string
+}
+
+export type OpenSpecApplyCheckStatus = 'passed' | 'failed'
+
+export interface OpenSpecApplyCheckRecord {
+  /** ISO timestamp when this check was run. */
+  checkedAt: string
+  status: OpenSpecApplyCheckStatus
+  message: string
+  remainingTaskCount?: number
+}
+
+export interface OpenSpecApplyState {
+  change: string | null
+  status: OpenSpecApplyStatus
+  startedAt: string | null
+  finishedAt: string | null
+  message: string
+  outputTail: string
+  cancelling: boolean
+  trace: OpenSpecApplyTrace
+  /** Remaining implementation tasks captured when Apply fails. */
+  remainingTasks?: OpenSpecApplyRemainingTask[]
+  /** Full final assistant response (bounded) captured for failure diagnosis. */
+  agentReport?: string
+  /** Chronological check records (oldest first), including rechecks after failures. */
+  checks?: OpenSpecApplyCheckRecord[]
+}
+
+export interface OpenSpecApplyBlocker {
+  change: string
+  reason: string
+}
+
+export interface OpenSpecApplyPreflight {
+  change: string
+  canApply: boolean
+  blockers: OpenSpecApplyBlocker[]
+  remainingTasks: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Data source download catalog (資料下載)
+// ---------------------------------------------------------------------------
+
+export type DownloadLocalStatus = 'not_downloaded' | 'partial' | 'complete'
+
+export interface DownloadCatalogEntry {
+  path: string
+  sizeBytes: number
+  sourceSha256: string | null
+  recordKey: string
+  recordLabel: string
+  runLabel: string | null
+  format: string
+  localPresent: boolean
+  localSizeMatches: boolean
+}
+
+export interface DownloadCatalogRecord {
+  key: string
+  label: string
+  entries: DownloadCatalogEntry[]
+  totalBytes: number
+  downloadedCount: number
+}
+
+export interface DownloadCatalogDataset {
+  id: string
+  sourceKey: string
+  providerId: string
+  sourceId: string
+  sourceName: string
+  datasetId: string
+  version: string
+  title: string
+  description: string
+  modality: string
+  tier: string | null
+  licenseId: string
+  licenseUrl: string
+  citation: string | null
+  attribution: string | null
+  sourceUrl: string
+  sourceDoi: string | null
+  totalFiles: number
+  totalBytes: number
+  recordCount: number
+  localFiles: number
+  localStatus: DownloadLocalStatus
+  runColumns: string[]
+  records: DownloadCatalogRecord[]
+  downloadable: boolean
+  disabledReason: string | null
+  sourceEnabled: boolean
+  sourceAccessMode: SourceAccessMode
+  sourceHealth: SourceHealthStatus
+  sourceTermsStatus: SourceTermsSnapshot['reviewStatus']
+}
+
+export interface DataSourceCatalog {
+  generatedAt: string
+  datasets: DownloadCatalogDataset[]
+  warnings: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Subset download manager
+// ---------------------------------------------------------------------------
+
+export type DownloadJobStatus =
+  | 'queued'
+  | 'preflight'
+  | 'downloading'
+  | 'verifying'
+  | 'inspecting'
+  | 'committing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'paused'
+  | 'recovery_required'
+
+export interface DownloadJobItem {
+  path: string
+  sizeBytes: number
+  sourceSha256: string | null
+  status: 'pending' | 'downloading' | 'verifying' | 'committed' | 'failed' | 'skipped'
+  downloadedBytes: number
+  actualSha256: string | null
+  error: string | null
+}
+
+export interface DownloadJob {
+  jobId: string
+  sourceKey: string
+  datasetId: string
+  version: string
+  status: DownloadJobStatus
+  selection: string[]
+  addedCompanionPaths: string[]
+  totalFiles: number
+  totalBytes: number
+  completedFiles: number
+  downloadedBytes: number
+  stagingDir: string
+  materializationId: string
+  error: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  updatedAt: string
+  items: DownloadJobItem[]
+}
+
+export interface CreateDownloadJobInput {
+  sourceKey: string
+  datasetId: string
+  version: string
+  /** Entry paths from the dataset manifest. */
+  entryPaths?: string[]
+  /** Select whole records (subject/study groups) by record key/label. */
+  recordIds?: string[]
+  /** Select every entry in the manifest. */
+  selectAll?: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Source Registry (external data sources, MVP public-only)
+// ---------------------------------------------------------------------------
+
+export type SourceAccessMode = 'public' | 'credentialed' | 'controlled' | 'local'
+export type SourceHealthStatus = 'unknown' | 'available' | 'degraded' | 'unavailable'
+export type SourceOperation =
+  | 'search'
+  | 'browse'
+  | 'download'
+  | 'remote_transfer'
+  | 'external_ai'
+
+export interface SourceCapabilities {
+  search: boolean
+  browse: boolean
+  subsetDownload: boolean
+  recordSelection: boolean
+  runSelection: boolean
+  resumable: boolean
+  remoteChecksum: boolean
+  pagination: boolean
+}
+
+export interface SourcePolicyConfig {
+  rateLimitPerMinute: number | null
+  maxConcurrency: number
+  maxFileBytes: number | null
+  maxDatasetBytes: number | null
+  resumePolicy: string
+  checksumPolicy: string
+  subsetPolicy: string
+  transferPolicy: string
+}
+
+export interface SourceTermsSnapshot {
+  id: number | null
+  termsVersion: string | null
+  termsUrl: string | null
+  contentHash: string | null
+  retrievedAt: string | null
+  effectiveAt: string | null
+  checkedAt: string | null
+  checkedBy: string | null
+  nextReviewAt: string | null
+  reviewStatus: 'unverified' | 'pending-review' | 'reviewed' | 'overdue'
+  note: string | null
+}
+
+export interface SourceActivity {
+  id: number
+  timestamp: string
+  kind: string
+  message: string
+}
+
+export interface SourceRegistryEntry {
+  providerId: string
+  sourceId: string
+  key: string
+  name: string
+  description: string
+  adapterId: string
+  adapterVersion: string
+  baseUrl: string
+  protocol: string
+  apiVersion: string
+  accessMode: SourceAccessMode
+  enabled: boolean
+  disabledReason: string | null
+  credentialRef: string | null
+  credentialConfigured: boolean
+  capabilities: SourceCapabilities
+  policy: SourcePolicyConfig
+  health: SourceHealthStatus
+  healthMessage: string | null
+  lastCheckedAt: string | null
+  lastError: string | null
+  terms: SourceTermsSnapshot
+  notes: string | null
+  activity: SourceActivity[]
+}
+
+export interface SourceRegistryOverview {
+  generatedAt: string
+  registryPath: string
+  sources: SourceRegistryEntry[]
+  counts: {
+    total: number
+    enabled: number
+    needsAuthentication: number
+    issues: number
+  }
+  warnings: string[]
+}
+
+export interface SourcePolicyDecision {
+  sourceKey: string
+  operation: SourceOperation
+  allowed: boolean
+  reasons: string[]
+}
+
+export interface SourceHealthCheckInput {
+  sourceKey?: string
+}
+
+// ---------------------------------------------------------------------------
+// Local data library (legacy v1 Registry migration)
+// ---------------------------------------------------------------------------
+
+export type LibraryCategory = 'eeg' | 'dicom' | 'table' | 'document' | 'other'
+export type LibraryPreviewKind = 'eeg' | 'dicom' | 'json' | 'table' | 'markdown' | 'text' | 'unsupported'
+export type LibraryFileRole = 'primary' | 'companion' | 'sidecar' | 'document' | 'other'
+export type LibraryHealth = 'unverified' | 'ok' | 'mismatch'
+export type LibraryMaterializationStatus = 'available' | 'partial' | 'verify_failed' | 'corrupt' | 'unavailable'
+
+export interface LibraryFile {
+  id: string
+  relativePath: string
+  name: string
+  category: LibraryCategory
+  previewKind: LibraryPreviewKind
+  role: LibraryFileRole
+  format: string
+  sizeBytes: number
+  actualSha256: string | null
+  sourceSha256: string | null
+  present: boolean
+  sizeMatches: boolean
+  localPath: string | null
+  createdAt: string | null
+  modifiedAt: string | null
+}
+
+export interface LibraryRecord {
+  id: string
+  label: string
+  secondaryLabel: string
+  category: LibraryCategory
+  derived: boolean
+  files: LibraryFile[]
+}
+
+export interface LibraryActivity {
+  id: string
+  timestamp: string | null
+  kind: string
+  message: string
+  detail?: string
+}
+
+export interface LibraryApproval {
+  present: boolean
+  manifestSha256: string | null
+  approvalSha256: string | null
+  reviewedAt: string | null
+  reviewNote: string | null
+  approvedFor: Record<string, boolean>
+}
+
+export interface LibraryMaterialization {
+  id: string
+  status: LibraryMaterializationStatus
+  health: LibraryHealth
+  rawPath: string
+  lockfilePath: string
+  lockfileModifiedAt: string | null
+  fileCount: number
+  totalBytes: number
+  migratedAt: string
+}
+
+export interface LineageEndpoint {
+  datasetId: string
+  version: string
+  path: string | null
+  sha256: string | null
+}
+
+export interface LineageTarget {
+  datasetId: string
+  version: string
+  path: string
+  sha256: string | null
+  kind: 'dataset-output' | 'derivative-artifact'
+  derivativeId: string | null
+}
+
+export interface LineageConverter {
+  name: string
+  version: string
+  options: Record<string, unknown> | null
+}
+
+export interface LineageEdge {
+  edgeId: string
+  origin: 'manifest-derivation' | 'registered-derivative'
+  source: LineageEndpoint
+  target: LineageTarget
+  converter: LineageConverter
+  createdAt: string | null
+}
+
+export interface LibraryLineage {
+  upstream: LineageEdge[]
+  downstream: LineageEdge[]
+}
+
+export interface RegisterDerivativeInput {
+  derivativeId: string
+  source: {
+    datasetId: string
+    version: string
+    path: string
+  }
+  converter: {
+    name: string
+    version: string
+    options?: Record<string, unknown> | null
+  }
+  outputs: Array<{
+    path: string
+    role?: string | null
+    text: string
+  }>
+}
+
+export interface RegisteredDerivative {
+  derivativeId: string
+  manifestPath: string
+  source: LineageEndpoint & { licenseId: string | null }
+  converter: LineageConverter
+  outputs: Array<{ path: string; sha256: string; sizeBytes: number; role: string | null }>
+  createdAt: string
+}
+
+export type QualityStatus = 'pass' | 'warning' | 'fail' | 'skipped'
+export type QualityOverallStatus = 'ok' | 'warnings' | 'failed'
+
+export interface QualityCheck {
+  id: string
+  category: 'integrity' | 'format' | 'metadata' | 'companions' | 'governance'
+  name: string
+  status: QualityStatus
+  message: string
+}
+
+export interface QualityFileReport {
+  path: string
+  format: string
+  sizeBytes: number
+  status: QualityStatus
+  checks: QualityCheck[]
+}
+
+export interface QualityReport {
+  reportId: string
+  sourceId: string
+  datasetId: string
+  version: string
+  generatedAt: string
+  status: QualityOverallStatus
+  completeness: 'partial' | 'complete' | 'unknown'
+  verifyHashes: boolean
+  summary: {
+    passed: number
+    warnings: number
+    failed: number
+  }
+  checks: QualityCheck[]
+  files: QualityFileReport[]
+}
+
+export interface QualityReportSummary {
+  reportId: string
+  sourceId: string
+  datasetId: string
+  version: string
+  generatedAt: string
+  status: QualityOverallStatus
+  completeness: 'partial' | 'complete' | 'unknown'
+  verifyHashes: boolean
+  passed: number
+  warnings: number
+  failed: number
+}
+
+export interface LibrarySourceFolder {
+  id: string
+  datasetId: string
+  version: string
+  title: string
+  provider: string
+  sourceUrl: string
+  sourceDoi: string | null
+  licenseId: string
+  licenseUrl: string
+  licenseAttribution: string | null
+  licenseCitation: string | null
+  tier: string | null
+  modality: string | null
+  derived: boolean
+  origin: 'legacy-v1'
+  sourceRegistryStatus: 'legacy_unregistered'
+  approval: LibraryApproval
+  materialization: LibraryMaterialization
+  records: LibraryRecord[]
+  activity: LibraryActivity[]
+  lineage: LibraryLineage
+  quality?: QualityReportSummary | null
+}
+
+export interface LibraryCatalog {
+  generatedAt: string
+  workspaceRoot: string
+  dataRoot: string
+  registryPath: string
+  sources: LibrarySourceFolder[]
+  warnings: string[]
+}
+
+export interface LibraryReadTextInput {
+  sourceId: string
+  relativePath: string
+}
+
+export interface LibraryTextPreview {
+  sourceId: string
+  relativePath: string
+  name: string
+  sizeBytes: number
+  truncated: boolean
+  content: string
+}
+
+export interface OpenSpecArchiveResult {
+  ok: true
+  change: string
+  archivedPath: string | null
+}
+
+export interface OpenSpecAcceptanceDocument {
+  path: string
+  name: string
+  kind: OpenSpecDocumentKind
+  title: string
+  hash: string
+  accepted: boolean
+  acceptedAt: string | null
+}
+
+export interface OpenSpecAcceptanceTask {
+  line: number
+  checked: boolean
+  text: string
+}
+
+export interface OpenSpecAcceptanceChange {
+  name: string
+  workspacePath: string
+  title: string
+  summary: string
+  documents: OpenSpecAcceptanceDocument[]
+  acceptedCount: number
+  totalDocuments: number
+  allDocumentsAccepted: boolean
+  acceptanceTask: OpenSpecAcceptanceTask | null
+  manualAcceptancePassed: boolean
+  completedTasks: number
+  totalTasks: number
+  validateValid: boolean | null
+  validationMessage: string
+  archiveReady: boolean
+  archiveBlocked: boolean
+  archiveBlockers: string[]
+}
+
+export interface OpenSpecAcceptanceOverview {
+  workspaceRoot: string | null
+  workspaceFound: boolean
+  changes: OpenSpecAcceptanceChange[]
+  generatedAt: string
+  cliAvailable: boolean
+  cliMessage: string | null
+}
+
+export interface OpenSpecSetDocumentAcceptanceInput {
+  change: string
+  path: string
+  accepted: boolean
+  baseHash: string
+}
+
+export interface OpenSpecSetDocumentAcceptanceResult {
+  overview: OpenSpecAcceptanceOverview
+  change: string
+  path: string
+  accepted: boolean
+  manualAcceptancePassed: boolean
+  archiveReady: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Dataset governance (backend gate client)
+// ---------------------------------------------------------------------------
+
+export type DatasetAction = 'download' | 'training' | 'demo' | 'redistribution' | 'remote_transfer'
+
+export interface DatasetUsageRecord {
+  timestamp: string | null
+  event: string | null
+  action: string | null
+  allowed: boolean | null
+  reason_codes: string[]
+  manifest_sha256: string | null
+}
+
+export interface DatasetSummary {
+  dataset_id: string
+  version: string
+  title: string
+  modality: string | null
+  tier: string | null
+  license_id: string | null
+  license_url: string | null
+  license_snapshot_path: string | null
+  license_snapshot_sha256: string | null
+  license_verified: boolean
+  source_name: string | null
+  source_url: string | null
+  source_doi: string | null
+  citation: string | null
+  attribution: string | null
+  non_clinical_notice: string
+  usage_records: DatasetUsageRecord[]
+  approval_present: boolean
+  approved_for: Record<DatasetAction, boolean>
+  commercial_use: string
+  redistribution: string
+  obligations: string[]
+  license_ids: string[]
+  manifest_sha256: string | null
+  manifest_hash_matches: boolean
+  snapshot_hash_matches: boolean
+  entries_count: number
+  materialized: boolean
+  issues: string[]
+  privacy_notice: string
+  privacy_reviews_count: number
+}
+
+export interface DatasetVerifyInput {
+  datasetId: string
+  version: string
+  action: DatasetAction
+  commercial?: boolean
+  ci?: boolean
+  destination?: string
+}
+
+export interface DatasetGateDecision {
+  dataset_id: string
+  version: string
+  action: string
+  allowed: boolean
+  reason_codes: string[]
+  reasons: string[]
+  obligations: string[]
+  manifest_sha256: string | null
+  approval_sha256: string | null
+  license_id: string | null
+  tier: string | null
+  context: Record<string, unknown>
 }
 
 // ---------------------------------------------------------------------------
@@ -139,10 +962,79 @@ export interface DicomWindowPreset {
   label?: string
 }
 
+export interface DicomWaveformCodedSource {
+  codeValue: string
+  codingScheme: string
+  codeMeaning: string
+}
+
+export interface DicomWaveformChannel {
+  index: number
+  label: string
+  codedSource?: DicomWaveformCodedSource
+  unit: string
+  sensitivity: number
+  correctionFactor: number
+  baseline: number
+  bitsStored: number
+}
+
+export interface DicomWaveformAnnotation {
+  onsetSec: number
+  durationSec: number
+  text?: string
+  code?: string
+  channelIndexes?: number[]
+}
+
+export interface DicomWaveformSummary {
+  multiplexGroups: number
+  channels: DicomWaveformChannel[]
+  samplingFrequency: number
+  sampleCount: number
+  durationSec: number
+  bitsAllocated: number
+  bitsStored: number
+  sampleInterpretation: string
+  annotations: DicomWaveformAnnotation[]
+}
+
+export interface DicomWaveformEnvelopeRequest {
+  instanceId: string
+  channels?: number[]
+  t0: number
+  t1: number
+  widthPx: number
+}
+
+export interface DicomWaveformEnvelopePoint {
+  x: number
+  min: number
+  max: number
+}
+
+export interface DicomWaveformChannelEnvelope {
+  channelIndex: number
+  label: string
+  unit: string
+  points: DicomWaveformEnvelopePoint[]
+}
+
+export interface DicomWaveformEnvelopeResult {
+  instanceId: string
+  t0: number
+  t1: number
+  widthPx: number
+  samplingFrequency: number
+  durationSec: number
+  channels: DicomWaveformChannelEnvelope[]
+}
+
 export interface DicomInstanceMeta {
   instanceId: string
   source: 'local' | 'pacs'
   sourcePath?: string
+  contentSha256?: string
   sopInstanceUid: string
   sopClassUid: string
   studyInstanceUid: string
@@ -164,6 +1056,8 @@ export interface DicomInstanceMeta {
   rescaleSlope: number
   rescaleIntercept: number
   hasPixelData: boolean
+  hasWaveformData: boolean
+  waveform?: DicomWaveformSummary
   isColor: boolean
   tags: DicomTag[]
 }
@@ -399,6 +1293,78 @@ export interface EegPsdResult {
 }
 
 // ---------------------------------------------------------------------------
+// Local EEG streaming foundation
+// ---------------------------------------------------------------------------
+
+export type EegStreamSessionState =
+  | 'CREATED'
+  | 'READY'
+  | 'RUNNING'
+  | 'PAUSED'
+  | 'STOPPED'
+  | 'FAILED'
+
+export type EegStreamConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'stopped'
+  | 'stale'
+  | 'unavailable'
+  | 'failed'
+
+export interface EegStreamStatus {
+  sessionId: string | null
+  streamId: string | null
+  connectionState: EegStreamConnectionState
+  sessionState: EegStreamSessionState
+  reason: string | null
+  speed: number
+  lastSequence: number | null
+  nextSequence: number
+  receivedChunks: number
+  receivedSamples: number
+  totalChunks: number
+  totalSamples: number
+  missingTailChunks: number
+  incomplete: boolean
+  droppedChunks: number
+  droppedSamples: number
+  proxyDroppedChunks: number
+  proxyDroppedSamples: number
+  missedChunks: number
+  duplicateChunks: number
+  lastLatencyMs: number
+  userPauseIntent: boolean
+  reconnectAttempt: number
+  pausePending: boolean
+  message: string | null
+}
+
+export interface EegStreamChunkEvent {
+  type: 'chunk'
+  session_id: string
+  stream_id: string
+  request_id: string
+  dataset_id: string
+  dataset_version: string
+  sequence: number
+  first_sample_index: number
+  signal_timestamp: string
+  received_timestamp: string
+  sampling_rate: number
+  sample_period_ns: number
+  channels: string[]
+  sample_count: number
+  unit: string
+  source_node_id: string
+  quality_flags: string[]
+  processing_version: string
+  samples: number[][]
+}
+
+// ---------------------------------------------------------------------------
 // Remote GPU backend (x570)
 // ---------------------------------------------------------------------------
 
@@ -523,6 +1489,10 @@ export type Unsubscribe = () => void
 export interface MiaApi {
   app: {
     getInfo(): Promise<Result<AppInfo>>
+    getLocations(): Promise<Result<AppLocations>>
+    revealDataRoot(): Promise<Result<null>>
+    listProjectDocs(): Promise<Result<ProjectDoc[]>>
+    openProjectDoc(path: string): Promise<Result<null>>
     onMenuAction(callback: (action: MenuAction) => void): Unsubscribe
   }
   settings: {
@@ -533,6 +1503,13 @@ export interface MiaApi {
     removeRecent(id: string): Promise<Result<RecentItem[]>>
     clearRecent(): Promise<Result<RecentItem[]>>
     refreshRecentAvailability(): Promise<Result<RecentItem[]>>
+  }
+  account: {
+    getState(): Promise<Result<AccountState>>
+    getGoogleConfig(): Promise<Result<GoogleAuthConfigState>>
+    saveGoogleConfig(input: GoogleAuthConfigInput): Promise<Result<GoogleAuthConfigState>>
+    signInWithGoogle(): Promise<Result<AccountState>>
+    logout(): Promise<Result<AccountState>>
   }
   devtools: {
     toggle(): Promise<Result<DevToolsState>>
@@ -547,6 +1524,7 @@ export interface MiaApi {
     pickFolder(): Promise<Result<DicomImportResult | null>>
     importPaths(paths: string[]): Promise<Result<DicomImportResult>>
     render(request: DicomRenderRequest): Promise<Result<DicomRenderResult>>
+    waveformEnvelope(request: DicomWaveformEnvelopeRequest): Promise<Result<DicomWaveformEnvelopeResult>>
     getPathForFile(file: File): string
   }
   pacs: {
@@ -583,6 +1561,30 @@ export interface MiaApi {
     testConnection(): Promise<Result<BackendConnectionStatus>>
     analyzeEeg(path: string): Promise<Result<BackendEegAnalysisResult>>
   }
+  datasets: {
+    list(): Promise<Result<DatasetSummary[]>>
+    verify(input: DatasetVerifyInput): Promise<Result<DatasetGateDecision>>
+  }
+  library: {
+    catalog(): Promise<Result<LibraryCatalog>>
+    refresh(): Promise<Result<LibraryCatalog>>
+    readText(input: LibraryReadTextInput): Promise<Result<LibraryTextPreview>>
+    inspectQuality(sourceId: string, verifyHashes?: boolean): Promise<Result<QualityReport>>
+    qualityReport(sourceId: string): Promise<Result<QualityReport | null>>
+  }
+  downloads: {
+    catalog(): Promise<Result<DataSourceCatalog>>
+    createJob(input: CreateDownloadJobInput): Promise<Result<DownloadJob>>
+    listJobs(): Promise<Result<DownloadJob[]>>
+    getJob(jobId: string): Promise<Result<DownloadJob>>
+    cancelJob(jobId: string): Promise<Result<DownloadJob>>
+    resumeJob(jobId: string): Promise<Result<DownloadJob>>
+  }
+  sources: {
+    overview(): Promise<Result<SourceRegistryOverview>>
+    refresh(): Promise<Result<SourceRegistryOverview>>
+    checkHealth(input?: SourceHealthCheckInput): Promise<Result<SourceRegistryOverview>>
+  }
   update: {
     getState(): Promise<Result<UpdateState>>
     check(): Promise<Result<UpdateState>>
@@ -593,6 +1595,33 @@ export interface MiaApi {
     setFeedUrl(url: string): Promise<Result<UpdateFeedConfig>>
     openDownloaded(): Promise<Result<null>>
     onStateChanged(callback: (state: UpdateState) => void): Unsubscribe
+  }
+  openspec: {
+    overview(): Promise<Result<OpenSpecOverview>>
+    acceptanceOverview(): Promise<Result<OpenSpecAcceptanceOverview>>
+    readDocument(path: string): Promise<Result<OpenSpecDocument>>
+    toggleTask(input: OpenSpecTaskToggleInput): Promise<Result<OpenSpecTaskToggleResult>>
+    setAllTasks(input: OpenSpecSetAllTasksInput): Promise<Result<OpenSpecTaskToggleResult>>
+    preflightApply(change: string): Promise<Result<OpenSpecApplyPreflight>>
+    apply(change: string): Promise<Result<OpenSpecApplyState>>
+    cancelApply(): Promise<Result<OpenSpecApplyState>>
+    getApplyState(): Promise<Result<OpenSpecApplyState>>
+    onApplyStateChanged(callback: (state: OpenSpecApplyState) => void): Unsubscribe
+    archive(change: string): Promise<Result<OpenSpecArchiveResult>>
+    setDocumentAcceptance(
+      input: OpenSpecSetDocumentAcceptanceInput
+    ): Promise<Result<OpenSpecSetDocumentAcceptanceResult>>
+    onChanged(callback: (event: { changedAt: string }) => void): Unsubscribe
+  }
+  eegStream: {
+    getStatus(): Promise<Result<EegStreamStatus>>
+    start(): Promise<Result<EegStreamStatus>>
+    pause(): Promise<Result<EegStreamStatus>>
+    resume(): Promise<Result<EegStreamStatus>>
+    stop(): Promise<Result<EegStreamStatus>>
+    setSpeed(speed: number): Promise<Result<EegStreamStatus>>
+    onChunk(callback: (chunk: EegStreamChunkEvent) => void): Unsubscribe
+    onStatus(callback: (status: EegStreamStatus) => void): Unsubscribe
   }
   clipboard: {
     writeText(text: string): Promise<Result<null>>

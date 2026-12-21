@@ -30,12 +30,12 @@ function summaryValue(root: HTMLElement, label: string): string | null {
 describe('About dialog from native menu', () => {
   it('opens directly from show-about without changing module and shows environment info', async () => {
     await renderHydratedApp()
-    expect(useAppStore.getState().activeModule).toBe('home')
+    expect(useAppStore.getState().activeModule).toBe('openspec')
     expect(screen.queryByRole('dialog', { name: /關於/ })).not.toBeInTheDocument()
 
     act(() => mia.emitMenu({ type: 'show-about' }))
     const dialog = await screen.findByRole('dialog', { name: '關於 MIA Workstation' })
-    expect(useAppStore.getState().activeModule).toBe('home')
+    expect(useAppStore.getState().activeModule).toBe('openspec')
     expect(dialog).toHaveAttribute('aria-modal', 'true')
     expect(summaryValue(dialog, '應用程式名稱')).toBe('MIA Workstation')
     expect(summaryValue(dialog, '應用程式版本')).toBe('0.1.0')

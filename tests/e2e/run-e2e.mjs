@@ -75,7 +75,14 @@ let backendProc = null
 let backendPort = 0
 let backendLog = ''
 let updateFeedDir = ''
-const UPDATE_ASSET_NAME = 'MIA-Workstation-9.9.9-x86_64.AppImage'
+const UPDATE_METADATA_FILE =
+  process.platform === 'darwin' ? 'latest-mac.yml' : process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml'
+const UPDATE_ASSET_NAME =
+  process.platform === 'darwin'
+    ? `MIA-Workstation-9.9.9-${process.arch}-mac.zip`
+    : process.platform === 'win32'
+      ? `MIA-Workstation-9.9.9-${process.arch}.exe`
+      : `MIA-Workstation-9.9.9-${process.arch}.AppImage`
 const updateAssetPayload = Buffer.alloc(180 * 1024)
 for (let i = 0; i < updateAssetPayload.length; i++) updateAssetPayload[i] = (i * 17) % 251
 const updateAssetSha = createHash('sha512').update(updateAssetPayload).digest('base64')
@@ -140,7 +147,7 @@ function writeUpdateFeed(version, assetName) {
     `    size: ${updateAssetPayload.length}`,
     ''
   ].join('\n')
-  writeFileSync(join(updateFeedDir, 'latest-linux.yml'), yml, 'utf8')
+  writeFileSync(join(updateFeedDir, UPDATE_METADATA_FILE), yml, 'utf8')
   writeFileSync(join(updateFeedDir, assetName), updateAssetPayload)
 }
 
@@ -160,6 +167,16 @@ async function triggerAboutFromMenu(app) {
     const aboutItem = help?.submenu?.items.find((item) => item.label === '關於 MIA Workstation')
     if (!aboutItem || typeof aboutItem.click !== 'function') return false
     aboutItem.click()
+    return true
+  })
+}
+
+async function triggerToggleDevToolsFromMenu(app) {
+  return app.evaluate(({ Menu }) => {
+    const view = Menu.getApplicationMenu()?.items.find((item) => item.label === '檢視')
+    const devToolsItem = view?.submenu?.items.find((item) => item.label === '切換開發者工具')
+    if (!devToolsItem || typeof devToolsItem.click !== 'function') return false
+    devToolsItem.click()
     return true
   })
 }
@@ -221,7 +238,26 @@ function eegSidecarPids() {
   }
 }
 
+function streamServerPids() {
+  if (process.platform === 'win32') return []
+  try {
+    const out = execSync('ps -eo pid=,args=', { encoding: 'utf8' })
+    return out
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.includes('backend.streaming.server'))
+      .map((line) => Number(line.split(/\s+/)[0]))
+      .filter((pid) => Number.isInteger(pid) && pid > 0)
+  } catch {
+    return []
+  }
+}
+
 const userDataRoot = mkdtempSync(join(tmpdir(), 'mia-e2e-'))
+// Isolate Electron's userData explicitly. XDG_CONFIG_HOME alone is ignored by
+// Electron on macOS, which would collide with a running installed app's
+// single-instance lock in ~/Library/Application Support/MIA Workstation.
+const electronUserDataDir = join(userDataRoot, 'electron-user-data')
 let app = null
 let closed = false
 const pageErrors = []
@@ -230,9 +266,9 @@ const consoleErrors = []
 async function main() {
   section('啟動 FastAPI GPU 後端（含 x570 /updates 更新檔託管）')
   updateFeedDir = join(userDataRoot, 'backend-updates')
-  writeUpdateFeed(APP_VERSION, `MIA-Workstation-${APP_VERSION}-x86_64.AppImage`)
+  writeUpdateFeed(APP_VERSION, `MIA-Workstation-${APP_VERSION}-${process.arch}-update`)
   await startBackend()
-  const feedCheck = await fetch(`http://127.0.0.1:${backendPort}/updates/latest-linux.yml`)
+  const feedCheck = await fetch(`http://127.0.0.1:${backendPort}/updates/${UPDATE_METADATA_FILE}`)
   assert.equal(feedCheck.status, 200)
   assert.ok((await feedCheck.text()).includes(`version: ${APP_VERSION}`))
   pass(`FastAPI 後端就緒（http://127.0.0.1:${backendPort}/health），/updates 託管就緒`)
@@ -250,7 +286,7 @@ async function main() {
   delete env.WAYLAND_DISPLAY
   delete env.MIA_UPDATE_FEED_URL
 
-  const launchArgs = []
+  const launchArgs = [`--user-data-dir=${electronUserDataDir}`]
   if (process.platform === 'linux') launchArgs.push('--no-sandbox', '--ozone-platform=headless', '--disable-gpu')
   launchArgs.push(projectRoot)
 
@@ -267,8 +303,9 @@ async function main() {
   })
 
   await page.waitForLoadState('domcontentloaded')
-  await page.getByRole('heading', { name: '歡迎使用 MIA 工作台' }).waitFor({ timeout: 30000 })
-  pass('主視窗載入並完成 hydration，首頁顯示')
+  await page.locator('[data-module="openspec"]').waitFor({ state: 'visible', timeout: 30000 })
+  assert.equal(await page.locator('nav button[aria-label="OpenSpec"]').getAttribute('aria-current'), 'page')
+  pass('主視窗載入並完成 hydration，預設顯示 OpenSpec')
 
   const title = await page.title()
   assert.match(title, /MIA/)
@@ -298,6 +335,14 @@ async function main() {
     frozen: Object.isFrozen(window.mia),
     frozenSettings: Object.isFrozen(window.mia.settings),
     frozenPacs: Object.isFrozen(window.mia.pacs),
+    frozenAccount: Object.isFrozen(window.mia.account),
+    frozenDatasets: Object.isFrozen(window.mia.datasets),
+    frozenLibrary: Object.isFrozen(window.mia.library),
+    frozenSources: Object.isFrozen(window.mia.sources),
+    frozenDownloads: Object.isFrozen(window.mia.downloads),
+    frozenOpenspec: Object.isFrozen(window.mia.openspec),
+    frozenEegStream: Object.isFrozen(window.mia.eegStream),
+    eegStreamKeys: Object.keys(window.mia.eegStream).sort(),
     keys: Object.keys(window.mia).sort()
   }))
   assert.equal(security.require, 'undefined')
@@ -307,7 +352,41 @@ async function main() {
   assert.equal(security.frozen, true)
   assert.equal(security.frozenSettings, true)
   assert.equal(security.frozenPacs, true)
-  assert.deepEqual(security.keys, ['app', 'backend', 'clipboard', 'devtools', 'dicom', 'eeg', 'pacs', 'settings', 'update'])
+  assert.equal(security.frozenAccount, true)
+  assert.equal(security.frozenDatasets, true)
+  assert.equal(security.frozenLibrary, true)
+  assert.equal(security.frozenSources, true)
+  assert.equal(security.frozenDownloads, true)
+  assert.equal(security.frozenOpenspec, true)
+  assert.equal(security.frozenEegStream, true)
+  assert.deepEqual(security.eegStreamKeys, [
+    'getStatus',
+    'onChunk',
+    'onStatus',
+    'pause',
+    'resume',
+    'setSpeed',
+    'start',
+    'stop'
+  ])
+  assert.deepEqual(security.keys, [
+    'account',
+    'app',
+    'backend',
+    'clipboard',
+    'datasets',
+    'devtools',
+    'dicom',
+    'downloads',
+    'eeg',
+    'eegStream',
+    'library',
+    'openspec',
+    'pacs',
+    'settings',
+    'sources',
+    'update'
+  ])
   pass('渲染端無 require/process/module；window.mia 存在且凍結')
 
   section('四區版面：nav → aside → main → 可收合 side pane')
@@ -317,6 +396,8 @@ async function main() {
     const moduleAside = document.querySelector('aside.module-aside')
     const sidePane = document.querySelector('aside.side-pane')
     const main = document.querySelector('main')
+    const workbench = document.querySelector('.workbench')
+    const paneToggle = document.querySelector('button[aria-label="切換右側面板"]')
     const rect = (el) => {
       const r = el.getBoundingClientRect()
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
@@ -328,19 +409,39 @@ async function main() {
       asideRect: rect(moduleAside),
       mainRect: rect(main),
       sideRect: rect(sidePane),
+      workbenchRect: rect(workbench),
+      paneToggleRect: paneToggle ? rect(paneToggle) : null,
+      paneToggleExpanded: paneToggle?.getAttribute('aria-expanded'),
+      paneToggleControls: paneToggle?.getAttribute('aria-controls'),
+      paneToggleHasIcon: Boolean(paneToggle?.querySelector('svg')),
+      statusBarButtonCount: document.querySelectorAll('footer.status-bar button').length,
       bodyScrollWidth: document.documentElement.scrollWidth,
       bodyClientWidth: document.documentElement.clientWidth,
       asidesCount: asides.length,
       sidePaneLabelled: sidePane?.getAttribute('aria-label'),
       headerCount: document.querySelectorAll('header').length,
-      toolbarCount: document.querySelectorAll('[role="toolbar"][aria-label="工作台工具列"]').length
+      toolbarCount: document.querySelectorAll('[role="toolbar"][aria-label="工作台工具列"]').length,
+      searchInputPresent: Boolean(document.querySelector('input[role="combobox"][aria-label="全域搜尋"]'))
     }
   })
   assert.deepEqual(layout.tags, ['NAV', 'ASIDE', 'MAIN', 'ASIDE'])
-  assert.deepEqual(layout.navLabels, ['首頁', 'DICOM', 'PACS', 'EEG', '設定'])
+  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', '帳號登入', '設定'])
   assert.equal(layout.sidePaneLabelled, '右側資訊面板')
   assert.equal(layout.headerCount, 0, 'App 不應有頂部 header')
-  assert.equal(layout.toolbarCount, 1, '底部狀態列應有工作台工具列')
+  assert.equal(layout.searchInputPresent, true, '最上方應有全域搜尋輸入框')
+  assert.equal(layout.toolbarCount, 0, '不應存在舊的工作台工具列')
+  assert.equal(layout.statusBarButtonCount, 0, '底部狀態列不應有按鈕')
+  assert.equal(layout.paneToggleExpanded, 'true')
+  assert.equal(layout.paneToggleControls, 'side-pane')
+  assert.equal(layout.paneToggleHasIcon, true)
+  assert.ok(
+    layout.paneToggleRect && layout.paneToggleRect.width > 0 && layout.paneToggleRect.right >= layout.workbenchRect.right - 40,
+    '側欄切換按鈕應位於視窗右上方'
+  )
+  assert.ok(
+    layout.paneToggleRect && layout.paneToggleRect.top <= 40,
+    '側欄切換按鈕應位於視窗最上方（標題列位置）'
+  )
   assert.ok(layout.navRect.right <= layout.asideRect.left + 1, 'nav 不應與 aside 重疊')
   assert.ok(layout.asideRect.right <= layout.mainRect.left + 1, 'aside 不應與 main 重疊')
   assert.ok(layout.mainRect.right <= layout.sideRect.left + 1, 'main 不應與 side pane 重疊')
@@ -351,6 +452,27 @@ async function main() {
   pass(
     `nav ${Math.round(layout.navRect.width)}px / aside ${Math.round(layout.asideRect.width)}px / main ${Math.round(layout.mainRect.width)}px / side pane ${Math.round(layout.sideRect.width)}px，無重疊或溢出`
   )
+
+  section('全域 fuzzy 搜尋')
+  const globalSearch = page.getByRole('combobox', { name: '全域搜尋' })
+  await globalSearch.click()
+  await globalSearch.fill('workbench')
+  await waitFor(
+    async () => (await page.getByRole('option', { name: /spec\.md/ }).count()) > 0,
+    '專案文件搜尋結果'
+  )
+  const searchOptions = await page.getByRole('option').allInnerTexts()
+  assert.ok(
+    searchOptions.some((text) => text.includes('openspec/specs/workbench-layout/spec.md')),
+    '搜尋結果應顯示專案文件路徑'
+  )
+  await globalSearch.fill('')
+  await page.keyboard.press('Escape')
+  await waitFor(
+    async () => (await page.getByRole('listbox', { name: '搜尋結果' }).count()) === 0,
+    'Escape 關閉搜尋結果'
+  )
+  pass('頂部全域搜尋可 fuzzy 搜尋並顯示專案文件檔名')
 
   section('說明選單關於 MIA 對話框')
   assert.equal(await triggerAboutFromMenu(app), true)
@@ -363,34 +485,28 @@ async function main() {
   assert.ok(aboutText.includes('Chromium'))
   assert.ok(aboutText.includes('Node.js'))
   assert.ok(aboutText.includes('使用者資料目錄'))
-  assert.ok(await page.getByRole('heading', { name: '歡迎使用 MIA 工作台' }).count() >= 1, '關於對話框不應切換目前模組')
+  assert.equal(await page.locator('nav button[aria-label="OpenSpec"]').getAttribute('aria-current'), 'page', '關於對話框不應切換目前模組')
   await aboutDialog.getByRole('button', { name: '關閉關於對話框' }).click()
   assert.equal(await page.getByRole('dialog', { name: '關於 MIA Workstation' }).count(), 0)
   pass(`說明選單直接開啟關於對話框，顯示版本 ${APP_VERSION} 與環境資訊且不切換模組`)
 
-  section('Chrome DevTools Inspect 按鈕')
+  section('Chrome DevTools（Inspect 按鈕已移除）')
   const winHandle = await app.browserWindow(page)
-  const inspectButton = page.getByRole('button', { name: 'Inspect' })
-  assert.equal(await inspectButton.getAttribute('aria-pressed'), 'false')
-  await inspectButton.click()
-  await waitFor(async () => (await inspectButton.getAttribute('aria-pressed')) === 'true', 'Inspect 按鈕 aria-pressed=true')
+  assert.equal(await page.getByRole('button', { name: 'Inspect' }).count(), 0)
+  assert.equal(await page.locator('[role="toolbar"][aria-label="工作台工具列"]').count(), 0)
+  assert.equal(await triggerToggleDevToolsFromMenu(app), true)
   const opened = await waitFor(
     () => winHandle.evaluate((win) => win.webContents.isDevToolsOpened()),
     'DevTools 已開啟'
   )
   assert.equal(opened, true)
-  pass('點擊 Inspect 開啟 DevTools，aria-pressed=true')
-  await inspectButton.click()
-  await waitFor(async () => (await inspectButton.getAttribute('aria-pressed')) === 'false', 'Inspect 按鈕 aria-pressed=false')
-  const openedAfter = await winHandle.evaluate((win) => win.webContents.isDevToolsOpened())
-  assert.equal(openedAfter, false)
-  pass('再次點擊關閉 DevTools，aria-pressed=false')
-  // Open externally (not via the button) then close from the main process; the button must resync.
-  await winHandle.evaluate((win) => win.webContents.openDevTools({ mode: 'right' }))
-  await waitFor(async () => (await inspectButton.getAttribute('aria-pressed')) === 'true', '外部開啟後按鈕同步')
-  await winHandle.evaluate((win) => win.webContents.closeDevTools())
-  await waitFor(async () => (await inspectButton.getAttribute('aria-pressed')) === 'false', '外部關閉後按鈕同步')
-  pass('DevTools 外部開啟/關閉時按鈕 aria-pressed 同步')
+  pass('「檢視 > 切換開發者工具」開啟 DevTools（渲染端無 Inspect 按鈕）')
+  assert.equal(await triggerToggleDevToolsFromMenu(app), true)
+  await waitFor(
+    async () => !(await winHandle.evaluate((win) => win.webContents.isDevToolsOpened())),
+    'DevTools 已關閉'
+  )
+  pass('再次選擇選單項目關閉 DevTools')
 
   section('Side pane 收合／快捷鍵／版面重載保存')
   const paneToggle = page.getByRole('button', { name: '切換右側面板' })
@@ -404,9 +520,11 @@ async function main() {
     'DevTools 關閉後版面寬度恢復'
   )
   assert.equal(await paneToggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(await paneToggle.getAttribute('aria-controls'), 'side-pane')
   const mainWidthBefore = await page.evaluate(() => document.querySelector('main').getBoundingClientRect().width)
   await paneToggle.click()
   await waitFor(async () => (await paneToggle.getAttribute('aria-expanded')) === 'false', 'side pane 收合')
+  assert.equal(await paneToggle.isVisible(), true, '收合後右上角切換按鈕仍應可見')
   const hiddenAttr = await page.evaluate(() => document.querySelector('aside.side-pane').hasAttribute('hidden'))
   assert.equal(hiddenAttr, true)
   const mainWidthAfter = await waitFor(async () => {
@@ -423,7 +541,7 @@ async function main() {
   await waitFor(async () => (await paneToggle.getAttribute('aria-expanded')) === 'false', '再次收合')
   await sleep(350)
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.getByRole('heading', { name: '歡迎使用 MIA 工作台' }).waitFor({ timeout: 30000 })
+  await page.locator('[data-module="openspec"]').waitFor({ state: 'visible', timeout: 30000 })
   await waitFor(
     async () => (await page.getByRole('button', { name: '切換右側面板' }).getAttribute('aria-expanded')) === 'false',
     '重新載入後 side pane 維持收合'
@@ -547,12 +665,29 @@ async function main() {
 
   section('EEG：開啟 EDF、Python/MNE sidecar、波形、頻譜與事件')
   await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+    const state = (globalThis.__miaE2eDialog ??= {})
+    state.eegDefaultPath = null
+    dialog.showOpenDialog = async (...args) => {
+      const options = args[args.length - 1]
+      if (options && typeof options === 'object' && !Array.isArray(options)) {
+        state.eegDefaultPath = options.defaultPath ?? null
+      }
+      return { canceled: false, filePaths: [filePath] }
+    }
   }, EEG_FIXTURE)
   await page.locator('nav button[aria-label="EEG"]').click()
   const eegModule = page.locator('[data-module="eeg"]')
   await eegModule.getByRole('heading', { name: '尚未開啟 EEG 檔案' }).waitFor()
   await eegModule.getByRole('button', { name: '開啟 EEG 檔案' }).click()
+  const eegDialogDefaultPath = await app.evaluate(
+    () => globalThis.__miaE2eDialog?.eegDefaultPath ?? null
+  )
+  assert.equal(
+    eegDialogDefaultPath,
+    join(projectRoot, 'var', 'mia-data', 'raw', 't0-synthetic-demo', '1.0.0', 'eeg'),
+    'EEG 開啟對話框應預設在 T0 合成 EEG 目錄'
+  )
+  pass('EEG 開啟對話框預設指向預設 EEG 資料目錄（T0 合成 EEG 目錄）')
   const eegAside = page.locator('aside.module-aside')
   await waitFor(async () => (await eegAside.innerText()).includes('fixture.edf'), 'EEG 檔案出現在 aside 清單', 40000)
   await eegModule.locator('.eeg-canvas').waitFor({ timeout: 40000 })
@@ -580,11 +715,11 @@ async function main() {
       for (let i = 0; i < data.length; i += 4) {
         if (Math.abs(data[i] - 11) > 12 || Math.abs(data[i + 1] - 17) > 12 || Math.abs(data[i + 2] - 23) > 12) colored++
       }
-      return { width: canvas.width, height: canvas.height, colored }
+      return { width: canvas.width, height: canvas.height, colored, dpr: window.devicePixelRatio || 1 }
     })
     return info.colored > 200 ? info : null
   }, 'EEG 波形 canvas 已繪製非背景像素', 30000)
-  assert.equal(eegCanvasInfo.height, 4 * 64 + 16)
+  assert.equal(eegCanvasInfo.height, Math.round((4 * 64 + 16) * eegCanvasInfo.dpr))
   pass(`波形 canvas 已繪製（${eegCanvasInfo.width}×${eegCanvasInfo.height}，${eegCanvasInfo.colored} 個非背景像素）`)
 
   await waitFor(async () => (await sidePane.locator('.psd-summary').innerText().catch(() => '')).includes('峰值頻率：6.00 Hz'), 'Fz PSD 峰值頻率 6.00 Hz', 30000)
@@ -671,6 +806,219 @@ async function main() {
   assert.equal(await eegModule.locator('.eeg-canvas').count(), 1)
   pass('EEG 遠端分析透過真實 FastAPI/PyTorch 後端完成，Pz 主頻率約 10 Hz 且本機波形保留')
 
+  // Local EEG streaming foundation: built Electron main + real .venv FastAPI,
+  // bounded proxy, allowlisted IPC and live viewer/canvas.
+  section('即時 EEG 串流：本機 FastAPI／WebSocket 代理、80 chunks 波形、Pause／Resume／Stop／Speed、缺口與尾段警示')
+  const streamPanel = eegModule.getByRole('region', { name: '即時 EEG 串流面板' })
+  await streamPanel.waitFor({ state: 'visible', timeout: 10000 })
+  const readStreamMetrics = async () =>
+    streamPanel.locator('dl.eeg-stream-metrics').evaluate((dl) => {
+      const out = {}
+      for (const div of dl.querySelectorAll(':scope > div')) {
+        const dt = div.querySelector('dt')?.textContent ?? ''
+        const dd = div.querySelector('dd')?.textContent ?? ''
+        if (dt) out[dt] = dd
+      }
+      return out
+    })
+  // Offline EEG viewer is still present alongside the live panel before start.
+  assert.equal(await eegModule.locator('.eeg-canvas').count(), 1)
+
+  await streamPanel.getByRole('button', { name: '開始' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('播放中'),
+    '即時串流進入播放中',
+    20000
+  )
+  await streamPanel.getByLabel('播放速度').selectOption('4')
+  await waitFor(
+    async () => (await readStreamMetrics())['速度'] === '4×',
+    '即時串流速度 4×',
+    5000
+  )
+  await waitFor(
+    async () => (await streamPanel.innerText()).includes('串流已完整結束'),
+    'fixture 80 chunks 完整播畢',
+    20000
+  )
+  const completeMetrics = await readStreamMetrics()
+  assert.equal(completeMetrics['已接收 chunks／樣本'], '80／2560')
+  assert.equal(completeMetrics['totalChunks／totalSamples'], '80／2560')
+  assert.equal(completeMetrics['最後序列'], '79')
+  assert.equal(completeMetrics['missingTailChunks'], '0')
+  assert.equal(completeMetrics['incomplete'], 'false')
+  assert.equal(completeMetrics['速度'], '4×')
+  assert.equal(completeMetrics['伺服器 dropped chunks／樣本'], '0／0')
+  assert.equal(completeMetrics['代理 proxyDropped chunks／樣本'], '0／0')
+  assert.equal(completeMetrics['missed／duplicate'], '0／0')
+  assert.equal(await streamPanel.getByRole('status').innerText(), '狀態：已停止（連線：已停止；工作階段：已停止；原因：end_of_file）')
+  const streamCanvas = streamPanel.locator('.eeg-stream-canvas')
+  const streamCanvasInfo = await waitFor(async () => {
+    const info = await streamCanvas.evaluate((canvas) => {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      let colored = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 40 || data[i + 1] > 50 || data[i + 2] > 55) colored++
+      }
+      const rect = canvas.getBoundingClientRect()
+      return {
+        width: canvas.width,
+        height: canvas.height,
+        cssWidth: Math.round(rect.width),
+        cssHeight: Math.round(rect.height),
+        dpr: window.devicePixelRatio || 1,
+        channels: canvas.dataset.channels || '',
+        drawnChunks: Number(canvas.dataset.drawnChunks || '0'),
+        gapMarkers: Number(canvas.dataset.gapMarkers || '0'),
+        colored
+      }
+    })
+    return info && info.colored > 100 ? info : null
+  }, '即時串流多通道波形已繪製', 10000)
+  assert.equal(streamCanvasInfo.channels, 'Fz,Cz,Pz,Oz')
+  assert.ok(streamCanvasInfo.drawnChunks > 0, 'canvas 應繪製目前時間窗內的 chunks')
+  assert.equal(streamCanvasInfo.height, Math.round(streamCanvasInfo.cssHeight * streamCanvasInfo.dpr))
+  assert.ok(
+    Math.abs(streamCanvasInfo.width - Math.round(streamCanvasInfo.cssWidth * streamCanvasInfo.dpr)) <= 2,
+    'canvas backing store 應依 devicePixelRatio 調整'
+  )
+  assert.equal(streamCanvasInfo.gapMarkers, 0)
+  pass(`完整收到 80 chunks：totalChunks 80／totalSamples 2560、速度 4×、四通道波形已繪製（${streamCanvasInfo.colored} 個像素）`)
+
+  // Second session: Pause/Resume/Stop, bounded gap injection via main IPC,
+  // incomplete tail warning, and offline EEG preservation.
+  await streamPanel.getByRole('button', { name: '開始' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('播放中'),
+    '第二次即時串流播放中',
+    20000
+  )
+  await streamPanel.getByLabel('播放速度').selectOption('4')
+  await waitFor(
+    async () => {
+      const m = await readStreamMetrics()
+      return parseInt(m['已接收 chunks／樣本'] ?? '0', 10) >= 2
+    },
+    '第二次串流收到 chunks',
+    10000
+  )
+  await streamPanel.getByRole('button', { name: '暫停' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('已暫停'),
+    '暫停確認',
+    10000
+  )
+  const pausedChunks = await readStreamMetrics()
+  await sleep(350)
+  assert.equal((await readStreamMetrics())['已接收 chunks／樣本'], pausedChunks['已接收 chunks／樣本'])
+  pass('暫停確認後波形停止推進（保留未送緩衝，不重播）')
+
+  await streamPanel.getByRole('button', { name: '繼續' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('播放中'),
+    '繼續後恢復播放',
+    10000
+  )
+  const resumedBefore = parseInt((await readStreamMetrics())['已接收 chunks／樣本'].split('／')[0], 10)
+  await waitFor(
+    async () =>
+      parseInt((await readStreamMetrics())['已接收 chunks／樣本'].split('／')[0], 10) > resumedBefore,
+    '續傳後收到新 chunks',
+    10000
+  )
+  pass('繼續後從下一個樣本接續，sequence 無重複')
+
+  await streamPanel.getByRole('button', { name: '暫停' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('已暫停'),
+    '注入缺口前暫停',
+    10000
+  )
+  const pausedMetrics = await readStreamMetrics()
+  const lastRendererSequence = pausedMetrics['最後序列'] === '—' ? 0 : Number(pausedMetrics['最後序列'])
+  const statusForInjection = await page.evaluate(async () => {
+    const res = await window.mia.eegStream.getStatus()
+    return res.ok ? res.data : null
+  })
+  assert.ok(statusForInjection?.sessionId && statusForInjection?.streamId, '可取得目前工作階段識別')
+  const gapSequence = lastRendererSequence + 3
+  const gapChunk = {
+    type: 'chunk',
+    session_id: statusForInjection.sessionId,
+    stream_id: statusForInjection.streamId,
+    request_id: 'e2e-gap-request',
+    dataset_id: 'mia-eeg-fixture',
+    dataset_version: '1.0.0',
+    sequence: gapSequence,
+    first_sample_index: gapSequence * 32,
+    signal_timestamp: '2026-01-15T08:30:05.000000Z',
+    received_timestamp: new Date().toISOString(),
+    sampling_rate: 256,
+    sample_period_ns: 3906250,
+    channels: ['Fz', 'Cz', 'Pz', 'Oz'],
+    sample_count: 32,
+    unit: 'µV',
+    source_node_id: 'local-replay',
+    quality_flags: ['ok'],
+    processing_version: 'mia-eeg-stream-foundation-1.0.0',
+    samples: Array.from({ length: 4 }, (_, ch) =>
+      Array.from({ length: 32 }, (_, i) => Math.sin((i + ch) / 4) * 5)
+    )
+  }
+  await app.evaluate(({ BrowserWindow }, payload) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('eeg-stream:chunk', payload)
+    }
+  }, gapChunk)
+  await waitFor(
+    async () => Number(await streamCanvas.evaluate((canvas) => canvas.dataset.gapMarkers || '0')) > 0,
+    '注入序列缺口後 canvas 顯示缺口標記',
+    5000
+  )
+  await waitFor(
+    async () => (await streamPanel.innerText()).includes('資料丟棄／序列缺口'),
+    '注入缺口後顯示缺口警示',
+    5000
+  )
+  const gapCanvasInfo = await streamCanvas.evaluate((canvas) => ({
+    gapMarkers: Number(canvas.dataset.gapMarkers || '0'),
+    drawnChunks: Number(canvas.dataset.drawnChunks || '0')
+  }))
+  assert.ok(gapCanvasInfo.gapMarkers >= 1)
+  pass(`注入 sequence 缺口後波形於缺口處中斷並顯示 ${gapCanvasInfo.gapMarkers} 個缺口標記與警示`)
+
+  await streamPanel.getByRole('button', { name: '停止' }).click()
+  await waitFor(
+    async () => (await streamPanel.getByRole('status').innerText()).includes('已停止'),
+    '停止即時串流',
+    10000
+  )
+  await waitFor(
+    async () => (await streamPanel.innerText()).includes('串流不完整／尾段遺失'),
+    '提前停止時顯示串流不完整／尾段遺失警示',
+    5000
+  )
+  const afterStopMetrics1 = await readStreamMetrics()
+  await sleep(350)
+  const afterStopMetrics2 = await readStreamMetrics()
+  assert.equal(afterStopMetrics2['已接收 chunks／樣本'], afterStopMetrics1['已接收 chunks／樣本'])
+  assert.match(afterStopMetrics1['incomplete'], /true/)
+  assert.equal(await streamPanel.getByRole('button', { name: '開始' }).isEnabled(), true)
+  assert.equal(await streamPanel.getByRole('button', { name: '停止' }).isDisabled(), true)
+  const streamPanelText = await streamPanel.innerText()
+  for (const forbidden of ['mia-ticket', 'Bearer', 'Authorization', 'Origin', 'ws://', '127.0.0.1']) {
+    assert.ok(!streamPanelText.includes(forbidden), `串流面板不應洩漏 ${forbidden}`)
+  }
+  assert.ok(streamPanelText.includes('totalChunks'), '監控欄位應包含 totalChunks')
+  assert.ok(streamPanelText.includes('missingTailChunks'), '監控欄位應包含 missingTailChunks')
+  // Offline EEG loaded before live streaming remains intact.
+  assert.equal(await eegModule.locator('.eeg-canvas').count(), 1)
+  assert.equal(await eegModule.getByRole('region', { name: 'EEG 波形檢視器' }).count(), 1)
+  assert.match(await eegRange.innerText(), /目前範圍：/)
+  pass('停止後顯示不完整警示、不再有新 chunks、既有離線 EEG 檔案與波形保留')
+
   // Application auto-update via Help menu, auto-derived from x570 backend /updates.
   section('自動更新：說明選單、x570 /updates 自動來源、啟動提示、下載與重新啟動')
   assert.equal(await triggerCheckForUpdatesFromMenu(app), true)
@@ -696,7 +1044,7 @@ async function main() {
   assert.equal(await page.getByRole('dialog', { name: '檢查更新' }).count(), 0)
   writeUpdateFeed('9.9.9', UPDATE_ASSET_NAME)
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.getByRole('heading', { name: '歡迎使用 MIA 工作台' }).waitFor({ timeout: 30000 })
+  await page.locator('[data-module="openspec"]').waitFor({ state: 'visible', timeout: 30000 })
   const startupDialog = page.getByRole('dialog', { name: '檢查更新' })
   await startupDialog.waitFor({ timeout: 20000 })
   await waitFor(
@@ -715,7 +1063,7 @@ async function main() {
   assert.equal(await startupDialog.getByRole('button', { name: '重新啟動' }).count(), 1)
   await startupDialog.getByRole('button', { name: '稍後' }).click()
   assert.equal(await page.getByRole('dialog', { name: '檢查更新' }).count(), 0)
-  const downloadedUpdateFile = findFiles(join(userDataRoot, 'MIA Workstation', 'updates'), UPDATE_ASSET_NAME)
+  const downloadedUpdateFile = findFiles(join(electronUserDataDir, 'updates'), UPDATE_ASSET_NAME)
   assert.equal(downloadedUpdateFile.length, 1, '更新檔應下載至使用者資料目錄的 updates 目錄')
   assert.equal(statSync(downloadedUpdateFile[0]).size, updateAssetPayload.length)
   pass(`啟動提示後從 x570 /updates 下載 ${UPDATE_ASSET_NAME}，提示重新啟動並可關閉對話框`)
@@ -731,11 +1079,35 @@ async function main() {
 
   // Snapshot sidecar PIDs before quitting so we can verify cleanup.
   const sidecarPidsBefore = eegSidecarPids()
+  const streamPidsBefore = streamServerPids()
 
   section('關閉應用程式與清理')
   await app.close()
   closed = true
   pass('應用程式關閉（will-quit 清理）')
+
+  if (process.platform !== 'win32' && streamPidsBefore.length === 0) {
+    throw new Error('串流期間應存在本機 FastAPI 子程序（backend.streaming.server）')
+  }
+  if (streamPidsBefore.length > 0) {
+    await waitFor(
+      () =>
+        streamPidsBefore.every((pid) => {
+          try {
+            process.kill(pid, 0)
+            return false
+          } catch {
+            return true
+          }
+        }),
+      '本機串流 FastAPI 子程序已結束',
+      8000,
+      200
+    )
+    pass(`本機串流 FastAPI 子程序（PID ${streamPidsBefore.join(', ')}）已隨應用程式結束，無殘留`)
+  } else {
+    pass('未發現執行中的本機串流 FastAPI 子程序（已結束或平台不適用）')
+  }
 
   if (sidecarPidsBefore.length > 0) {
     await waitFor(
@@ -757,7 +1129,7 @@ async function main() {
     pass('未發現執行中的 EEG sidecar 子程序（已結束或未啟動）')
   }
 
-  const persistRoot = join(userDataRoot, 'MIA Workstation')
+  const persistRoot = electronUserDataDir
   const settingsFiles = findFiles(persistRoot, 'mia-settings.json')
   assert.ok(settingsFiles.length > 0, '設定檔應已寫入使用者資料目錄')
   const saved = JSON.parse(readFileSync(settingsFiles[0], 'utf8'))

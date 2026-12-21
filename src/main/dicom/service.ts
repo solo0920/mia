@@ -6,11 +6,16 @@ import type {
   DicomImportResult,
   DicomInstanceMeta,
   DicomRenderRequest,
-  DicomRenderResult
+  DicomRenderResult,
+  DicomWaveformEnvelopeRequest,
+  DicomWaveformEnvelopeResult,
+  DicomWaveformSummary
 } from '../../shared/types'
 import { MAX_IMPORT_FILES, MAX_SCAN_DEPTH, collectImportTargets, hasDicomMagic } from './import'
+import { WaveformDecodeError } from './errors'
 import { DicomParseError, parseDicomInstance } from './parse'
 import { DicomRenderError, renderDicomBuffer } from './render'
+import { queryWaveformEnvelopeFromBuffer } from './waveform'
 
 export { MAX_IMPORT_FILES, MAX_SCAN_DEPTH }
 
@@ -103,9 +108,41 @@ export class DicomService {
         .update(`${source}\0${sourcePath ?? ''}\0${firstPass.sopInstanceUid}`)
         .digest('hex')
         .slice(0, 16)
-    const meta: DicomInstanceMeta = { ...firstPass, instanceId }
+    const meta: DicomInstanceMeta = {
+      ...firstPass,
+      instanceId,
+      contentSha256: createHash('sha256').update(buffer).digest('hex')
+    }
     this.instances.set(instanceId, { meta, buffer })
     return structuredClone(meta)
+  }
+
+  getWaveformSummary(instanceId: string): DicomWaveformSummary {
+    const entry = this.instances.get(instanceId)
+    if (!entry) throw new DicomServiceError('INSTANCE_NOT_FOUND', `找不到 instance：${instanceId}`)
+    if (!entry.meta.hasWaveformData || !entry.meta.waveform) {
+      throw new DicomServiceError('NOT_WAVEFORM', '此 instance 不是 DICOM Waveform 物件')
+    }
+    return structuredClone(entry.meta.waveform)
+  }
+
+  queryWaveformEnvelope(request: DicomWaveformEnvelopeRequest): DicomWaveformEnvelopeResult {
+    const entry = this.instances.get(request.instanceId)
+    if (!entry) throw new DicomServiceError('INSTANCE_NOT_FOUND', `找不到 instance：${request.instanceId}`)
+    if (!entry.meta.hasWaveformData) {
+      throw new DicomServiceError('NOT_WAVEFORM', '此 instance 不是 DICOM Waveform 物件')
+    }
+    try {
+      return queryWaveformEnvelopeFromBuffer(entry.buffer, request)
+    } catch (err) {
+      if (err instanceof WaveformDecodeError) {
+        throw new DicomServiceError(err.code, err.message)
+      }
+      throw new DicomServiceError(
+        'WAVEFORM_DECODE_FAILED',
+        err instanceof Error ? err.message : String(err)
+      )
+    }
   }
 
   getMeta(instanceId: string): DicomInstanceMeta {
@@ -129,6 +166,12 @@ export class DicomService {
   async render(request: DicomRenderRequest): Promise<DicomRenderResult> {
     const entry = this.instances.get(request.instanceId)
     if (!entry) throw new DicomServiceError('INSTANCE_NOT_FOUND', `找不到 instance：${request.instanceId}`)
+    if (entry.meta.hasWaveformData) {
+      throw new DicomRenderError(
+        'WAVEFORM_METADATA_ONLY',
+        '此 instance 是 DICOM Waveform；第一階段僅顯示中繼資料，原生波形檢視將於後續版本提供。'
+      )
+    }
     if (!entry.meta.hasPixelData) {
       throw new DicomRenderError('NO_PIXEL_DATA', '此 instance 沒有像素資料（例如結構化報告），僅能檢視中繼資料。')
     }

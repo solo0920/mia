@@ -1,0 +1,8 @@
+MIA T0 PACS Demo License Snapshot
+Dataset: t0-pacs-demo
+Version: 1.0.0
+License: CC0-1.0 (Creative Commons CC0 1.0 Universal)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+Captured at: 2026-12-20T00:00:00Z
+Note: This dataset is deterministically generated synthetic data created by MIA.
+It contains no patient or clinical data. The project dedicates it under CC0-1.0.

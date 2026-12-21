@@ -205,10 +205,15 @@ describe('BackendService against the real FastAPI/PyTorch backend', () => {
     settings.load()
     const handlers = createIpcHandlers({
       settings,
+      googleAuthService: {} as never,
       dicomService: {} as DicomService,
       pacsService: {} as PacsService,
       eegService: {} as never,
       backendService: service,
+      libraryService: {} as never,
+    sourceRegistryService: {} as never,
+    downloadManagerService: {} as never,
+    dataCatalogService: {} as never,
       updateService: makeTestUpdateService(dir),
       getDevTools: () => null,
       getAppInfo: () => ({
@@ -222,6 +227,21 @@ describe('BackendService against the real FastAPI/PyTorch backend', () => {
         userDataPath: dir,
         isPackaged: false
       }),
+      getLocations: () => ({
+        workspaceRoot: dir,
+        dataRoot: join(dir, 'data'),
+        datasetsRoot: join(dir, 'datasets'),
+        eegSamplePath: join(dir, 'sample.edf'),
+        eegSampleExists: false,
+        orthancWebUrl: 'http://127.0.0.1:8042/dicom-web/',
+        orthancDimseHost: '127.0.0.1',
+        orthancDimsePort: 4242,
+        orthancAeTitle: 'MIA_DEMO'
+      }),
+      revealDataRoot: async () => ({ ok: true, data: null }),
+      listProjectDocs: () => [],
+      openProjectDoc: async () => ({ ok: true, data: null }),
+      openspecService: {} as never,
       pickDicomFiles: async () => null,
       pickDicomFolder: async () => null,
       pickEegFile: async () => null,

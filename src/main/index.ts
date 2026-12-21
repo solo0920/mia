@@ -1,19 +1,34 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, safeStorage, screen, session, shell } from 'electron'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { IPC } from '../shared/channels'
 import { buildCsp } from '../shared/csp'
-import type { AppInfo, MenuAction } from '../shared/types'
+import type { AppInfo, AppLocations, MenuAction, Result } from '../shared/types'
+import { GoogleAuthConfigStore } from './auth/google-auth-config-store'
+import { GoogleAuthService } from './auth/google-auth-service'
 import { BackendConfigStore } from './backend/config-store'
 import { BackendService } from './backend/service'
 import { DevToolsController } from './devtools'
 import { DicomService } from './dicom/service'
 import { EegService, resolveEegPaths } from './eeg/service'
+import { resolvePython } from './eeg/interpreter'
+import { EegStreamService } from './streaming/service'
+import { StreamProcessManager, resolveStreamPaths } from './streaming/process'
 import { createIpcHandlers } from './ipc-handlers'
 import { registerIpcHandlers } from './ipc'
 import { installAppMenu } from './menu'
 import { PacsProfileStore, type SecretCipher } from './pacs/profiles'
 import { PacsService } from './pacs/service'
+import { OpenspecService, resolveOpenspecRoot, watchOpenSpecWorkspace } from './openspec/service'
+import { DownloadManagerService } from './downloads/service'
+import { DataSourceCatalogService } from './catalog/service'
+import { LineageService } from './lineage/service'
+import { QualityService } from './quality/service'
+import { LibraryService } from './library/service'
+import { SourceRegistryService } from './sources/service'
+import { listProjectDocs, resolveProjectDoc } from './project-docs'
 import { installNavigationGuards, isAllowedAppUrl, type NavigationPolicy } from './security'
+import { AccountStore } from './store/account-store'
 import { SettingsStore } from './store/settings-store'
 import { UpdateConfigStore } from './update/config-store'
 import { createDefaultElectronUpdater, ElectronUpdaterEngine } from './update/electron-engine'
@@ -53,6 +68,7 @@ interface AppServices {
   dicom: DicomService
   pacs: PacsService
   eeg: EegService
+  stream: EegStreamService
   backend: BackendService
   update: UpdateService
   policy: NavigationPolicy
@@ -63,6 +79,8 @@ let services: AppServices | null = null
 let rendererUrl: string | null = null
 let cleanupStarted = false
 let cleanedUp = false
+let stopOpenspecWatcher: (() => void) | null = null
+let activeOpenspecService: OpenspecService | null = null
 
 function sendToRenderer(channel: string, payload: unknown): void {
   const win = mainWindow?.win
@@ -154,6 +172,15 @@ async function start(): Promise<void> {
   const cipher = createSafeStorageCipher()
   const settings = new SettingsStore(join(userData, 'mia-settings.json'))
   settings.load()
+  const accountStore = new AccountStore(join(userData, 'mia-account.json'))
+  accountStore.load()
+  const googleAuthConfig = new GoogleAuthConfigStore(join(userData, 'mia-google-auth.json'), cipher)
+  googleAuthConfig.load()
+  const googleAuth = new GoogleAuthService({
+    configStore: googleAuthConfig,
+    accountStore,
+    openExternal: (url) => shell.openExternal(url)
+  })
   const profiles = new PacsProfileStore(join(userData, 'mia-pacs.json'), cipher)
   profiles.load()
   const backendConfig = new BackendConfigStore(join(userData, 'mia-backend.json'), cipher)
@@ -207,19 +234,70 @@ async function start(): Promise<void> {
     cacheDir: join(userData, 'pacs-cache'),
     emitProgress: (progress) => sendToRenderer(IPC.pacsTransferProgress, progress)
   })
+  const openspecRoot = resolveOpenspecRoot([
+    process.env['MIA_OPENSPEC_ROOT'],
+    !app.isPackaged ? app.getAppPath() : null,
+    join(app.getPath('home'), 'projects', 'mia'),
+    process.cwd()
+  ])
+  const envDataRoot = process.env['MIA_DATA_ROOT']?.trim()
+  const locationsWorkspaceRoot = openspecRoot ?? process.cwd()
+  const dataRoot = envDataRoot
+    ? resolve(envDataRoot)
+    : join(locationsWorkspaceRoot, 'var', 'mia-data')
   const eegPaths = resolveEegPaths({
     isPackaged: app.isPackaged,
     appPath: app.getAppPath(),
     resourcesPath: process.resourcesPath,
-    env: process.env
+    env: process.env,
+    workspaceRoot: locationsWorkspaceRoot
   })
   const eeg = new EegService({
     getConfiguredPythonPath: () => settings.getSettings().pythonPath,
     projectRoot: eegPaths.projectRoot,
+    venvRoots: eegPaths.venvRoots,
     scriptPath: eegPaths.scriptPath,
     env: process.env
   })
   eeg.onStatusChanged((status) => sendToRenderer(IPC.eegStatusChanged, status))
+  const streamPaths = resolveStreamPaths({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    env: process.env,
+    workspaceRoot: locationsWorkspaceRoot
+  })
+  const streamProcess = new StreamProcessManager({
+    resolvePython: () =>
+      resolvePython({
+        configuredPath: settings.getSettings().pythonPath,
+        env: process.env,
+        projectRoot: streamPaths.projectRoot,
+        venvRoots: streamPaths.venvRoots
+      }),
+    projectRoot: streamPaths.projectRoot,
+    fixturePath: streamPaths.fixturePath,
+    env: process.env,
+    log: (event, meta) => {
+      try {
+        console.info(`[stream] ${event}`, meta ?? {})
+      } catch {
+        /* ignore */
+      }
+    }
+  })
+  const stream = new EegStreamService({
+    process: streamProcess,
+    log: (event, meta) => {
+      try {
+        console.info(`[stream] ${event}`, meta ?? {})
+      } catch {
+        /* ignore */
+      }
+    }
+  })
+  stream.onChunk((chunk) => sendToRenderer(IPC.eegStreamChunk, chunk))
+  stream.onStatus((status) => sendToRenderer(IPC.eegStreamStatus, status))
 
   rendererUrl = process.env['ELECTRON_RENDERER_URL']?.trim() || null
   const policy: NavigationPolicy = {
@@ -240,19 +318,110 @@ async function start(): Promise<void> {
   })
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
-  const svc: AppServices = { settings, profiles, dicom, pacs, eeg, backend, update, policy }
+  const svc: AppServices = { settings, profiles, dicom, pacs, eeg, stream, backend, update, policy }
   services = svc
+
+  if (activeOpenspecService) activeOpenspecService.dispose()
+  const lineageService = new LineageService(locationsWorkspaceRoot, dataRoot)
+  const qualityService = new QualityService(locationsWorkspaceRoot, dataRoot)
+  const libraryService = new LibraryService(
+    locationsWorkspaceRoot,
+    dataRoot,
+    lineageService,
+    qualityService
+  )
+  const sourceRegistryService = new SourceRegistryService(locationsWorkspaceRoot, dataRoot)
+  const downloadManagerService = new DownloadManagerService(locationsWorkspaceRoot, dataRoot, {
+    sourceRegistry: sourceRegistryService
+  })
+  const dataCatalogService = new DataSourceCatalogService(
+    locationsWorkspaceRoot,
+    dataRoot,
+    sourceRegistryService
+  )
+  const eegSamplePath = join(
+    dataRoot,
+    'raw',
+    't0-synthetic-demo',
+    '1.0.0',
+    'eeg',
+    'synthetic_t0.edf'
+  )
+  const getLocations = (): AppLocations => ({
+    workspaceRoot: locationsWorkspaceRoot,
+    dataRoot,
+    datasetsRoot: join(locationsWorkspaceRoot, 'datasets'),
+    eegSamplePath,
+    eegSampleExists: existsSync(eegSamplePath),
+    orthancWebUrl: 'http://127.0.0.1:8042/dicom-web/',
+    orthancDimseHost: '127.0.0.1',
+    orthancDimsePort: 4242,
+    orthancAeTitle: 'MIA_DEMO'
+  })
+  const revealDataRoot = async (): Promise<Result<null>> => {
+    try {
+      const error = await shell.openPath(dataRoot)
+      if (error) return { ok: false, error: { code: 'OPEN_FAILED', message: error } }
+      return { ok: true, data: null }
+    } catch (err) {
+      return {
+        ok: false,
+        error: { code: 'OPEN_FAILED', message: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  }
+  const openspecService = new OpenspecService(
+    openspecRoot,
+    join(userData, 'mia-openspec-acceptance.json'),
+    join(userData, 'mia-openspec-apply-state.json')
+  )
+  activeOpenspecService = openspecService
+  openspecService.setApplyStateListener((state) => {
+    sendToRenderer(IPC.openspecApplyStateChanged, state)
+  })
+  if (stopOpenspecWatcher) stopOpenspecWatcher()
+  stopOpenspecWatcher = watchOpenSpecWorkspace(openspecRoot, (event) => {
+    sendToRenderer(IPC.openspecChanged, event)
+  })
+
+  const projectDocsRoot = app.isPackaged ? join(process.resourcesPath, 'docs') : app.getAppPath()
+  const openProjectDoc = async (relativePath: string): Promise<Result<null>> => {
+    const absPath = resolveProjectDoc(projectDocsRoot, relativePath)
+    if (!absPath) {
+      return { ok: false, error: { code: 'DOC_NOT_FOUND', message: '找不到指定的專案文件' } }
+    }
+    try {
+      const error = await shell.openPath(absPath)
+      if (error) return { ok: false, error: { code: 'OPEN_FAILED', message: error } }
+      return { ok: true, data: null }
+    } catch (err) {
+      return {
+        ok: false,
+        error: { code: 'OPEN_FAILED', message: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  }
 
   const handlers = createIpcHandlers({
     settings,
+    googleAuthService: googleAuth,
     dicomService: dicom,
     pacsService: pacs,
     eegService: eeg,
     backendService: backend,
+    libraryService,
+    sourceRegistryService,
+    downloadManagerService,
+    dataCatalogService,
     updateService: update,
     getDevTools: () =>
       mainWindow && !mainWindow.win.isDestroyed() ? mainWindow.devtools : null,
     getAppInfo: appInfo,
+    getLocations,
+    revealDataRoot,
+    listProjectDocs: () => listProjectDocs(projectDocsRoot),
+    openProjectDoc,
+    openspecService,
     pickDicomFiles: async () => {
       const parent = dialogParent()
       const options: Electron.OpenDialogOptions = {
@@ -277,8 +446,16 @@ async function start(): Promise<void> {
     },
     pickEegFile: async () => {
       const parent = dialogParent()
+      const locations = getLocations()
+      const sampleDir = dirname(locations.eegSamplePath)
+      const defaultPath = existsSync(sampleDir)
+        ? sampleDir
+        : existsSync(locations.dataRoot)
+          ? locations.dataRoot
+          : undefined
       const options: Electron.OpenDialogOptions = {
         title: '開啟 EEG 檔案',
+        ...(defaultPath ? { defaultPath } : {}),
         properties: ['openFile'],
         filters: [
           { name: 'EEG 資料', extensions: ['edf', 'bdf', 'vhdr', 'set', 'fif'] },
@@ -288,7 +465,8 @@ async function start(): Promise<void> {
       const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
       return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null)
     },
-    clipboardWriteText: (text) => clipboard.writeText(text)
+    clipboardWriteText: (text) => clipboard.writeText(text),
+    streamService: stream
   })
 
   registerIpcHandlers(ipcMain, handlers, {
@@ -340,19 +518,40 @@ if (!gotSingleInstanceLock) {
     event.preventDefault()
     if (cleanupStarted) return
     cleanupStarted = true
+    if (stopOpenspecWatcher) {
+      stopOpenspecWatcher()
+      stopOpenspecWatcher = null
+    }
+    if (activeOpenspecService) {
+      activeOpenspecService.dispose()
+      activeOpenspecService = null
+    }
     const finish = (): void => {
       cleanedUp = true
       app.exit(0)
     }
+    const stream = services?.stream
     const eeg = services?.eeg
-    if (eeg) {
-      void eeg
-        .dispose()
-        .catch(() => {})
-        .finally(finish)
-    } else {
-      finish()
+    const cleanup = async (): Promise<void> => {
+      if (stream) {
+        try {
+          await stream.dispose()
+        } catch {
+          /* ignore */
+        }
+      }
     }
+    void cleanup()
+      .then(async () => {
+        if (eeg) {
+          try {
+            await eeg.dispose()
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+      .finally(finish)
   })
 }
 

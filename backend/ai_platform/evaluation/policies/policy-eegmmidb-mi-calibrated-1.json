@@ -1,0 +1,16 @@
+{
+  "fixed_before_evaluation": true,
+  "labels_must_match_exactly": true,
+  "metric_abs_tolerance": {
+    "balanced_accuracy": 1e-06,
+    "cohen_kappa": 1e-06,
+    "macro_f1": 1e-06
+  },
+  "metric_rel_tolerance": {
+    "balanced_accuracy": 1e-06,
+    "cohen_kappa": 1e-06,
+    "macro_f1": 1e-06
+  },
+  "policy_hash": "c80836cf3ccd775823b8e22512f4687d22669f6d76f0d7523ee8e19e1ab8322e",
+  "policy_id": "POLICY-EEGMMIDB-MI-CALIBRATED-1"
+}

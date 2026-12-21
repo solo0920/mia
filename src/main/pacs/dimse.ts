@@ -53,6 +53,16 @@ export interface DimseQuery {
 
 export type DimseLevel = 'study' | 'series' | 'instances'
 
+export const DIMSE_UNSUPPORTED_WAVEFORM_GUIDANCE =
+  'DIMSE C-GET 目前不支援 Routine Scalp EEG Waveform Storage（1.2.840.10008.5.1.4.1.1.9.7.1）；請改用 DICOMweb QIDO/WADO-RS 擷取，或僅以 C-GET 擷取支援的 SC 預覽 Series。'
+
+/** True when dcmjs-dimse can negotiate a C-GET storage sub-operation for this SOP Class. */
+export function dimseSupportsStorageSopClass(sopClassUid: string): boolean {
+  const uid = (sopClassUid ?? '').trim()
+  if (uid === '') return true
+  return Object.values(StorageClass as Record<string, string>).includes(uid)
+}
+
 function silenceDimseLogs(): void {
   try {
     dimseLog.disableAll()
@@ -353,13 +363,10 @@ export function dimseFind(
           },
           Priority.Medium
         )
-        // Ask the SCP to return these additional attributes when available.
         const ds = request.getDataset()
         if (ds) {
-          for (const key of ['SOPClassUID', 'Rows', 'Columns', 'TransferSyntaxUID']) {
-            const els = ds.getElements()
-            if (!(key in els)) ds.setElement(key, '')
-          }
+          const els = ds.getElements()
+          if (!('SOPClassUID' in els)) ds.setElement('SOPClassUID', '')
         }
       }
     } catch (err) {
@@ -499,6 +506,8 @@ export interface DimseGetOptions {
   seriesInstanceUid?: string
   cacheDir: string
   timeoutMs: number
+  /** Optional SOP Class list discovered from C-FIND before starting the local SCP. */
+  sopClassUids?: string[]
   onProgress?: (progress: DimseGetProgress) => void
   /** Test hook: invoked with the ephemeral local C-STORE SCP port. */
   onScpListening?: (port: number) => void
@@ -592,6 +601,15 @@ function createLocalStoreScp(onDataset: StoreHandler, onStoreError: (err: unknow
  */
 export async function dimseGet(target: DimseTarget, options: DimseGetOptions): Promise<DimseGetResult> {
   silenceDimseLogs()
+  const unsupported = (options.sopClassUids ?? []).filter(
+    (uid) => uid.trim() !== '' && !dimseSupportsStorageSopClass(uid)
+  )
+  if (unsupported.length > 0) {
+    throw new DimseError(
+      'CGET_SOP_CLASS_UNSUPPORTED',
+      `${DIMSE_UNSUPPORTED_WAVEFORM_GUIDANCE}（不支援的 SOP Class：${unsupported.join(', ')}）`
+    )
+  }
   mkdirSync(options.cacheDir, { recursive: true })
   const scpPort = await freePort()
   const savedPaths: string[] = []

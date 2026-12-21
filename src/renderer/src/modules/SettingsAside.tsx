@@ -4,6 +4,8 @@ export const SETTINGS_CATEGORIES: Array<{ id: SettingsCategory; label: string; d
   { id: 'general', label: '一般', description: 'PACS 逾時與 EEG 預設時間視窗' },
   { id: 'eeg', label: 'EEG 引擎', description: 'Python 解譯器路徑與引擎測試' },
   { id: 'backend', label: '遠端後端', description: 'x570 GPU 後端網址、Token 與連線測試' },
+  { id: 'datasets', label: '資料集', description: '公開資料集授權、治理狀態與義務' },
+  { id: 'sources', label: '資料來源', description: 'Source Registry、存取政策、健康狀態與條款查核' },
   { id: 'about', label: '關於', description: '版本、環境與診斷資訊' }
 ]
 

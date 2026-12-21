@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { pathToFileURL } from 'node:url'
 import {
@@ -7,6 +9,8 @@ import {
   isExternalUrl,
   type NavigationGuardTarget
 } from '../../src/main/security'
+import { createMiaBridge } from '../../src/preload/bridge'
+import { INVOKE_CHANNELS, EVENT_CHANNELS, IPC } from '../../src/shared/channels'
 
 const policy = {
   devServerUrl: 'http://localhost:5173',
@@ -116,5 +120,62 @@ describe('installNavigationGuards', () => {
     expect(openExternal).toHaveBeenCalledWith('https://example.com/docs')
     expect(handler?.({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
     expect(openExternal).toHaveBeenCalledTimes(1)
+  })
+})
+
+
+describe('local EEG streaming security boundary', () => {
+  it('keeps the production CSP connect-src self-only without loopback/WebSocket exceptions', () => {
+    const prod = buildCsp({ dev: false, devServerUrl: null })
+    expect(prod).toContain("connect-src 'self'")
+    expect(prod).not.toContain('ws:')
+    expect(prod).not.toContain('wss:')
+    expect(prod).not.toContain('127.0.0.1')
+    expect(prod).not.toContain('localhost:')
+  })
+
+  it('exposes no network, credential or spawn capability through the preload bridge', () => {
+    const bridge = createMiaBridge({
+      invoke: async () => ({ ok: true, data: null }),
+      on: () => () => {},
+      getPathForFile: () => ''
+    })
+    const stream = bridge.eegStream as unknown as Record<string, unknown>
+    expect(Object.keys(stream).sort()).toEqual([
+      'getStatus',
+      'onChunk',
+      'onStatus',
+      'pause',
+      'resume',
+      'setSpeed',
+      'start',
+      'stop'
+    ])
+    const surface = JSON.stringify(Object.keys(stream))
+    for (const forbidden of ['url', 'port', 'token', 'ticket', 'path', 'spawn', 'invoke']) {
+      expect(surface.toLowerCase()).not.toContain(forbidden)
+    }
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamStart)
+    expect(EVENT_CHANNELS).toContain(IPC.eegStreamStatus)
+  })
+
+  it('renderer streaming code has no direct networking, spawn or credential access', () => {
+    const files = [
+      join(__dirname, '..', '..', 'src', 'renderer', 'src', 'store', 'stream-store.ts'),
+      join(__dirname, '..', '..', 'src', 'renderer', 'src', 'modules', 'EegStreamPanel.tsx'),
+      join(__dirname, '..', '..', 'src', 'renderer', 'src', 'lib', 'eeg-draw.ts'),
+      join(__dirname, '..', '..', 'src', 'renderer', 'src', 'modules', 'EegModule.tsx')
+    ]
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8')
+      expect(source).not.toMatch(/\bnew\s+WebSocket\b/)
+      expect(source).not.toMatch(/\b(fetch|spawn|execFile|exec)\s*\(/)
+      expect(source).not.toMatch(/from\s+['"]node:(child_process|net|http|https)['"]/)
+      expect(source).not.toContain('Authorization')
+      expect(source).not.toContain('Bearer ')
+      expect(source).not.toContain('mia-ticket')
+      expect(source).not.toContain('127.0.0.1')
+      expect(source).not.toMatch(/token\s*:|ticket\s*:/)
+    }
   })
 })

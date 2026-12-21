@@ -1,12 +1,63 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ModuleId } from '../../../shared/types'
+import { moveNavModule, normalizeNavOrder, type NavDropPosition } from '../../../shared/nav-order'
+import { useAccountStore } from '../store/account-store'
 import { useAppStore } from '../store/app-store'
 
-export const NAV_MODULES: Array<{ id: ModuleId; label: string }> = [
-  { id: 'home', label: '首頁' },
-  { id: 'dicom', label: 'DICOM' },
-  { id: 'pacs', label: 'PACS' },
-  { id: 'eeg', label: 'EEG' },
-  { id: 'settings', label: '設定' }
+export const NAV_TOOLTIP_DELAY_MS = 100
+
+export interface NavModule {
+  id: ModuleId
+  label: string
+  description: string
+}
+
+export const NAV_MODULES: NavModule[] = [
+  {
+    id: 'openspec',
+    label: 'OpenSpec',
+    description: 'OpenSpec：審核 changes、檢視提案／設計／任務／規格文件並一鍵歸檔'
+  },
+  {
+    id: 'acceptance',
+    label: '驗收',
+    description: '驗收：逐份審閱人工驗收文件、標記驗收通過並一鍵歸檔'
+  },
+  {
+    id: 'home',
+    label: '首頁',
+    description: '首頁：查看捷徑、EEG 引擎狀態與最近開啟項目'
+  },
+  {
+    id: 'dicom',
+    label: 'DICOM',
+    description: 'DICOM：匯入本機 DICOM 檔案，檢視 Study/Series、影像與中繼資料'
+  },
+  {
+    id: 'pacs',
+    label: 'PACS',
+    description: 'PACS：設定 DICOMweb／DIMSE 伺服器，查詢並擷取影像'
+  },
+  {
+    id: 'downloads',
+    label: '資料下載',
+    description: '資料下載：探索外部資料集、評估授權與資料結構、選取子集並加入全域下載佇列'
+  },
+  {
+    id: 'library',
+    label: '資料庫',
+    description: '資料庫：瀏覽本機已下載的 EEG、DICOM、表格與文件，預覽內容與檢視來源及活動歷程'
+  },
+  {
+    id: 'eeg',
+    label: 'EEG',
+    description: 'EEG：開啟 EEG 檔案，檢視波形與頻譜並執行遠端 GPU 分析'
+  },
+  {
+    id: 'settings',
+    label: '設定',
+    description: '設定：調整遠端後端、PACS 逾時、EEG 引擎與版本資訊'
+  }
 ]
 
 function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
@@ -47,10 +98,41 @@ function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
           <path d="M6.5 7.5h0M17.5 7.5h0" />
         </svg>
       )
+    case 'downloads':
+      return (
+        <svg {...common}>
+          <path d="M12 3v12" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+      )
+    case 'library':
+      return (
+        <svg {...common}>
+          <ellipse cx="12" cy="5" rx="7" ry="3" />
+          <path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5" />
+          <path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+        </svg>
+      )
     case 'eeg':
       return (
         <svg {...common}>
           <path d="M3 12h3l2-6 4 12 3-9 2 3h4" />
+        </svg>
+      )
+    case 'openspec':
+      return (
+        <svg {...common}>
+          <path d="M6 3h9l3 3v15H6z" />
+          <path d="M15 3v3h3" />
+          <path d="M9 11h6M9 14h6M9 17h4" />
+        </svg>
+      )
+    case 'acceptance':
+      return (
+        <svg {...common}>
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       )
     case 'settings':
@@ -63,38 +145,318 @@ function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
   }
 }
 
+function NavButton({
+  buttonId,
+  label,
+  ariaLabel,
+  description,
+  icon,
+  active,
+  tooltipOpen,
+  draggable,
+  dragging,
+  dropPosition,
+  ariaHasPopup,
+  itemClassName,
+  onSelect,
+  onTooltipOpen,
+  onTooltipClose,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop
+}: {
+  buttonId: string
+  label: string
+  ariaLabel: string
+  description: string
+  icon: React.ReactNode
+  active: boolean
+  tooltipOpen: boolean
+  draggable: boolean
+  dragging: boolean
+  dropPosition: NavDropPosition | null
+  ariaHasPopup?: 'dialog'
+  itemClassName?: string
+  onSelect: () => void
+  onTooltipOpen: (id: string) => void
+  onTooltipClose: (id: string) => void
+  onDragStart?: (e: React.DragEvent<HTMLButtonElement>) => void
+  onDragEnd?: () => void
+  onDragOver?: (e: React.DragEvent<HTMLDivElement>) => void
+  onDrop?: (e: React.DragEvent<HTMLDivElement>) => void
+}): React.JSX.Element {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoverRef = useRef(false)
+  const focusRef = useRef(false)
+  const tooltipId = `nav-tooltip-${buttonId}`
+
+  const clearTimer = (): void => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }
+
+  useEffect(() => clearTimer, [])
+
+  const syncTooltip = (): void => {
+    if (!hoverRef.current && !focusRef.current) {
+      clearTimer()
+      onTooltipClose(buttonId)
+      return
+    }
+    if (tooltipOpen || timerRef.current !== null) return
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      if (hoverRef.current || focusRef.current) onTooltipOpen(buttonId)
+    }, NAV_TOOLTIP_DELAY_MS)
+  }
+
+  const dismissTooltip = (): void => {
+    clearTimer()
+    onTooltipClose(buttonId)
+  }
+
+  const itemClass = `nav-item${itemClassName ? ` ${itemClassName}` : ''}${dragging ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`
+
+  return (
+    <div
+      className={itemClass}
+      onDragOver={draggable ? (e) => onDragOver?.(e) : undefined}
+      onDrop={draggable ? (e) => onDrop?.(e) : undefined}
+    >
+      <button
+        type="button"
+        className={`nav-button${active ? ' active' : ''}`}
+        aria-label={ariaLabel}
+        aria-current={active ? 'page' : undefined}
+        aria-haspopup={ariaHasPopup}
+        aria-describedby={tooltipOpen ? tooltipId : undefined}
+        draggable={draggable}
+        onDragStart={
+          draggable
+            ? (e) => {
+                dismissTooltip()
+                onDragStart?.(e)
+              }
+            : undefined
+        }
+        onDragEnd={draggable ? onDragEnd : undefined}
+        onClick={onSelect}
+        onMouseEnter={() => {
+          hoverRef.current = true
+          syncTooltip()
+        }}
+        onMouseLeave={() => {
+          hoverRef.current = false
+          dismissTooltip()
+        }}
+        onFocus={() => {
+          focusRef.current = true
+          syncTooltip()
+        }}
+        onBlur={() => {
+          focusRef.current = false
+          syncTooltip()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            dismissTooltip()
+            return
+          }
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+            e.preventDefault()
+            onSelect()
+          }
+        }}
+      >
+        {icon}
+        <span className="nav-label">{label}</span>
+      </button>
+      {tooltipOpen ? (
+        <span id={tooltipId} role="tooltip" className="nav-tooltip">
+          {description}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function UserIcon(): React.JSX.Element {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
 export function NavRail(): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
   const setActiveModule = useAppStore((s) => s.setActiveModule)
+  const navOrder = useAppStore((s) => s.navOrder)
+  const setNavOrder = useAppStore((s) => s.setNavOrder)
+  const account = useAccountStore((s) => s.account)
+  const openAccountDialog = useAccountStore((s) => s.openDialog)
+  const [openTooltipId, setOpenTooltipId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<ModuleId | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ id: ModuleId; position: NavDropPosition } | null>(null)
+  const dragIdRef = useRef<ModuleId | null>(null)
+
+  const normalizedOrder = normalizeNavOrder(navOrder)
+  const topOrder = normalizedOrder.filter((id) => id !== 'settings')
+  const orderedModules = topOrder
+    .map((id) => NAV_MODULES.find((module) => module.id === id))
+    .filter((module): module is NavModule => module !== undefined)
+  const settingsModule = NAV_MODULES.find((module) => module.id === 'settings') as NavModule
+  const currentUser = account.currentUser
 
   const select = (id: ModuleId): void => {
     setActiveModule(id)
   }
 
+  const openTooltip = (id: string): void => {
+    setOpenTooltipId(id)
+  }
+
+  const closeTooltip = (id: string): void => {
+    setOpenTooltipId((current) => (current === id ? null : current))
+  }
+
+  const openAccount = (): void => {
+    setOpenTooltipId(null)
+    openAccountDialog()
+  }
+
+  const dropPositionFor = (e: React.DragEvent<HTMLDivElement>): NavDropPosition => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  }
+
+  const startDrag = (id: ModuleId, e: React.DragEvent<HTMLButtonElement>): void => {
+    dragIdRef.current = id
+    setDraggingId(id)
+    setDropTarget(null)
+    setOpenTooltipId(null)
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', id)
+    }
+  }
+
+  const dragOverItem = (targetId: ModuleId, e: React.DragEvent<HTMLDivElement>): void => {
+    const dragId = dragIdRef.current
+    if (!dragId) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    if (dragId === targetId) {
+      setDropTarget(null)
+      return
+    }
+    const position = dropPositionFor(e)
+    setDropTarget((current) =>
+      current && current.id === targetId && current.position === position
+        ? current
+        : { id: targetId, position }
+    )
+  }
+
+  const dropOnItem = (targetId: ModuleId, e: React.DragEvent<HTMLDivElement>): void => {
+    const dragId = dragIdRef.current
+    if (!dragId) return
+    e.preventDefault()
+    const position =
+      dropTarget && dropTarget.id === targetId ? dropTarget.position : dropPositionFor(e)
+    if (dragId !== targetId) {
+      setNavOrder(moveNavModule(topOrder, dragId, targetId, position))
+    }
+    dragIdRef.current = null
+    setDraggingId(null)
+    setDropTarget(null)
+  }
+
+  const endDrag = (): void => {
+    dragIdRef.current = null
+    setDraggingId(null)
+    setDropTarget(null)
+  }
+
   return (
     <nav className="nav-rail" aria-label="模組導覽">
-      {NAV_MODULES.map((module) => {
-        const active = activeModule === module.id
-        return (
-          <button
+      <div className="nav-items">
+        {orderedModules.map((module) => (
+          <NavButton
             key={module.id}
-            type="button"
-            className={`nav-button${active ? ' active' : ''}`}
-            aria-label={module.label}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => select(module.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-                e.preventDefault()
-                select(module.id)
-              }
-            }}
-          >
-            <ModuleIcon id={module.id} />
-            <span className="nav-label">{module.label}</span>
-          </button>
-        )
-      })}
+            buttonId={module.id}
+            label={module.label}
+            ariaLabel={module.label}
+            description={module.description}
+            icon={<ModuleIcon id={module.id} />}
+            active={activeModule === module.id}
+            tooltipOpen={openTooltipId === module.id}
+            draggable
+            dragging={draggingId === module.id}
+            dropPosition={dropTarget?.id === module.id ? dropTarget.position : null}
+            onSelect={() => select(module.id)}
+            onTooltipOpen={openTooltip}
+            onTooltipClose={closeTooltip}
+            onDragStart={(e) => startDrag(module.id, e)}
+            onDragEnd={endDrag}
+            onDragOver={(e) => dragOverItem(module.id, e)}
+            onDrop={(e) => dropOnItem(module.id, e)}
+          />
+        ))}
+      </div>
+      <div className="nav-bottom">
+        <div className="nav-bottom-divider" aria-hidden="true" />
+        <NavButton
+          buttonId="account"
+          label={currentUser ? currentUser.name : '登入'}
+          ariaLabel={currentUser ? `帳號：${currentUser.name}` : '帳號登入'}
+          description={
+            currentUser
+              ? `已登入：${currentUser.name}（${currentUser.email}）— 點擊查看帳號或登出`
+              : '帳號登入：使用 Google 帳號登入'
+          }
+          icon={<UserIcon />}
+          active={false}
+          tooltipOpen={openTooltipId === 'account'}
+          draggable={false}
+          dragging={false}
+          dropPosition={null}
+          ariaHasPopup="dialog"
+          itemClassName={currentUser ? 'nav-account signed-in' : 'nav-account'}
+          onSelect={openAccount}
+          onTooltipOpen={openTooltip}
+          onTooltipClose={closeTooltip}
+        />
+        <NavButton
+          buttonId={settingsModule.id}
+          label={settingsModule.label}
+          ariaLabel={settingsModule.label}
+          description={settingsModule.description}
+          icon={<ModuleIcon id="settings" />}
+          active={activeModule === 'settings'}
+          tooltipOpen={openTooltipId === 'settings'}
+          draggable={false}
+          dragging={false}
+          dropPosition={null}
+          onSelect={() => select('settings')}
+          onTooltipOpen={openTooltip}
+          onTooltipClose={closeTooltip}
+        />
+      </div>
     </nav>
   )
 }

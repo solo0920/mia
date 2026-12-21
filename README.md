@@ -8,11 +8,13 @@ MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows 
 - **遠端 GPU 後端（x570）**：FastAPI + MNE + PyTorch（CUDA 優先、CPU 退回）EEG 頻帶分析服務，Docker Compose GPU 部署；MBP 上的 App 可設定後端 URL 與 API Token、測試連線並於 EEG side pane 執行遠端分析。
 - **自動更新**：每次 App 啟動時自動靜默檢查更新，有新版本才開啟提示；也可由原生選單「說明 → 檢查更新…」手動檢查。封裝版本預設向 GitHub Releases（`provider: github` 的 `app-update.yml`，正規化為 `https://github.com/<owner>/<repo>/releases/latest/download`）檢查版本、下載目前平台安裝檔、顯示進度與重新啟動提示；仍支援 `MIA_UPDATE_FEED_URL`／對話框自訂 URL 與 x570 `/updates` 自架後備來源；未簽章 macOS 以手動安裝引導處理。
 - **工作台版面**：左側 `nav` 圖示列 → 模組 `aside` → `main` → 右側可收合 `side pane`，具可拖曳／鍵盤操作的無障礙分隔線與寬度記憶。
-- **Chrome DevTools 檢視**：工具列 `Inspect` 按鈕（與實際 DevTools 狀態同步）、右鍵選單 `Inspect Element` / `Reload`、F12 / Ctrl+Shift+I / macOS Cmd+Option+I。
+- **Chrome DevTools 檢視**：「檢視」選單、右鍵選單 `Inspect Element` / `Reload`、F12 / Ctrl+Shift+I / macOS Cmd+Option+I。
+- **OpenSpec 審核**：左側 nav 第一位為「OpenSpec」且啟動預設開啟，可審視 `openspec/changes` 的 tasks／proposal／design／delta specs 與已歸檔變更（文件分頁以 Tasks 為第一且預設顯示）；Markdown 安全渲染、互動任務 checkbox（樂觀鎖寫回）、「Apply」一鍵透過 OpenCode 套用所有未完成實作任務後交給使用者人工驗收（不代勾 `[使用者驗收]`），執行中顯示 OpenCode 處理流程 waterfall（階段、span、耗時與 Token 統計）並可即時「取消」中斷 OpenCode、外部變更自動更新與提示、歸檔摘要整理與複製、已歸檔唯讀檢視；全部 tasks 完成且 `openspec validate --strict` 通過後，人工點擊「一鍵歸檔」執行 `openspec archive`。工作區解析順序為 `MIA_OPENSPEC_ROOT`、開發模式專案根目錄、`~/projects/mia`、目前工作目錄。
+- **人工驗收**：左側 nav 新增「驗收」按鈕，列出 active 且有待 `[使用者驗收]` 任務的 change 與其全部相關 Markdown 文件；aside 以檔名列出文件（未驗收為金色、已驗收為白色），main 顯示文件內容，右側資訊面板顯示驗收進度、文件資訊與「驗收通過」按鈕。每份文件通過狀態依內容 SHA-256 保存，內容變更即失效；全部文件通過後自動勾選 `tasks.md` 的 `[使用者驗收]` 並可「回 OpenSpec」或直接「一鍵歸檔」。
 - **關於對話框**：原生選單「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）直接開啟模態對話框顯示版本、Electron/Chromium/Node.js、平台/架構與使用者資料目錄，可複製診斷資訊，不切換目前模組。
 - **設定與最近項目**：JSON 設定（原子寫入、損毀 `.bak` 復原）、遠端後端設定、EEG 引擎解譯器設定與測試、關於／診斷資訊複製、最近 10 筆開啟來源。
 - **安全邊界**：`contextIsolation` 啟用、`nodeIntegration` 停用、凍結的 `window.mia` 白名單橋接、嚴格 CSP、外部導航封鎖；所有後端／更新網路請求僅由主程序發起。
-- **無頂部標題列**：不顯示獨立 `<header>`；`Inspect` 與「切換右側面板」位於底部狀態列的「工作台工具列」。
+- **無頂部標題列與全域搜尋**：不顯示獨立 `<header>`；最上方 36px 頂部列（macOS 為隱藏式標題列可拖曳區）配置全域 fuzzy 搜尋輸入框（`role="combobox"`），可搜尋頁面、設定、功能動作與專案相關文件檔名（`README.md`、`updates/README.md`、`openspec/specs/**/*.md`），支援方向鍵／Enter／Escape 操作；右側面板由最上方右側的小型圖示按鈕收合／展開（參考 VS Code 版面設計，快速鍵 Ctrl/Cmd+B），底部狀態列僅顯示狀態資訊。
 
 本專案以 OpenSpec 規劃與追蹤規格：主規格位於 `openspec/specs/`，變更規劃與歸檔位於 `openspec/changes/`。
 
@@ -42,7 +44,7 @@ python3 -m venv .venv
 # .venv\Scripts\pip install -r backend\requirements-server.txt
 ```
 
-> EEG 引擎會依序解析 Python 解譯器：設定頁的 Python 路徑 → 環境變數 `MIA_PYTHON` → 專案 `.venv` → 系統 `PATH` 的 `python3` / `python`。不存在的候選會自動略過；全部失敗時顯示明確原因與 `pip install mne` 指引。
+> EEG 引擎會依序解析 Python 解譯器：設定頁的 Python 路徑 → 環境變數 `MIA_PYTHON` → 專案 `.venv`（封裝模式下亦會嘗試 MIA 工作區的 `.venv`）→ 系統 `PATH` 的 `python3` / `python`。不存在的候選會自動略過；全部失敗時顯示明確原因與 `pip install mne` 指引。
 
 ## 常用指令
 
@@ -56,6 +58,7 @@ python3 -m venv .venv
 | `npm run backend:test` | 以 `.venv/bin/python -m pytest backend/tests -q` 執行 FastAPI 後端與 PyTorch 分析測試（需 `requirements-server.txt`）。 |
 | `npm run backend:dev` | 以 `.venv` 在本機啟動 FastAPI 後端（`0.0.0.0:8787`，`--reload`）。 |
 | `npm run test:e2e` | 對 `out/` 建置輸出執行真實 Electron 端對端測試（需先 `npm run build`；需 `.venv` 與 backend pytest 相依）。 |
+| `npm run test:integration:cstore` | 明確 opt-in 的獨立 Demo Orthanc C-STORE 協定展示測試（使用 `docker-compose.demo-cstore.yml` 與獨立暫存 project／volumes；不屬於預設測試或治理匯入流程）。 |
 | `npm run docker:up` | 在 x570 以 Docker Compose 建置並啟動 GPU 後端（背景）。 |
 | `npm run docker:dev` | 以開發 override（原始碼掛載、`--reload`）啟動後端容器（前景）。 |
 | `npm run docker:down` / `docker:logs` | 停止並移除容器／查看後端日誌。 |
@@ -132,6 +135,99 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 - **SSH tunnel**：`ssh -N -L 8787:127.0.0.1:8787 user@x570`，App URL 設 `http://127.0.0.1:8787`。
 - **不要**把 8787 直接映射到公網；若需外部存取，請設定 `MIA_BACKEND_API_TOKEN` 並在 x570 前加 HTTPS 反向代理（Caddy／Nginx）或僅限 Tailscale ACL。
 
+## Dataset Governance 與 DICOM Privacy Inspection
+
+- 唯一授權閘門位於 Python `backend/governance/`（`verify_and_gate()`）；下載、訓練、Demo、Orthanc 匯入與遠端傳輸預設拒絕，manifest／approval／license snapshot hash 與檔案 actual SHA-256 皆會重驗。
+- DICOM Privacy Inspection（`python -m backend.governance privacy-check <file>`）檢查 patient identifying tags、private tags、Structured Report／附加物件與 burned-in text（本機 OCR 未安裝或無法執行一律 `manual_review`）。結果分 `pass`／`manual_review`／`fail`；`manual_review` 需寫入人工審查紀錄後才可匯入，`fail` 一律拒絕。
+- **通過指定自動檢查，非去識別化保證**：此檢查僅為輔助過濾，T1 公開資料重點是異常偵測，並非重新去識別化或匿名化保證；介面亦顯示相同提示。
+- T0 合成隱私測試 fixture：`npm run fixtures:privacy` 產生 `tests/fixtures/dicom-privacy/`（含測試用 PatientName、PatientID、private tags、模擬 burned-in text、Structured Report 與乾淨對照組），對應測試為 `backend/tests/test_privacy_inspection.py`。
+- EEGMMIDB（T1，PhysioNet 1.0.0，ODC-By-1.0）manifest／approval／license snapshot 位於 `datasets/`，下載經 `python -m backend.governance materialize eegmmidb --version 1.0.0`；EEG baseline 訓練入口為 `scripts/datasets/train_eeg_baseline.py`（呼叫 gate 並重驗檔案 actual hash，MNE 前處理＋EEGNet＋固定 seed subject-wise k-fold，lineage 與 checkpoint hash 保存於 runtime `models/`）。UI 顯示 license、attribution、使用紀錄與「非臨床診斷用途；不宣稱情緒辨識能力」提示。
+- IDC 小型 CC BY collection：`scripts/datasets/idc_collection.py manifest` 以官方 `idc-index` 建立 series 層級 manifest（記錄 `idc_index_version`、逐 series license 過濾，排除 CC BY-NC／未知）；`preview`／`download --dry-run` 顯示授權與義務，`download --yes` 經 gate 下載至 runtime 目錄（需 `uv pip install -r backend/requirements-datasets.txt`）。目前示範 collection 為 `qin_pet_phantom`（44 個 CC BY 3.0 series）。
+- OpenNeuro CC0 小型 BIDS EEG：`scripts/datasets/openneuro_dataset.py manifest` 透過官方 GraphQL 確認 snapshot tag/hexsha、dataset_description.json 的 License=CC0 與無 DUA 標記後，更新 manifest 與 license snapshot；`preview` 顯示 snapshot／授權／義務，`download --yes` 經 gate 下載。目前示範為 `ds003805` snapshot `1.0.0`（CC0，12 檔）。
+- Remote Transfer（x570 獨立資料出口）：預設所有資料拒絕，需 `approved_for.remote_transfer=true`、license 允許、目的地列於 `MIA_REMOTE_TRANSFER_ALLOWLIST`（例如 `x570`），且 T2/T3／DUA 資料一律拒絕；`python -m backend.governance transfer <dataset> --version <v> --destination x570 --endpoint <url>` 先 gate＋actual hash 重驗，暫存檔以 hash 命名並於傳輸後刪除，audit 不記錄病患識別資訊；x570 `/api/v1/eeg/analyze` 可用 `MIA_REQUIRE_REMOTE_TRANSFER_GATE=true` 強制檢查 `X-MIA-Dataset-Id`／`X-MIA-Dataset-Version`／`X-MIA-Request-Id`／`X-MIA-Destination`。
+- 本機安全 Demo Orthanc：固定 compose project `mia-demo`，`up.sh`／`seed.sh`／`verify.sh`／`stop.sh`／`reset.sh` 與 `t0-pacs-demo@1.0.0` 的完整操作、C-STORE 預設關閉、reset 範圍與限制請見下方「[本機 T0 PACS Demo](#本機-t0-pacs-demo固定-compose-project-mia-demo)」。
+- UI 預設位置：runtime 資料根目錄為 `<workspace>/var/mia-data`（可用 `MIA_DATA_ROOT` 覆寫），manifest／approval／license snapshot 位於 `datasets/`，T0 合成 EEG 範例為 `var/mia-data/raw/t0-synthetic-demo/1.0.0/eeg/synthetic_t0.edf`。「設定 → 資料集」會顯示上述路徑並可開啟 Finder；PACS 空狀態提供「建立本機 Orthanc 設定」預填 `http://127.0.0.1:8042/dicom-web/`、Basic Auth 與使用者名稱 `orthanc`（不預填密碼）；EEG 空狀態提供「載入 T0 合成 EEG」捷徑與「從資料庫選擇」大型選擇對話框（上方以資料來源／種類按鈕 chips 篩選；下方左側列出每個項目、右側預覽相關資料；選取 EEG 直接載入、DICOM 匯入後切換至 DICOM 模組、其他資料切換至資料庫模組）。
+
+### 本機 T0 PACS Demo（固定 compose project `mia-demo`）
+
+需求：Docker Engine + Compose v2，以及含 pydicom 的 `.venv`（`backend/requirements-server.txt`）。
+
+第一次啟動：
+
+```bash
+scripts/demo/up.sh
+```
+
+- `up.sh` 固定使用 `docker compose -p mia-demo -f docker-compose.demo.yml`，只啟動 `orthanc`、等待 healthcheck 後呼叫 `seed.sh`，不啟動 backend。
+- `.env` 不存在且沒有既有 `mia-demo` Orthanc volume／container 時，會以密碼學隨機來源產生 `ORTHANC_PASSWORD` 與 `MIA_BACKEND_API_TOKEN`、建立權限 `0600` 的 `.env`，且 stdout／log 不輸出秘密。
+- `.env` 已存在時不覆寫；權限非 `0600`、缺必要變數或含弱值（如 `dev-token`）時會拒絕啟動。若 `.env` 不存在但偵測到既有 `mia-demo` Orthanc volume／container，`up.sh` 會以非 0 結束並提示還原 `.env` 或先執行 `scripts/demo/reset.sh --yes`，不會自動產生可能不一致的新憑證或刪除 volume。
+
+| 指令 | 說明 |
+| --- | --- |
+| `scripts/demo/up.sh` | 建立／驗證 `.env`、啟動固定 `mia-demo` 的 Orthanc、等待 healthcheck、執行 seed，最後輸出不含密碼的連線資訊。 |
+| `scripts/demo/seed.sh` | 冪等 seed `t0-pacs-demo@1.0.0`：必要時 materialize，或重驗既有 raw／lockfile；先以 SOP Instance UID 查詢 Orthanc，已存在且下載 SHA-256 相同則略過；相同 UID 但內容不同立即失敗、不覆蓋、不繼續；缺少者才透過 `scripts/datasets/import_orthanc.py` 的治理閘門與 Privacy Inspection 匯入；完成後核對 3 Studies／5 Series／53 Instances。第二次執行應回報 `0 imported / 53 skipped`。 |
+| `scripts/demo/verify.sh` | 檢查 `.env` 權限與必要變數、匿名 HTTP／DICOMweb 401、認證 `/system`、以 manifest 逐資料集驗證 QIDO Study／Series／Instance 集合（`t0-pacs-demo` 仍核對 3／5／53 baseline，另可與衍生 EEG-DICOM 共存）、WADO-RS 擷取解析、DIMSE C-ECHO／C-FIND／C-GET、預設 C-STORE 拒絕且不新增 Instance、假 PHI fixture `privacy-check` 為 `fail`，以及 audit 治理／隱私事件與 `orthanc_import_completed`／`sop_instance_uid`／provenance 欄位；若衍生 EEG-DICOM 已 materialize 也會執行 local／pacs Round-trip。 |
+| `scripts/demo/verify-eeg-dicom.sh` | 可重現的衍生 EEG-DICOM 驗證入口：要求 `.env`、本機 Orthanc 與已匯入的 `eegmmidb-s001r04-dicom@1.0.0`（缺少任一項以非 0 結束且不輸出秘密／PHI），執行 QIDO／audit 驗證、local 與 WADO-RS PACS Round-trip 下載解碼比對，以及 EEG DICOMweb／DIMSE 整合測試。 |
+| `scripts/demo/stop.sh` | 停止 `mia-demo` containers，保留 named volumes 與資料。 |
+| `scripts/demo/reset.sh [--yes]` | 先列出將刪除的容器／網路／Orthanc PACS volume 與絕對路徑；互動模式要求確認，非互動模式必須加 `--yes`；只清 `mia-demo` project 的容器／網路與 Orthanc PACS volume，以及 `t0-pacs-demo@1.0.0` 的 raw／lockfile／quarantine。保留 audit 歷史、其他資料集、manifest／approval／license snapshot、`.env` 與 App PACS 設定；不使用 `docker volume prune`。 |
+| `scripts/demo/manual-review-demo.sh` | 在暫存 workspace／data root 展示 `PRIVACY_MANUAL_REVIEW_REQUIRED` → `record-privacy-review` → 匯入前檢核與隔離匯入成功；不改 tracked approval、正式 raw／lockfile／audit 或正式 Orthanc。 |
+| `npm run test:integration:cstore` | 以獨立暫存 project／volumes 與 `docker-compose.demo-cstore.yml` 執行 C-STORE 成功展示；預設測試與預設 Demo 流程都不載入此 override。 |
+
+**資料集與治理語義**
+
+- `t0-pacs-demo@1.0.0` 由離線 deterministic T0 generator 產生：3 Studies（`MIA DEMO CT CHEST` 40 張、`MIA DEMO MR BRAIN` T1／T2／FLAIR 各 4 張、`MIA DEMO CR CHEST` 1 張）、5 Series、53 Instances；固定 UID 根為 `1.2.826.0.1.3680043.8.498.700`，檔案 SHA-256 由 golden 測試鎖定。
+- 所有檔案使用 `PatientID=ANONYMOUS`、`PatientName` 空值（標準 Type 2，不留識別值）、`PatientSex=O`；不加入其他 identifying tags、private tags、Structured Report 或 `BurnedInAnnotation=YES`。
+- 未安裝 Tesseract（也不安裝）時每張影像的 Privacy Inspection 為 `manual_review` 並帶 `OCR_UNAVAILABLE`，不會被標示成 `privacy_inspection_passed`／`pass`。軌跡控管的 approval 預載 53 筆對應實際檔案 SHA-256 的 `manual_review_accepted` review（固定 `reviewed_at`），代表已完成人工審查紀錄；`fail` 永遠不可用人工審查放行。baseline materialize／seed 不會改寫 tracked approval。
+- 假 PHI fixture `tests/fixtures/dicom-privacy/privacy_patient_tags.dcm` 僅用於拒絕展示：`privacy-check` 會回 `fail` 與 `PATIENT_IDENTIFYING_TAGS`，不會列入任何 approved dataset，也不會 materialize 到正式 raw。
+- 單檔手動匯入仍可使用 `ORTHANC_PASSWORD=... .venv/bin/python scripts/datasets/import_orthanc.py t0-pacs-demo --version 1.0.0 --path <manifest-relative-path>`；它會先執行 gate 與 Privacy Inspection，再以認證的本機 POST `/instances` 匯入（腳本不使用 STOW-RS）。一般 Demo 流程請直接使用 `scripts/demo/up.sh`／`seed.sh`。
+
+**預設寫入策略與 opt-in C-STORE**
+
+- 預設 `docker-compose.demo.yml` 只綁 `127.0.0.1`、Orthanc 啟用 Basic Auth、停用 DICOMweb STOW-RS，並設 `ORTHANC__DICOM_ALWAYS_ALLOW_STORE=false`（不設定可寫入 modality）。C-ECHO／C-FIND／C-GET 與 DICOMweb QIDO-RS／WADO-RS 維持可用；預設 C-STORE 會被拒絕（Orthanc 26.12.0 於 association 接受 C-STORE-RQ 後回 A-ABORT）且不會新增 Instance。
+- `docker-compose.demo-cstore.yml` 是獨立、明確 opt-in 的 override，僅供 C-STORE 協定展示，不納入治理匯入路徑或治理強制力主張；預設腳本與 `npm test` 不會載入它。要實際驗證成功 C-STORE 請執行 `npm run test:integration:cstore`（使用獨立暫存 project／volumes，不影響固定 `mia-demo` stack）。
+- 匯入完成與失敗的 audit 事件沿用既有 snake_case 名稱並分開記錄：治理／隱私事件（如 `privacy_inspection_manual_review_required`、`privacy_inspection_manual_review_accepted`、`privacy_manual_review_recorded`）與 PACS 寫入事件（`orthanc_import_completed`／`orthanc_import_failed`）。`orthanc_import_completed` 僅在 HTTP 成功後寫入，包含資料集版本、相對路徑、檔案 SHA-256、`sop_instance_uid`、`orthanc_instance_id`、HTTP 狀態與 timestamp。reset 保留 audit 目錄，因此歷史可追溯。
+
+**治理邊界與已知限制**
+
+- **流程治理**：`import_orthanc.py`／`seed.sh` 在匯入前先執行 Manifest／Approval／license gate、lockfile checksum 重驗與 DICOM Privacy Inspection；`fail` 與未完成 review 的 `manual_review` 會在送出 HTTP 前被阻擋。這不代表網路層強制。
+- **網路控制**：loopback 綁定、Orthanc Basic Auth、STOW-RS 關閉、DIMSE C-STORE 預設關閉與獨立 demo volumes 用於降低暴露面。持有 Orthanc 密碼的人仍可直接呼叫 `POST http://127.0.0.1:8042/instances` 繞過流程治理；Phase 1 未實作 proxy 或讀寫分權，請勿將 8042／4242 暴露到非 loopback。Privacy Inspection 通過或完成人工審查不等於去識別化保證。
+
+**App 手動連線（DICOMweb／DIMSE）**
+
+- 在 App 的 PACS 設定使用「建立本機 Orthanc 設定」或手動建立 DICOMweb 設定檔：Base URL `http://127.0.0.1:8042/dicom-web/`、Basic Auth、使用者名稱 `orthanc`，密碼由使用者自行從 `.env` 的 `ORTHANC_PASSWORD` 讀取後輸入；App 不預填密碼且不記錄秘密。
+- DIMSE 設定檔：Host `127.0.0.1`、Port `4242`、Called AE `MIA_DEMO`、Calling AE `MIA-SCU`（或 App 預設值）。
+- 以 Patient ID `ANONYMOUS` 查詢應看到 3 個 Study（以 StudyDate、modality 與展開後的 SeriesDescription 區分；Orthanc QIDO 預設未回傳 StudyDescription 時該欄可能顯示未知，擷取後中繼資料可看到完整 StudyDescription）；展開可見 5 個 Series、53 個 Instance，擷取後可在共用 DICOM Viewer 開啟 64×64 16-bit 影像。執行 `scripts/demo/stop.sh` 後按「測試連線」應顯示明確的無法連線錯誤且不崩潰、不洩漏秘密；重新執行 `scripts/demo/up.sh` 後可恢復。
+
+### EEG DICOM（Routine Scalp EEG Waveform ＋ SC 預覽）
+
+第一階段以 `eegmmidb@1.0.0` 的 `S001/S001R04.edf` 產生衍生資料集 `eegmmidb-s001r04-dicom@1.0.0`（同一 Study 的 Routine Scalp EEG Waveform `.9.7.1` 與 13 frames Multi-frame Grayscale Byte SC 預覽 `.1.1.7.2`）。轉換器細節見 [`docs/eeg-dicom-conversion.md`](docs/eeg-dicom-conversion.md)，治理、隱私與匯入紀錄見 [`docs/eeg-dicom-governance.md`](docs/eeg-dicom-governance.md)。
+
+1. **Materialize 衍生資料集**（需要來源 `eegmmidb@1.0.0` 已 materialize）：
+   ```bash
+   .venv/bin/python -m backend.governance materialize eegmmidb-s001r04-dicom --version 1.0.0
+   ```
+   會先驗證來源 gate／raw／lockfile／SHA-256，再以固定 converter 版本產生輸出、核對 manifest hash、atomic 寫入 raw／lockfile 並記錄 audit。
+2. **治理匯入本機 Orthanc**（認證 REST `/instances`，不使用 STOW-RS；先做 Privacy Inspection）：
+   ```bash
+   scripts/demo/seed.sh --dataset-id eegmmidb-s001r04-dicom --version 1.0.0
+   ```
+   再次執行會回報 `imported=0 / skipped=2`；與 `t0-pacs-demo` 共存時 Orthanc 總計 4 Studies／7 Series／55 Instances，各自 manifest 驗證互不干擾。
+3. **可重現驗證**：
+   ```bash
+   scripts/demo/verify-eeg-dicom.sh    # 需 .env、Orthanc、已匯入 EEG 資料集
+   scripts/demo/verify.sh              # t0 baseline 與所有已 materialize 資料集
+   .venv/bin/python scripts/datasets/verify_eeg_dicom.py --dataset eegmmidb-s001r04-dicom --version 1.0.0 --mode local
+   .venv/bin/python scripts/datasets/verify_eeg_dicom.py --dataset eegmmidb-s001r04-dicom --version 1.0.0 --mode pacs
+   ```
+   Round-trip 要求 64 channels × 20,000 digital samples 誤差 0、physical µV 在 DS 精度容忍內、30 個 annotations 逐項一致；PACS 模式以 WADO-RS（multipart 解析）下載並核對 SHA-256／UID 後解碼比對，損毀或截斷回應會非 0 失敗。
+4. **App 內查詢與擷取**：
+   - PACS 設定使用本機 Orthanc DICOMweb（`http://127.0.0.1:8042/dicom-web/`）。
+   - 查詢表單 Modality 輸入 `EEG`（送出 QIDO `ModalitiesInStudy=EEG` 並相容 `Modality=EEG`）；展開 Study 可見兩個 Series：Routine Scalp EEG（Modality `EEG`）與 EEG Preview (Non-Diagnostic)（Modality `OT`）。
+   - 擷取 Waveform Series：App 以 metadata-only 顯示 Waveform 摘要（SOP Class、multiplex group、channel 數、sampling rate、sample 數、時間長度、sample encoding、annotations）與「原生波形檢視將於後續版本提供」訊息；側欄顯示完整 channel descriptor（label、unit、sensitivity、correction factor、baseline、coded source）與 annotations。不會誤呼叫影像 renderer。
+   - 擷取 SC Preview Series：走既有共用 DICOM Viewer，可看到 13 frames 並以幀滑桿／上一幀／下一幀／方向鍵切換至第 13 幀（120–125 秒，右側留白不拉伸；`BurnedInAnnotation=NO`，無燒入文字）。
+5. **DIMSE 邊界**：C-FIND 可查詢 EEG Study／Series／Instances；對包含 Routine Scalp EEG Waveform `.9.7.1` 的 Study／Series 啟動 C-GET 時，App 會明確回報不支援並提示改用 DICOMweb QIDO／WADO-RS，且不開啟本機 C-STORE port；SC Preview `.1.1.7.2` 的 C-GET 仍可用。
+6. **限制**：本階段沒有原生波形繪圖／互動（留待 `add-dicom-waveform-viewer`）；只轉換 EDF（BDF／EEGLAB 為擴充介面，見轉換器文件）；未執行外部 IOD 驗證（`dciodvfy` 不可取得）；未批次轉換全部 60 個 EEGMMIDB 檔；STOW-RS 與預設 DIMSE C-STORE 維持關閉。
+
 ## MBP 本地開發流程（主要開發環境）
 
 專案原始碼以 GitHub `solo0920/mia` 與 MBP 的 `~/projects/mia` 為準；x570 僅保留為 GPU 後端執行環境（`.env`、`updates/` 與部屬用 backend/compose）。在 MBP 第一次建立或更新環境：
@@ -145,7 +241,7 @@ cd mia
 npm ci
 ```
 
-- 本地建置並安裝 macOS App（ad-hoc 簽章、無瀏覽器 quarantine，完整替換 `/Applications/MIA Workstation.app`，同時移除 `dist/mac-arm64` 舊副本避免 LaunchServices 重複）：`npm run install:mac`（等同 `bash scripts/install-local-mac.sh`）
+- 本地建置 macOS App（**建議直接執行 `dist/mac-arm64/MIA Workstation.app`，不需安裝到 `/Applications`**）：`npm run dist:mac:arm64`，只更新 `dist/` 內的 App、DMG 與 ZIP。若確實需要安裝到 `/Applications`：`npm run install:mac`（等同 `bash scripts/install-local-mac.sh`，會移除 `dist/mac-arm64` 舊副本避免 LaunchServices 重複）。
 - 部署後端到 x570（rsync `backend/` 與 compose 檔後以 SSH 執行 `docker compose up -d --build`；需 MBP 能以 SSH 連線 `solo@100.67.216.108`）：`npm run deploy:backend:x570`（可用 `X570_HOST`、`X570_USER`、`X570_REMOTE_DIR` 覆寫）
 - x570 上的 `.env` 與 `updates/` 不會被同步覆蓋；舊版 App 更新來源仍由 `updates/` 提供。
 
@@ -257,7 +353,7 @@ npx electron-builder --dir
   - 透過後端 `/updates` 託管 `latest-linux.yml` 與假 AppImage（版本與目前 App 相同／9.9.9）；
   - 真實 `.venv` Python/MNE EEG sidecar。
 
-  並驗證：視窗標題與最小尺寸 1024×640、`window.mia` 凍結且無 `require`/`process`/`module`、四區版面順序與無重疊、Inspect 按鈕與 DevTools 狀態同步、side pane 收合／Ctrl+B／重載保存、DICOM 匯入（摘要、canvas 像素、HUD、窗寬重設、多幀按鈕與方向鍵、缺漏欄位「未知」、無像素 SR、RGB 彩色）、EEG 本機波形與 PSD／時間軸／事件／通道可見性、**遠端後端設定與 EEG 遠端分析（Pz 主頻率約 10 Hz）**、**無頂部 `<header>`、底部狀態列工具列含 Inspect 與側欄切換**、**說明選單檢查更新（自動由後端 URL 推導 x570 `/updates`，未手動設定來源）→ 已是最新版本 → 上傳新版本中繼資料後重新載入模擬下次啟動 → 啟動靜默檢查自動提示發現新版本 → 從 x570 `/updates` 下載 → 下載完成重新啟動提示**、首頁最近項目、關閉後 EEG sidecar 清理，以及 `mia-settings.json`／`mia-backend.json`（Token 非明文）／`updates/` 下載檔持久化（未手動覆蓋時不產生 `mia-update.json`）。E2E 以本機 FastAPI 後端 `/updates` 模擬更新來源；GitHub `app-update.yml` 解析與 `releases/latest/download` 302 中繼資料重新導向由單元測試涵蓋。
+  並驗證：視窗標題與最小尺寸 1024×640、`window.mia` 凍結且無 `require`/`process`/`module`、四區版面順序與無重疊、頂部全域 fuzzy 搜尋與專案文件檔名結果、DevTools 由選單開啟且無 Inspect 按鈕、右上角側欄切換按鈕與 side pane 收合／Ctrl+B／重載保存、DICOM 匯入（摘要、canvas 像素、HUD、窗寬重設、多幀按鈕與方向鍵、缺漏欄位「未知」、無像素 SR、RGB 彩色）、EEG 本機波形與 PSD／時間軸／事件／通道可見性、**遠端後端設定與 EEG 遠端分析（Pz 主頻率約 10 Hz）**、**無頂部 `<header>`、底部狀態列無工具列按鈕、工作台右上角側欄切換按鈕**、**說明選單檢查更新（自動由後端 URL 推導 x570 `/updates`，未手動設定來源）→ 已是最新版本 → 上傳新版本中繼資料後重新載入模擬下次啟動 → 啟動靜默檢查自動提示發現新版本 → 從 x570 `/updates` 下載 → 下載完成重新啟動提示**、首頁最近項目、關閉後 EEG sidecar 清理，以及 `mia-settings.json`／`mia-backend.json`（Token 非明文）／`updates/` 下載檔持久化（未手動覆蓋時不產生 `mia-update.json`）。E2E 以本機 FastAPI 後端 `/updates` 模擬更新來源；GitHub `app-update.yml` 解析與 `releases/latest/download` 302 中繼資料重新導向由單元測試涵蓋。
 - 若環境沒有 `.venv` 或 backend 相依套件，E2E 的 EEG 與遠端後端區段會失敗；請先依「安裝」章節建立 `.venv` 並安裝 `requirements.txt` 與 `requirements-server.txt`。在無頭環境下本專案實測可直接以 headless ozone 執行 Electron，無需替代方案。
 - **打包驗證**：`npx electron-builder --dir` 產生 `dist/linux-unpacked/`（包含 `resources/app.asar`、`resources/backend/eeg_service.py`、`resources/backend/requirements.txt` 與 `app.asar.unpacked/node_modules/dcmjs-imaging/build/dcmjs-native-codecs.wasm`）；封裝後的執行檔亦可於 headless ozone 啟動並完成首頁 hydration（`app.isPackaged === true`）。
 
@@ -265,21 +361,22 @@ npx electron-builder --dir
 
 | 操作 | 快速鍵／方式 |
 | --- | --- |
-| 切換模組 | 左側 nav 按鈕（Tab 聚焦後 Enter / Space）。 |
-| 切換右側 side pane | 工具列「右側面板」按鈕，或 `Ctrl+B`（macOS `Cmd+B`）。 |
-| 切換開發者工具 | 工具列 `Inspect` 按鈕、`F12`、`Ctrl+Shift+I`（macOS `Cmd+Option+I`）。 |
+| 切換模組 | 左側 nav 按鈕（Tab 聚焦後 Enter / Space）；「OpenSpec」按鈕可審核 changes 與一鍵歸檔；「驗收」按鈕可逐份審閱人工驗收文件並標記通過。 |
+| 全域 fuzzy 搜尋 | 最上方搜尋框輸入頁面、功能、設定或專案文件名稱；`↑`/`↓` 選取、`Enter` 執行、`Escape` 關閉。 |
+| 切換右側 side pane | 工作台右上角的小型圖示切換按鈕，或 `Ctrl+B`（macOS `Cmd+B`）。 |
+| 切換開發者工具 | 「檢視 > 切換開發者工具」、`F12`、`Ctrl+Shift+I`（macOS `Cmd+Option+I`）。 |
 | 重新載入 | `Ctrl+R` / `Cmd+R` 或「檢視 > 重新載入」。 |
 | Inspect Element | 內容區右鍵選單（座標傳入 `inspectElement(x, y)`）。 |
 | 檢查更新 | 「說明 → 檢查更新…」。 |
 | 關於 MIA Workstation | 「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）。 |
 | 調整 aside／side pane 寬度 | 拖曳分隔線、聚焦分隔線後 `←`/`→`（每次 16px，`Home`/`End` 至最小/最大）、雙擊重設預設寬度（aside 260px、side pane 296px）。 |
 | DICOM 多幀切換 | 檢視器聚焦時 `←`/`→`，或工具列上一幀／下一幀／幀滑桿。 |
-| EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；工具列可調視窗長度（1–60 秒）、振幅刻度與時間位置。 |
-| 開啟檔案 | 「檔案」選單（開啟 DICOM 檔案…／開啟 DICOM 資料夾…／開啟 EEG 檔案…）、空狀態按鈕、aside 按鈕或拖放。 |
+| EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；波形畫布可左右拖曳平移；工具列可調視窗長度（0.25–60 秒，短錄製仍可在 0.25 秒至錄製長度間縮放）、振幅刻度與時間位置。 |
+| 開啟檔案 | 「檔案」選單（開啟 DICOM 檔案…／開啟 DICOM 資料夾…／開啟 EEG 檔案…）、空狀態按鈕、aside 按鈕或拖放；EEG 檔案選擇對話框預設開啟 T0 合成 EEG 所在目錄（不存在時退回資料根目錄）；EEG 模組的「從資料庫選擇」大型對話框以上方資料來源／種類按鈕篩選，下方左側項目清單與右側即時預覽，可開啟本機資料庫資料並切換至對應模組。 |
 
 ## EEG 格式與引擎
 
-- 支援格式：EDF（`.edf`）、BDF（`.bdf`）、BrainVision（`.vhdr`）、EEGLAB（`.set`）、FIF（`.fif`）及其他 MNE 可讀格式。
+- 支援格式：EDF（`.edf`）、BDF（`.bdf`）、BrainVision（`.vhdr`）、EEGLAB（`.set`）、FIF（`.fif`）及其他 MNE 可讀格式；EEGLAB epoched `.set` 會以 `read_epochs_eeglab` 讀取、依序串接 epochs 並在邊界加上 `Epoch N` 註記後預覽。
 - 引擎 `backend/eeg_service.py` 以 Python `-u` 啟動，透過 stdin/stdout 的 JSON Lines 協定提供 `ping`、`load`、`signal`、`psd`、`unload`、`shutdown`，不開啟任何網路連線。
 - 延遲啟動：應用程式啟動時不啟動 Python；首次開啟 EEG 檔案或於設定頁「測試引擎」時才啟動。
 - 訊號傳輸：每個可見通道每像素欄位僅回傳 min/max 兩個極值（µV），長時間範圍不傳完整樣本。
@@ -339,13 +436,14 @@ src/main/                Electron 主程序
   eeg/                    interpreter / engine（子程序與重啟退避）/ service
   backend/                config-store（mia-backend.json）/ service（FastAPI client、multipart）
   update/                 config-store（mia-update.json）/ semver / manual-engine / electron-engine / update-service
+  openspec/service.ts     OpenSpec change 讀取、人工驗收文件狀態、tasks 樂觀鎖、validate／archive CLI 整合
   ipc-handlers.ts / ipc.ts IPC 處理器與白名單註冊
 src/preload/             contextBridge 凍結橋接（bridge.ts 可單獨測試）
 src/renderer/            React 工作台
   src/App.tsx            nav / aside / main / side pane 外殼
   src/components/        NavRail、Resizer、DicomViewer、MetadataPanel、UpdateDialog、StatusBar（底部工具列）、Toasts…
-  src/modules/           Home、DICOM、PACS、EEG、Settings（含 BackendSettings）及其 aside / side pane
-  src/store/             zustand stores（app、layout、dicom、pacs、eeg、engine、settings form、backend form、update）
+  src/modules/           Home、DICOM、PACS、EEG、OpenSpec、驗收（Acceptance）、Settings（含 BackendSettings）及其 aside / side pane
+  src/store/             zustand stores（app、layout、dicom、pacs、eeg、engine、openspec、acceptance、settings form、backend form、update）
   src/lib/               DICOM/eeg 繪製、格式化工具
   src/styles.css         深色主題與 :focus-visible 高對比焦點樣式
 tests/

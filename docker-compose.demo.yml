@@ -1,0 +1,83 @@
+name: mia-demo
+
+# Local-only safety Demo stack.
+# - All published ports bind 127.0.0.1 loopback only.
+# - Orthanc HTTP Basic Auth and backend Bearer API token are required.
+# - Demo uses dedicated volumes separate from production.
+# - DICOMweb STOW-RS is disabled; imports go through scripts/datasets/import_orthanc.py
+#   which enforces the governance gate and DICOM Privacy Inspection first.
+# - DIMSE C-STORE is disabled by default (no writable modalities).
+#   Use docker-compose.demo-cstore.yml only for an explicit opt-in protocol demo.
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: mia-backend:local
+    ports:
+      - "127.0.0.1:${MIA_DEMO_BACKEND_PORT:-8787}:8787"
+    environment:
+      MIA_BACKEND_API_TOKEN: "${MIA_BACKEND_API_TOKEN:?MIA_BACKEND_API_TOKEN is required for the demo backend}"
+      MIA_GOVERNANCE_ROOT: /app
+      MIA_DATA_ROOT: /data
+      MIA_BACKEND_MAX_UPLOAD_MB: "${MIA_BACKEND_MAX_UPLOAD_MB:-200}"
+      MIA_BACKEND_MAX_ANALYZE_SECONDS: "${MIA_BACKEND_MAX_ANALYZE_SECONDS:-600}"
+      MIA_BACKEND_MAX_CHANNELS: "${MIA_BACKEND_MAX_CHANNELS:-64}"
+      MIA_BACKEND_DEVICE: "${MIA_BACKEND_DEVICE:-cpu}"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - mia-demo-backend-data:/data
+      - ./datasets:/app/datasets:ro
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=4).status == 200 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  orthanc:
+    image: orthancteam/orthanc:26.12.0
+    ports:
+      - "127.0.0.1:${ORTHANC_HTTP_PORT:-8042}:8042"
+      - "127.0.0.1:${ORTHANC_DICOM_PORT:-4242}:4242"
+    environment:
+      ORTHANC_NAME: MIA-Demo-Orthanc
+      ORTHANC_PASSWORD: "${ORTHANC_PASSWORD:?ORTHANC_PASSWORD is required for the demo Orthanc}"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      ORTHANC__DICOM_AET: "MIA_DEMO"
+      ORTHANC__DICOM_SERVER_ENABLED: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_ECHO: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_FIND: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "false"
+      ORTHANC__DICOM_ALWAYS_ALLOW_GET: "true"
+      ORTHANC__STORAGE_DIRECTORY: /var/lib/orthanc/db
+      ORTHANC__INDEX_DIRECTORY: /var/lib/orthanc/db
+      ORTHANC__OVERWRITE_INSTANCES: "false"
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      ORTHANC__DICOM_WEB__ROOT: /dicom-web/
+      ORTHANC__DICOM_WEB__ENABLE_WADO: "true"
+      ORTHANC__DICOM_WEB__ENABLE_STOW: "false"
+    volumes:
+      - mia-demo-orthanc-data:/var/lib/orthanc/db
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - >-
+          python3 -c "import base64,os,urllib.request; req=urllib.request.Request('http://127.0.0.1:8042/system', headers={'Authorization':'Basic '+base64.b64encode(('orthanc:'+os.environ['ORTHANC_PASSWORD']).encode()).decode()}); urllib.request.urlopen(req, timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mia-demo-backend-data:
+  mia-demo-orthanc-data:

@@ -1,0 +1,14 @@
+{
+  "approved_for": {
+    "demo": false,
+    "download": true,
+    "redistribution": false,
+    "remote_transfer": false,
+    "training": false
+  },
+  "license_snapshot_sha256": "846d68cd9ed4171633e7bdfe02f47aadee6f56b30cf76cbd048def8c8e1476d8",
+  "manifest_sha256": "9f9f6b50c2741a819f4ac516b2ebab9b4a7e621bf7b500641613b6b11beec833",
+  "review_note": "人工核准下載 OpenNeuro ds003805 snapshot 1.0.0（CC0-1.0，無 DUA）；僅核准 download；training/demo/redistribution/remote_transfer 未核准。單人專案自我簽核僅防止忘記，非法律合規保證。",
+  "reviewed_at": "2026-12-20T00:00:00Z",
+  "schema_version": 1
+}

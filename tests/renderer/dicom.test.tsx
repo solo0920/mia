@@ -477,3 +477,68 @@ describe('Window/level & multi-frame controls', () => {
     expect(screen.queryByText(/W:1999 \/ L:999/)).not.toBeInTheDocument()
   })
 })
+
+describe('DICOM Waveform metadata-only routing', () => {
+  it('shows waveform metadata summary and sidebar descriptors without invoking the image renderer', async () => {
+    const waveform = sampleDicomMeta({
+      instanceId: 'wf-1',
+      modality: 'EEG',
+      sopClassUid: '1.2.840.10008.5.1.4.1.1.9.7.1',
+      seriesDescription: 'Routine Scalp EEG',
+      hasPixelData: false,
+      hasWaveformData: true,
+      waveform: {
+        multiplexGroups: 1,
+        channels: [
+          {
+            index: 0,
+            label: 'Fc5',
+            codedSource: { codeValue: '7:1105', codingScheme: 'MDC', codeMeaning: 'FC5' },
+            unit: 'uV',
+            sensitivity: 1,
+            correctionFactor: 1,
+            baseline: 0,
+            bitsStored: 16
+          },
+          {
+            index: 1,
+            label: 'Cz',
+            codedSource: { codeValue: '7:1016', codingScheme: 'MDC', codeMeaning: 'Cz' },
+            unit: 'uV',
+            sensitivity: 0.00305180437934,
+            correctionFactor: 1,
+            baseline: 0.00152590218967,
+            bitsStored: 16
+          }
+        ],
+        samplingFrequency: 160,
+        sampleCount: 20000,
+        durationSec: 125,
+        bitsAllocated: 16,
+        bitsStored: 16,
+        sampleInterpretation: 'SS',
+        annotations: [{ onsetSec: 0, durationSec: 4.2, text: 'T0', channelIndexes: [0] }]
+      }
+    })
+    await importMetas([waveform])
+    navigateDicom()
+    const dicomModule = document.querySelector('[data-module="dicom"]') as HTMLElement
+    await waitFor(() => expect(within(dicomModule).getByText(/原生波形檢視將於後續版本提供/)).toBeInTheDocument())
+    expect(within(dicomModule).getByText('Routine Scalp EEG Waveform')).toBeInTheDocument()
+    expect(within(dicomModule).getByText(/160 Hz/)).toBeInTheDocument()
+    expect(within(dicomModule).getByText(/125\.00 秒/)).toBeInTheDocument()
+    expect(mia.api.dicom.render).not.toHaveBeenCalled()
+    expect(dicomModule.querySelector('canvas')).toBeNull()
+
+    const aside = document.querySelector('aside.module-aside') as HTMLElement
+    expect(within(aside).getByText('（Waveform）')).toBeInTheDocument()
+    const sidePane = document.querySelector('aside.side-pane') as HTMLElement
+    expect(within(sidePane).getByRole('region', { name: 'Waveform 摘要' })).toBeInTheDocument()
+    expect(within(sidePane).getByText('Waveform 中繼資料')).toBeInTheDocument()
+    expect(within(sidePane).getByText('160 Hz')).toBeInTheDocument()
+    expect(within(sidePane).getByText('Fc5')).toBeInTheDocument()
+    expect(within(sidePane).getByText('Cz')).toBeInTheDocument()
+    expect(within(sidePane).getByText(/MDC:7:1105 FC5/)).toBeInTheDocument()
+    expect(within(sidePane).getByText(/onset 0\.000s · duration 4\.200s · T0/)).toBeInTheDocument()
+  })
+})

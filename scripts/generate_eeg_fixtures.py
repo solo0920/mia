@@ -263,6 +263,24 @@ def write_fif(path: Path) -> bool:
     return True
 
 
+def write_epoched_set(path: Path) -> bool:
+    try:
+        import mne
+        import numpy as np
+        import eeglabio  # noqa: F401
+    except Exception as exc:  # pragma: no cover - optional dev dependency
+        print(f"Skipping epoched EEGLAB fixture (eeglabio/MNE unavailable: {exc})")
+        return False
+    mne.set_log_level("ERROR")
+    info = mne.create_info(["Fz", "Cz"], 100.0, ch_types="eeg")
+    rng = np.random.RandomState(42)
+    data = (rng.randn(3, 2, 100) * 1e-5).astype(np.float64)
+    events = np.array([[0, 0, 1], [100, 0, 1], [200, 0, 1]], dtype=int)
+    epochs = mne.EpochsArray(data, info, events=events, tmin=0.0, verbose="ERROR")
+    mne.export.export_epochs(str(path), epochs, fmt="eeglab", overwrite=True, verbose="ERROR")
+    return True
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "tests" / "fixtures" / "eeg"
@@ -273,9 +291,12 @@ def main() -> int:
     write_brainvision(out_dir, "fixture_brainvision", signals)
     (out_dir / "broken.edf").write_text("this is not an EDF file\n", encoding="utf-8")
     wrote_fif = write_fif(out_dir / "fixture.fif")
+    wrote_epoched = write_epoched_set(out_dir / "fixture_epoched.set")
     files = ["fixture.edf", "fixture.bdf", "fixture_brainvision.vhdr", "fixture_brainvision.vmrk", "fixture_brainvision.eeg", "broken.edf"]
     if wrote_fif:
         files.append("fixture.fif")
+    if wrote_epoched:
+        files.append("fixture_epoched.set")
     print(f"Generated EEG fixtures in {out_dir}:")
     for f in files:
         print("  -", f)

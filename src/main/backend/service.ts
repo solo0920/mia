@@ -6,7 +6,10 @@ import type {
   BackendConfigState,
   BackendConnectionStatus,
   BackendEegAnalysisResult,
-  BackendInfo
+  BackendInfo,
+  DatasetGateDecision,
+  DatasetSummary,
+  DatasetVerifyInput
 } from '../../shared/types'
 import { httpRequest, PacsHttpError } from '../pacs/http'
 import type { BackendConfigStore, SaveBackendConfigResult } from './config-store'
@@ -176,6 +179,79 @@ export class BackendService {
     } catch (err) {
       return { state: 'error', message: describeHttpError(err, timeoutMs) }
     }
+  }
+
+  private async governanceRequest(
+    method: 'GET' | 'POST',
+    pathname: string,
+    body?: unknown
+  ): Promise<unknown> {
+    const { url, token } = this.options.store.getConnection()
+    if (!url) {
+      throw new BackendServiceError('BACKEND_NOT_CONFIGURED', '尚未設定遠端後端 URL，請先於設定頁設定。')
+    }
+    const timeoutMs = this.options.healthTimeoutMs ?? BACKEND_HEALTH_TIMEOUT_MS
+    let response
+    try {
+      response = await httpRequest({
+        url: `${url}${pathname}`,
+        method,
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8'),
+        timeoutMs,
+        maxBytes: BACKEND_MAX_RESPONSE_BYTES,
+        ...(token ? { auth: { type: 'bearer' as const, token } } : {})
+      })
+    } catch (err) {
+      throw new BackendServiceError('NETWORK_ERROR', describeHttpError(err, timeoutMs))
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const detail = parseErrorDetail(response.body)
+      if (response.status === 401) {
+        throw new BackendServiceError(
+          'BACKEND_UNAUTHORIZED',
+          detail !== '' ? `後端驗證失敗（HTTP 401）：${detail}` : '後端驗證失敗（HTTP 401）：請檢查 API Token'
+        )
+      }
+      throw new BackendServiceError(
+        'HTTP_ERROR',
+        detail !== '' ? `後端回應 HTTP ${response.status}：${detail}` : `後端回應 HTTP ${response.status}`
+      )
+    }
+    try {
+      return JSON.parse(response.body.toString('utf8')) as unknown
+    } catch {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端回應不是有效的 JSON')
+    }
+  }
+
+  async listDatasets(): Promise<DatasetSummary[]> {
+    const parsed = await this.governanceRequest('GET', '/api/v1/datasets')
+    if (!isRecord(parsed) || !Array.isArray(parsed.datasets)) {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端資料集清單格式無效')
+    }
+    return parsed.datasets.filter(isRecord).map((item) => item as unknown as DatasetSummary)
+  }
+
+  async verifyDataset(input: DatasetVerifyInput): Promise<DatasetGateDecision> {
+    const datasetId = input.datasetId.trim()
+    const version = input.version.trim()
+    if (!datasetId || !version) {
+      throw new BackendServiceError('VALIDATION_ERROR', '缺少 dataset_id 或 version')
+    }
+    const body: Record<string, unknown> = { action: input.action }
+    if (input.commercial) body.commercial = true
+    if (input.ci) body.ci = true
+    if (input.destination !== undefined) body.destination = input.destination
+    const parsed = await this.governanceRequest(
+      'POST',
+      `/api/v1/datasets/${encodeURIComponent(datasetId)}/${encodeURIComponent(version)}/verify`,
+      body
+    )
+    if (!isRecord(parsed) || typeof parsed.allowed !== 'boolean') {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端 gate 回應格式無效')
+    }
+    return parsed as unknown as DatasetGateDecision
   }
 
   async analyzeEeg(path: string): Promise<BackendEegAnalysisResult> {

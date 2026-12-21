@@ -138,7 +138,9 @@ export function DicomAside(): React.JSX.Element {
                                       <span>
                                         Instance {instance.instanceNumber === null ? '未知' : instance.instanceNumber}
                                       </span>
-                                      {!instance.hasPixelData ? (
+                                      {instance.hasWaveformData ? (
+                                        <span className="muted small">（Waveform）</span>
+                                      ) : !instance.hasPixelData ? (
                                         <span className="muted small">（無像素）</span>
                                       ) : instance.numberOfFrames > 1 ? (
                                         <span className="muted small">（{instance.numberOfFrames} 幀）</span>

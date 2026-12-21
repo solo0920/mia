@@ -91,6 +91,78 @@ export function MetadataPanel({ meta }: MetadataPanelProps): React.JSX.Element {
         </dl>
       </section>
 
+      {meta.waveform ? (
+        <section aria-label="Waveform 摘要">
+          <h3>Waveform 中繼資料</h3>
+          <dl className="summary-list">
+            <dt>Waveform SOP Class</dt>
+            <dd className="mono small">{meta.sopClassUid}</dd>
+            <dt>Multiplex Groups</dt>
+            <dd>{meta.waveform.multiplexGroups}</dd>
+            <dt>Sampling rate</dt>
+            <dd>{meta.waveform.samplingFrequency} Hz</dd>
+            <dt>Sample 數</dt>
+            <dd>{meta.waveform.sampleCount}</dd>
+            <dt>時間長度</dt>
+            <dd>{meta.waveform.durationSec.toFixed(2)} 秒（0 – {meta.waveform.durationSec.toFixed(2)} 秒）</dd>
+            <dt>Bits allocated / stored</dt>
+            <dd>
+              {meta.waveform.bitsAllocated} / {meta.waveform.bitsStored}（{meta.waveform.sampleInterpretation}）
+            </dd>
+            <dt>Annotations</dt>
+            <dd>{meta.waveform.annotations.length}</dd>
+          </dl>
+          <h4>Channels（{meta.waveform.channels.length}）</h4>
+          <table className="tag-table waveform-channel-table">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Label</th>
+                <th scope="col">Unit</th>
+                <th scope="col">Sensitivity</th>
+                <th scope="col">Correction</th>
+                <th scope="col">Baseline</th>
+                <th scope="col">Code</th>
+              </tr>
+            </thead>
+            <tbody>
+              {meta.waveform.channels.map((channel) => (
+                <tr key={channel.index}>
+                  <td>{channel.index}</td>
+                  <td>{channel.label || `Channel ${channel.index}`}</td>
+                  <td>{channel.unit || '—'}</td>
+                  <td>{channel.sensitivity}</td>
+                  <td>{channel.correctionFactor}</td>
+                  <td>{channel.baseline}</td>
+                  <td>
+                    {channel.codedSource
+                      ? `${channel.codedSource.codingScheme}:${channel.codedSource.codeValue} ${channel.codedSource.codeMeaning}`.trim()
+                      : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h4>Annotations（{meta.waveform.annotations.length}）</h4>
+          {meta.waveform.annotations.length === 0 ? (
+            <p className="muted">此 Waveform 沒有 annotations。</p>
+          ) : (
+            <ul className="waveform-annotation-list">
+              {meta.waveform.annotations.map((annotation, index) => (
+                <li key={`${annotation.onsetSec}-${index}`}>
+                  onset {annotation.onsetSec.toFixed(3)}s · duration {annotation.durationSec.toFixed(3)}s
+                  {annotation.text ? ` · ${annotation.text}` : ''}
+                  {annotation.code ? ` · code ${annotation.code}` : ''}
+                  {annotation.channelIndexes && annotation.channelIndexes.length > 0
+                    ? ` · channel ${annotation.channelIndexes.join(',')}`
+                    : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
       <section aria-label="DICOM 標籤">
         <h3>DICOM 標籤（{meta.tags.length}）</h3>
         {meta.tags.length === 0 ? (

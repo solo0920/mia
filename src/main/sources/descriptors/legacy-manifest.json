@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "providerId": "mia-legacy",
+  "sourceId": "legacy-manifest",
+  "name": "MIA Legacy Manifests",
+  "description": "承接既有 datasets/manifests v1 與本機 materialized 資料的 legacy source adapter。",
+  "adapterId": "legacy-manifest",
+  "adapterVersion": "1.0.0",
+  "baseUrl": "datasets/manifests",
+  "protocol": "local",
+  "apiVersion": "v1",
+  "accessMode": "local",
+  "enabled": true,
+  "disabledReason": null,
+  "credentialRef": null,
+  "capabilities": {
+    "search": false,
+    "browse": true,
+    "subsetDownload": false,
+    "recordSelection": false,
+    "runSelection": false,
+    "resumable": false,
+    "remoteChecksum": true,
+    "pagination": false
+  },
+  "policy": {
+    "rateLimitPerMinute": null,
+    "maxConcurrency": 1,
+    "maxFileBytes": null,
+    "maxDatasetBytes": null,
+    "resumePolicy": "not-applicable",
+    "checksumPolicy": "manifest-and-lockfile",
+    "subsetPolicy": "v1-whole-manifest",
+    "transferPolicy": "local-only"
+  },
+  "terms": {
+    "termsVersion": "dataset-approval-v1",
+    "termsUrl": "datasets/approvals",
+    "contentHash": null,
+    "retrievedAt": null,
+    "effectiveAt": null,
+    "checkedAt": null,
+    "checkedBy": null,
+    "nextReviewAt": null,
+    "note": "既有資料的授權與核准以各資料集 approval 文件為準。"
+  },
+  "notes": "僅用於讀取既有 v1 manifest／approval／lockfile；不提供新的下載能力。"
+}

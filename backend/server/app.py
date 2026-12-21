@@ -18,11 +18,14 @@ import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
+
+from backend.governance import GovernanceError, GovernanceService
 
 from . import SERVICE_NAME, __version__
 from .analysis import AnalysisError, analyze_eeg_file, get_system_info
@@ -173,12 +176,150 @@ async def _store_upload(
     return dest, total
 
 
+class DatasetActionBody(BaseModel):
+    action: str
+    commercial: bool = False
+    ci: bool = False
+    destination: Optional[str] = None
+
+
+def _governance_service() -> GovernanceService:
+    configured = os.environ.get("MIA_GOVERNANCE_ROOT", "").strip()
+    root = Path(configured) if configured else Path(__file__).resolve().parents[2]
+    data_root = os.environ.get("MIA_DATA_ROOT", "").strip() or None
+    return GovernanceService(root, data_root)
+
+
+def _governance_http_error(exc: GovernanceError) -> HTTPException:
+    status = 400
+    if exc.code == "GATE_DENIED":
+        status = 403
+    elif exc.code in (
+        "CHECKSUM_MISMATCH",
+        "MANIFEST_HASH_MISMATCH",
+        "LICENSE_SNAPSHOT_MISMATCH",
+        "NOT_MATERIALIZED",
+        "LOCKFILE_MISMATCH",
+        "ALREADY_MATERIALIZED",
+    ):
+        status = 409
+    elif exc.code in ("MANIFEST_MISSING", "APPROVAL_MISSING"):
+        status = 404
+    return HTTPException(status_code=status, detail=exc.message)
+
+
+@app.get("/api/v1/datasets")
+def list_datasets(_: None = Depends(require_token)) -> dict[str, Any]:
+    return {"datasets": _governance_service().catalog()}
+
+
+@app.get("/api/v1/datasets/{dataset_id}/{version}")
+def get_dataset(dataset_id: str, version: str, _: None = Depends(require_token)) -> dict[str, Any]:
+    try:
+        return _governance_service().dataset_detail(dataset_id, version)
+    except GovernanceError as exc:
+        raise _governance_http_error(exc) from exc
+
+
+@app.post("/api/v1/datasets/{dataset_id}/{version}/verify")
+def verify_dataset(
+    dataset_id: str,
+    version: str,
+    body: DatasetActionBody,
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    service = _governance_service()
+    context: dict[str, Any] = {"commercial": body.commercial, "ci": body.ci}
+    if body.destination is not None:
+        context["destination"] = body.destination
+    decision = service.verify_and_gate(dataset_id, version, body.action, context=context)
+    return decision.to_dict()
+
+
+@app.post("/api/v1/datasets/{dataset_id}/{version}/materialize")
+def materialize_dataset(
+    dataset_id: str,
+    version: str,
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    try:
+        return _governance_service().materialize(dataset_id, version)
+    except GovernanceError as exc:
+        raise _governance_http_error(exc) from exc
+
+
+@app.post("/api/v1/datasets/{dataset_id}/{version}/read")
+def read_dataset(
+    dataset_id: str,
+    version: str,
+    body: DatasetActionBody,
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    service = _governance_service()
+    context: dict[str, Any] = {"commercial": body.commercial, "ci": body.ci}
+    try:
+        return service.read_for_use(dataset_id, version, action=body.action, context=context)
+    except GovernanceError as exc:
+        raise _governance_http_error(exc) from exc
+
+
+def _enforce_remote_transfer_gate(
+    *,
+    dataset_id: str | None,
+    dataset_version: str | None,
+    request_id: str | None,
+    destination: str | None,
+) -> None:
+    require_gate = os.environ.get("MIA_REQUIRE_REMOTE_TRANSFER_GATE", "").strip().lower() in {"1", "true", "yes"}
+    has_any = any(value not in (None, "") for value in (dataset_id, dataset_version, request_id))
+    if not require_gate and not has_any:
+        return
+    if not dataset_id or not dataset_version or not request_id:
+        raise HTTPException(
+            status_code=403,
+            detail="拒絕：需要 X-MIA-Dataset-Id、X-MIA-Dataset-Version、X-MIA-Request-Id 才能執行遠端分析",
+        )
+    resolved_destination = (
+        (destination or "").strip()
+        or os.environ.get("MIA_REMOTE_TRANSFER_DESTINATION", "").strip()
+        or "x570"
+    )
+    decision = _governance_service().verify_and_gate(
+        dataset_id,
+        dataset_version,
+        "remote_transfer",
+        context={"destination": resolved_destination},
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=403,
+            detail="拒絕：遠端傳輸 gate 未核准（" + "；".join(decision.reason_codes) + "）",
+        )
+    logger.info(
+        "remote transfer analyze request_id=%s dataset=%s@%s destination=%s",
+        request_id,
+        dataset_id,
+        dataset_version,
+        resolved_destination,
+    )
+
+
 @app.post("/api/v1/eeg/analyze")
 async def analyze_eeg(
     file: UploadFile = File(...),
     companions: list[UploadFile] = File(default=[]),
+    x_mia_dataset_id: str | None = Header(default=None, alias="X-MIA-Dataset-Id"),
+    x_mia_dataset_version: str | None = Header(default=None, alias="X-MIA-Dataset-Version"),
+    x_mia_request_id: str | None = Header(default=None, alias="X-MIA-Request-Id"),
+    x_mia_destination: str | None = Header(default=None, alias="X-MIA-Destination"),
     _: None = Depends(require_token),
 ) -> dict[str, Any]:
+    _enforce_remote_transfer_gate(
+        dataset_id=x_mia_dataset_id,
+        dataset_version=x_mia_dataset_version,
+        request_id=x_mia_request_id,
+        destination=x_mia_destination,
+    )
     limit_bytes = _max_upload_bytes()
     with tempfile.TemporaryDirectory(prefix="mia-eeg-") as tmp:
         tmpdir = Path(tmp)
@@ -210,3 +351,8 @@ async def analyze_eeg(
                     await upload.close()
                 except Exception:
                     pass
+
+
+from .ai_platform import router as ai_platform_router  # noqa: E402
+
+app.include_router(ai_platform_router, prefix="/api/v1/ai")

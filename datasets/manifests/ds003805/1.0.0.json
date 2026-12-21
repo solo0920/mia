@@ -1,0 +1,107 @@
+{
+  "attribution": "Mojtaba Lahijanian, Mohammad Javad Sedghizadeh, Hamid Aghajan; OpenNeuro ds003805 snapshot 1.0.0; DOI 10.18112/openneuro.ds003805.v1.0.0; CC0-1.0.",
+  "citation": "Mojtaba Lahijanian, Mohammad Javad Sedghizadeh, Hamid Aghajan. Multisensory Gamma Entrainment (OpenNeuro ds003805, snapshot 1.0.0, eeb564fc125a). 10.18112/openneuro.ds003805.v1.0.0",
+  "dataset_id": "ds003805",
+  "dua": {
+    "notes": "OpenNeuro dataset_description License=CC0；未發現 DUA 標記。",
+    "required": false
+  },
+  "entries": [
+    {
+      "license_id": "CC0-1.0",
+      "path": ".gitattributes",
+      "size_bytes": 284,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "CHANGES",
+      "size_bytes": 22,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "README",
+      "size_bytes": 3155,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "dataset_description.json",
+      "size_bytes": 316,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "participants.json",
+      "size_bytes": 357,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "participants.tsv",
+      "size_bytes": 47,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sourcedata/sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_eeg.txt",
+      "size_bytes": 8557052,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_channels.tsv",
+      "size_bytes": 227,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_coordsystem.json",
+      "size_bytes": 97,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_eeg.json",
+      "size_bytes": 1147,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_eeg.set",
+      "size_bytes": 9218224,
+      "source_sha256": null
+    },
+    {
+      "license_id": "CC0-1.0",
+      "path": "sub-1/eeg/sub-1_task-MultisensoryGammaEntrainment_electrodes.tsv",
+      "size_bytes": 383,
+      "source_sha256": null
+    }
+  ],
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "CC0-1.0",
+    "snapshot_path": "datasets/license-snapshots/ds003805/1.0.0.txt",
+    "snapshot_sha256": "846d68cd9ed4171633e7bdfe02f47aadee6f56b30cf76cbd048def8c8e1476d8",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "license_verified": true,
+  "modality": "eeg",
+  "notes": "OpenNeuro BIDS EEG 小型 CC0 資料集；snapshot 1.0.0 hexsha eeb564fc125a8f3fe658c72a34602991606b9074；dataset_id=ds003805。",
+  "schema_version": 1,
+  "snapshot": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "1.0.0",
+    "url": "https://openneuro.org/datasets/ds003805/versions/1.0.0"
+  },
+  "source": {
+    "doi": "10.18112/openneuro.ds003805.v1.0.0",
+    "name": "OpenNeuro ds003805",
+    "url": "https://s3.amazonaws.com/openneuro.org/ds003805/"
+  },
+  "tier": "T1",
+  "title": "OpenNeuro ds003805 — Multisensory Gamma Entrainment",
+  "version": "1.0.0"
+}

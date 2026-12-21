@@ -6,21 +6,25 @@ import type {
   RecentItemKind,
   SettingsSnapshot
 } from '../../../shared/types'
+import { DEFAULT_NAV_ORDER, normalizeNavOrder } from '../../../shared/nav-order'
 import { getMia } from '../lib/mia'
+import type { ErrorExplanation } from '../lib/error-explanations'
 
 export type ToastKind = 'info' | 'success' | 'error'
 export interface Toast {
   id: string
   kind: ToastKind
   message: string
+  explanation?: ErrorExplanation
 }
 
-export type SettingsCategory = 'general' | 'eeg' | 'backend' | 'about'
+export type SettingsCategory = 'general' | 'eeg' | 'backend' | 'datasets' | 'sources' | 'about'
 
 let toastSeq = 0
 
 export interface AppState {
   activeModule: ModuleId
+  navOrder: ModuleId[]
   hydrated: boolean
   snapshot: SettingsSnapshot | null
   appInfo: AppInfo | null
@@ -30,18 +34,20 @@ export interface AppState {
   aboutOpen: boolean
   setAboutOpen(open: boolean): void
   setActiveModule(moduleId: ModuleId): void
+  setNavOrder(order: ModuleId[]): void
   hydrate(snapshot: SettingsSnapshot, info: AppInfo | null): void
   setSnapshot(snapshot: SettingsSnapshot): void
   setRecentItems(items: RecentItem[]): void
   setAppInfo(info: AppInfo): void
   setSettingsCategory(category: SettingsCategory): void
-  pushToast(kind: ToastKind, message: string): void
+  pushToast(kind: ToastKind, message: string, explanation?: ErrorExplanation): void
   dismissToast(id: string): void
   clearToasts(): void
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
-  activeModule: 'home',
+  activeModule: 'openspec',
+  navOrder: [...DEFAULT_NAV_ORDER],
   hydrated: false,
   snapshot: null,
   appInfo: null,
@@ -51,7 +57,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   aboutOpen: false,
 
   setActiveModule(moduleId) {
-    if (!['home', 'dicom', 'pacs', 'eeg', 'settings'].includes(moduleId)) return
+    if (
+      !['home', 'dicom', 'pacs', 'eeg', 'downloads', 'library', 'openspec', 'acceptance', 'settings'].includes(moduleId)
+    ) {
+      return
+    }
     if (get().activeModule === moduleId) return
     set({ activeModule: moduleId })
     const mia = getMia()
@@ -60,10 +70,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  setNavOrder(order) {
+    const next = normalizeNavOrder(order)
+    const current = get().navOrder
+    if (next.length === current.length && next.every((id, i) => id === current[i])) return
+    set({ navOrder: next })
+    const mia = getMia()
+    if (mia) {
+      void mia.settings.update({ ui: { navOrder: next } }).catch(() => {})
+    }
+  },
+
   hydrate(snapshot, info) {
     set({
       snapshot,
       appInfo: info,
+      navOrder: normalizeNavOrder(snapshot.settings.ui?.navOrder),
       recentItems: snapshot.settings.recentItems,
       hydrated: true
     })
@@ -89,9 +111,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ aboutOpen: open })
   },
 
-  pushToast(kind, message) {
+  pushToast(kind, message, explanation) {
     const id = `toast-${++toastSeq}`
-    set((state) => ({ toasts: [...state.toasts.slice(-4), { id, kind, message }] }))
+    set((state) => ({
+      toasts: [
+        ...state.toasts.slice(-4),
+        { id, kind, message, ...(explanation ? { explanation } : {}) }
+      ]
+    }))
   },
 
   dismissToast(id) {
@@ -118,7 +145,8 @@ export async function recordRecent(kind: RecentItemKind, label: string, path: st
 export function resetAppStoreForTests(): void {
   toastSeq = 0
   useAppStore.setState({
-    activeModule: 'home',
+    activeModule: 'openspec',
+    navOrder: [...DEFAULT_NAV_ORDER],
     hydrated: false,
     snapshot: null,
     appInfo: null,

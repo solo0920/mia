@@ -137,6 +137,9 @@ export function createMainWindow(
     title: 'MIA — Medical Imaging & Analytics Workstation',
     backgroundColor: '#0f141a',
     autoHideMenuBar: false,
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } }
+      : {}),
     webPreferences: {
       preload: options.preloadPath,
       contextIsolation: true,
@@ -151,7 +154,7 @@ export function createMainWindow(
   devtools.init()
 
   win.once('ready-to-show', () => {
-    if (options.savedBounds?.maximized) win.maximize()
+    win.maximize()
     win.show()
   })
 

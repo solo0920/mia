@@ -1,0 +1,2 @@
+# Dataset collection metadata/download tools (optional, not required for backend runtime)
+idc-index>=0.14

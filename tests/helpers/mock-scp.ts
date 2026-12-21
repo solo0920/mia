@@ -317,7 +317,7 @@ export async function startMockScp(config: MockScpConfig = {}, existingPort?: nu
 export function sendCStore(
   port: number,
   fixturePath: string,
-  opts: { timeoutMs?: number } = {}
+  opts: { timeoutMs?: number; calledAeTitle?: string; callingAeTitle?: string } = {}
 ): Promise<{ status: number; response: responses.CStoreResponse | null }> {
   return new Promise((resolve, reject) => {
     const client = new Client()
@@ -358,9 +358,15 @@ export function sendCStore(
       clearTimeout(timer)
       reject(err instanceof Error ? err : new Error(String(err)))
     })
+    client.on('abort', () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error('C-STORE association aborted'))
+    })
     client.on('associationRejected', () => finish(-1, null))
     client.addRequest(request)
-    client.send('127.0.0.1', port, 'MIA-SCU', 'ANY-SCP', {
+    client.send('127.0.0.1', port, opts.callingAeTitle ?? 'MIA-SCU', opts.calledAeTitle ?? 'ANY-SCP', {
       connectTimeout: opts.timeoutMs ?? 4000,
       associationTimeout: opts.timeoutMs ?? 4000,
       pduTimeout: opts.timeoutMs ?? 4000,

@@ -4,6 +4,8 @@ import { drawEegWaveforms, eegCanvasHeight, EEG_ROW_HEIGHT } from '../lib/eeg-dr
 import { getMia } from '../lib/mia'
 import {
   EEG_AMPLITUDE_OPTIONS,
+  EEG_MAX_WINDOW_SEC,
+  EEG_MIN_WINDOW_SEC,
   useEegStore,
   visibleChannelNames
 } from '../store/eeg-store'
@@ -43,6 +45,14 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [widthPx, setWidthPx] = useState(FALLBACK_WIDTH)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startT0: number
+    width: number
+    windowSec: number
+  } | null>(null)
+  const [dragging, setDragging] = useState(false)
 
   const visibleNames = useMemo(
     () => visibleChannelNames(meta, visibleChannels),
@@ -50,8 +60,8 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   )
   const visibleKey = visibleNames.join('\u0001')
   const t1 = Math.min(meta.durationSec, t0 + windowSec)
-  const maxWindow = Math.max(0.01, Math.min(60, meta.durationSec))
-  const minWindow = Math.min(1, maxWindow)
+  const maxWindow = Math.max(0.01, Math.min(EEG_MAX_WINDOW_SEC, meta.durationSec))
+  const minWindow = Math.min(EEG_MIN_WINDOW_SEC, maxWindow)
   const maxT0 = Math.max(0, meta.durationSec - windowSec)
 
   // Measure available canvas width (and keep it in sync with resizes).
@@ -115,6 +125,45 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
     })
   }, [meta, visibleRows, t0, t1, amplitudeUv, widthPx, canvasHeight])
 
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    if (e.button !== 0) return
+    const width = Math.max(1, widthPx)
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startT0: t0,
+      width,
+      windowSec
+    }
+    setDragging(true)
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    } catch {
+      /* pointer capture is best-effort */
+    }
+  }
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    const deltaSec = ((drag.startX - e.clientX) / drag.width) * drag.windowSec
+    setT0(drag.startT0 + deltaSec)
+  }
+
+  const handleCanvasPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+    try {
+      if (e.currentTarget.hasPointerCapture?.(drag.pointerId)) {
+        e.currentTarget.releasePointerCapture?.(drag.pointerId)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
@@ -146,9 +195,9 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
             <input
               type="number"
               aria-label="視窗長度（秒）"
-              min={1}
-              max={60}
-              step={0.5}
+              min={minWindow}
+              max={maxWindow}
+              step={0.25}
               value={Number(windowSec.toFixed(3))}
               onChange={(e) => {
                 const next = Number(e.target.value)
@@ -161,7 +210,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
             aria-label="視窗長度滑桿"
             min={minWindow}
             max={maxWindow}
-            step={0.5}
+            step={0.25}
             value={Math.min(maxWindow, Math.max(minWindow, windowSec))}
             onChange={(e) => setWindowSec(Number(e.target.value))}
           />
@@ -233,7 +282,18 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
         ) : null}
 
         <div ref={wrapperRef} className="eeg-canvas-wrap">
-          <canvas ref={canvasRef} className="eeg-canvas" role="img" aria-label="EEG 波形畫布" />
+          <canvas
+            ref={canvasRef}
+            className={`eeg-canvas${dragging ? ' dragging' : ''}`}
+            role="img"
+            aria-label="EEG 波形畫布"
+            title="拖曳可左右平移時間位置"
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerEnd}
+            onPointerCancel={handleCanvasPointerEnd}
+            onLostPointerCapture={handleCanvasPointerEnd}
+          />
           {visibleRows.length === 0 ? (
             <div className="eeg-empty-overlay" role="status">
               沒有可見的通道，請在左側通道清單開啟至少一個通道。

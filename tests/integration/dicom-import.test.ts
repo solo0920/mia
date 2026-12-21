@@ -38,9 +38,23 @@ describe('DicomService.importPaths', () => {
     expect(names).toContain('missing_patient.dcm')
     expect(names).toContain('no_pixels.dcm')
     expect(names).toContain('copy_ct_gray_1.dcm')
+    expect(names).toContain('eeg_waveform_explicit.dcm')
+    expect(names).toContain('eeg_waveform_implicit.dcm')
     expect(names).not.toContain('notes.txt')
     expect(names).not.toContain('corrupt.dcm')
-    expect(res.imported).toHaveLength(10)
+    expect(res.imported).toHaveLength(12)
+    const waveforms = res.imported.filter(
+      (meta) =>
+        meta.sourcePath?.endsWith('eeg_waveform_explicit.dcm') ||
+        meta.sourcePath?.endsWith('eeg_waveform_implicit.dcm')
+    )
+    expect(waveforms).toHaveLength(2)
+    for (const meta of waveforms) {
+      expect(meta.sopClassUid).toBe('1.2.840.10008.5.1.4.1.1.9.7.1')
+      expect(meta.hasWaveformData).toBe(true)
+      expect(meta.waveform?.channels.map((channel) => channel.label)).toEqual(['Fc5', 'Cz', 'Aux1'])
+      expect(meta.waveform?.sampleCount).toBe(16)
+    }
   })
 
   it('reports corrupt files selected explicitly alongside valid ones', () => {

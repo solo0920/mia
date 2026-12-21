@@ -1,0 +1,214 @@
+{
+  "dicom/cr/chest/series-01/instance-01.dcm": {
+    "sha256": "dac136473671e57f5f1b455718ac38da53aeffd4f0a60edbd5d324e17c6988a6",
+    "size_bytes": 9178
+  },
+  "dicom/ct/chest/series-01/instance-01.dcm": {
+    "sha256": "94e5784556609c95c7d5251b7faab4e8d6d1487dba950987a88f794048c76cac",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-02.dcm": {
+    "sha256": "0ebbd563296f2cc20ddba595dbd3dbfab5622da15d39570a14416cd7c672b993",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-03.dcm": {
+    "sha256": "7c14a8e5f3a59af150d749a7ecc2ae3243e61729640bede26d0e193a4c333013",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-04.dcm": {
+    "sha256": "873393a322a961aa2bce1e6f61eeaf25fc8d91d8355c49ad39057860f66165c6",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-05.dcm": {
+    "sha256": "6c813be047023c1c96e41fa535783c106e1a7c7fcb7a3874598b967ad6645044",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-06.dcm": {
+    "sha256": "8e2e95afaf4dd71c68cce77a12ddea27ed96fa2db35b675f3daca5073e64a3b9",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-07.dcm": {
+    "sha256": "fb80903d7ab1a576038aa0604067d316e4d48183111c9c9febbf74164d7195f4",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-08.dcm": {
+    "sha256": "da59d8f637cba7d0fbd61f15b80012e8db6d0855bfb04abfe01802e6fd350639",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-09.dcm": {
+    "sha256": "d31d2654429a9d81ade3fadd740b4413ef673b11665e4b0b89a5da715b65e294",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-10.dcm": {
+    "sha256": "4fb24d6b1936c79f485be4d6d88ad3781c044ac9f30aa4d2097c901fa01748d2",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-11.dcm": {
+    "sha256": "23cd6f816bff50171cc9dd2e8dbfe084db19a9148fbcf393e5950f8364cc0487",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-12.dcm": {
+    "sha256": "ccf8a455f772879a154ca8243ba2a6f5c49694dfc884eff36a24dad2e13730fb",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-13.dcm": {
+    "sha256": "7b28e3b42816d17cb3ef690d9fbf0a188f2232cb3e3fb504ff6bad78feebb9aa",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-14.dcm": {
+    "sha256": "15bd319988edf4243f64d2a9aa53dd7aa87d4acf3ed6cff4bec6bf15a0c27404",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-15.dcm": {
+    "sha256": "e29504b5472add892fd65792b7794aaa40a15db3743ac285722f519b4268d9f3",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-16.dcm": {
+    "sha256": "81a05d81f2f86996627803c89050f34b173337f2ae01baeb3a5dcb7f913c7fac",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-17.dcm": {
+    "sha256": "7c014c61eeac2b7bd80dd6b6fa55b05af5864a790bf0d1a2b53aa81afa9055d7",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-18.dcm": {
+    "sha256": "262f36fe7bf309d0d377a51fa54bb6299858bb1adb94010ae35ccc3cbef29f5e",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-19.dcm": {
+    "sha256": "1487bca98f558b4733d5e159c4c883cf1a325369197d1bace87d43c27175ef74",
+    "size_bytes": 9182
+  },
+  "dicom/ct/chest/series-01/instance-20.dcm": {
+    "sha256": "e2a7d67e13937a5376c3300325622476d1766671a62e074e0b6f9ed59a57c47f",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-21.dcm": {
+    "sha256": "d2f11723dba271d4b69c9109204fff10e42586ed6545f897463d14345da0c3d8",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-22.dcm": {
+    "sha256": "aeb5066422fbd77b0ecca1ea5e9342e3151ca37c77673d620c27fb21b99b097e",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-23.dcm": {
+    "sha256": "d4c56502f305c6b715c78fc11383bafbd0a8837affcdd26bac8ddb767b440602",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-24.dcm": {
+    "sha256": "2020af40b8fe6b509886e4b7d3388b27376a92b2ff8bd8962d29e3ddf6ddb51f",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-25.dcm": {
+    "sha256": "c267854759822343a52971f5a74b2bae215014c4d097380fff9812d9d6c5a922",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-26.dcm": {
+    "sha256": "b1dd457db25f5fe6456a04d6d80d1a4bf33ec97ca3c194638ce16e5da3377f66",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-27.dcm": {
+    "sha256": "8183da00dc28d97760936910e5e2f5e0815fca079dd87561121b3b61bde78da7",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-28.dcm": {
+    "sha256": "3afb928b277d5793580b38d2f8c3a32b1b16dcf18b791e85fa76620962bf5929",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-29.dcm": {
+    "sha256": "7cd78ae9c578a394b3f3fc83bf57e7f8087043b98af95903156f7c065f377861",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-30.dcm": {
+    "sha256": "cb485646f9d242ca0ad654307ddf6bb73fd3a209a14dc8261996f95a6feeb85b",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-31.dcm": {
+    "sha256": "5dcadf38804fd5ae7e33a6b51d828a07fdb7a213c5d596ef51de604fa8737e48",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-32.dcm": {
+    "sha256": "82c4cd42344a5e7b24129d636ca2f1a3ec639fb1eaf3ab53f0a761395d3555b6",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-33.dcm": {
+    "sha256": "d7083c0afef54164d1dab60ddc9d616b2141fdec961f1db6c7a50ebedae4f0f7",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-34.dcm": {
+    "sha256": "eda2d70ebd1bb5f0d6b803b3edfc6d65476331b2fcc382fbaef5f01b72599ad2",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-35.dcm": {
+    "sha256": "0b9d3ccedce20be761e48099739cafadb7e0c93a5f906536e257370a85e16474",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-36.dcm": {
+    "sha256": "cc87588a777a2c1a9f70814b08be1e0068053853192695e757d0e0dd288f666f",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-37.dcm": {
+    "sha256": "a40de9341fc255a3b04a277ca7f7f72ded7215cb0a0302044c9d7698918b33e6",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-38.dcm": {
+    "sha256": "49a2818cf2dd9dd0336f5854f427411cc79c17712fc69062ddca59ca04d59e72",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-39.dcm": {
+    "sha256": "c5accc32292e9969f17229e6ec3899fef4367e7394439f83f8d4d646bf026e76",
+    "size_bytes": 9184
+  },
+  "dicom/ct/chest/series-01/instance-40.dcm": {
+    "sha256": "4212971b33432051d25f4b9b10438b076d86abdd8351a81bc9fb81d1f41047d4",
+    "size_bytes": 9184
+  },
+  "dicom/mr/brain/series-flair/instance-01.dcm": {
+    "sha256": "539d6a11f09a5c7f481a0dab4dc7a93d58eb6d10ea9144932daf4a41919ab267",
+    "size_bytes": 9172
+  },
+  "dicom/mr/brain/series-flair/instance-02.dcm": {
+    "sha256": "ebf148b9ab458ebc82227579f059acf53b0acbfc0108db0103a61630b459124a",
+    "size_bytes": 9172
+  },
+  "dicom/mr/brain/series-flair/instance-03.dcm": {
+    "sha256": "b778d309998de4839a547a01cc3f60ce2a1d82ee65a483f9aa15234ba9e5df24",
+    "size_bytes": 9172
+  },
+  "dicom/mr/brain/series-flair/instance-04.dcm": {
+    "sha256": "bab2fb548693160f40ec242e43576ffa52127c8b9530cffa72b6ef0f506584f0",
+    "size_bytes": 9172
+  },
+  "dicom/mr/brain/series-t1/instance-01.dcm": {
+    "sha256": "f9a772f0d5a958f657735d05aea3037cc157286cc034350f1aa4fd49e23595ba",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t1/instance-02.dcm": {
+    "sha256": "c7d97aefd02a9273098016a6546ebc5151b67b6f485fc58dce1204cb7ada8584",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t1/instance-03.dcm": {
+    "sha256": "43fad22e07bc1ca90203269dc0f02f0a37a7b2a073655e09468c23aa76df8698",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t1/instance-04.dcm": {
+    "sha256": "add4b1166e3e32d8336bf7f6219b2d9839506bdd22feddf27a826e66423f4418",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t2/instance-01.dcm": {
+    "sha256": "1c53f0b84825bce58b240c912de74d7a24facb9e49dd9587069328d6b6efe1ab",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t2/instance-02.dcm": {
+    "sha256": "b642ad5bc2d58b54f77ec2248cc0a3a3b6c9236a34c648d2d8c17fffe0232bab",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t2/instance-03.dcm": {
+    "sha256": "f927b43e8ddd28a2eff9b601ab60e57a47493d5daf11e377faa2541600a3d224",
+    "size_bytes": 9170
+  },
+  "dicom/mr/brain/series-t2/instance-04.dcm": {
+    "sha256": "6bcd1c52da49103525c06280e0bc378ba98b728be38863486837144e48d4f7bb",
+    "size_bytes": 9170
+  }
+}

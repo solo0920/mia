@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { WindowBounds } from '../../src/shared/types'
 import {
+  createMainWindow,
   focusExistingWindow,
   installContextMenu,
   installDevToolsShortcuts,
@@ -56,6 +58,102 @@ describe('persistableBounds', () => {
       isMaximized: () => true
     }
     expect(persistableBounds(tiny)).toEqual({ x: 0, y: 0, width: 1024, height: 640, maximized: true })
+  })
+})
+
+describe('createMainWindow', () => {
+  function setup(savedBounds: WindowBounds | null) {
+    const readyHandlers: Array<() => void> = []
+    const webContents = {
+      on: vi.fn(),
+      once: vi.fn(),
+      send: vi.fn(),
+      reload: vi.fn(),
+      isDevToolsOpened: vi.fn(() => false),
+      openDevTools: vi.fn(),
+      closeDevTools: vi.fn(),
+      inspectElement: vi.fn()
+    }
+    const win = {
+      webContents,
+      on: vi.fn(),
+      once: vi.fn((event: string, handler: () => void) => {
+        if (event === 'ready-to-show') readyHandlers.push(handler)
+      }),
+      show: vi.fn(),
+      maximize: vi.fn(),
+      setFullScreen: vi.fn(),
+      isFullScreen: vi.fn(() => false),
+      isDestroyed: vi.fn(() => false),
+      loadURL: vi.fn(() => Promise.resolve()),
+      loadFile: vi.fn(() => Promise.resolve())
+    }
+    const BrowserWindow = vi.fn(function (_options: Record<string, unknown>) {
+      return win
+    })
+    const workArea = { x: 0, y: 0, width: 1920, height: 1040 }
+    const screen = {
+      getPrimaryDisplay: () => ({ id: 1, workArea }),
+      getAllDisplays: () => [{ id: 1, workArea }]
+    }
+    const Menu = { buildFromTemplate: vi.fn(() => ({ popup: vi.fn() })) }
+    const onBoundsChanged = vi.fn()
+    const handle = createMainWindow(
+      { BrowserWindow: BrowserWindow as never, screen: screen as never, Menu: Menu as never },
+      {
+        preloadPath: '/tmp/preload.js',
+        rendererUrl: null,
+        rendererIndexPath: '/tmp/index.html',
+        savedBounds,
+        isPackaged: true,
+        env: {},
+        onBoundsChanged
+      }
+    )
+    return { BrowserWindow, win, readyHandlers, handle, onBoundsChanged }
+  }
+
+  it('creates the main window maximized by default when ready (not fullscreen)', () => {
+    const { BrowserWindow, win, readyHandlers, handle } = setup(null)
+    expect(BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({ show: false, minWidth: 1024, minHeight: 640 })
+    )
+    const options = BrowserWindow.mock.calls[0]?.[0]
+    expect(options?.fullscreen).not.toBe(true)
+    if (process.platform === 'darwin') {
+      expect(options).toMatchObject({
+        titleBarStyle: 'hiddenInset',
+        trafficLightPosition: { x: 14, y: 12 }
+      })
+    } else {
+      expect(options?.titleBarStyle).toBeUndefined()
+    }
+    expect(handle.win).toBe(win)
+    expect(readyHandlers).toHaveLength(1)
+    readyHandlers[0]()
+    expect(win.maximize).toHaveBeenCalledTimes(1)
+    expect(win.setFullScreen).not.toHaveBeenCalled()
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('still maximizes when saved bounds are non-maximized, while keeping saved bounds', () => {
+    const saved: WindowBounds = { x: 120, y: 80, width: 1280, height: 800, maximized: false }
+    const { BrowserWindow, win, readyHandlers } = setup(saved)
+    expect(BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 120, y: 80, width: 1280, height: 800 })
+    )
+    readyHandlers[0]()
+    expect(win.maximize).toHaveBeenCalledTimes(1)
+    expect(win.setFullScreen).not.toHaveBeenCalled()
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('maximizes once without entering fullscreen when saved bounds were maximized', () => {
+    const saved: WindowBounds = { x: 120, y: 80, width: 1280, height: 800, maximized: true }
+    const { win, readyHandlers } = setup(saved)
+    readyHandlers[0]()
+    expect(win.maximize).toHaveBeenCalledTimes(1)
+    expect(win.setFullScreen).not.toHaveBeenCalled()
   })
 })
 

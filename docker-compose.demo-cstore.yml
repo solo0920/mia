@@ -1,0 +1,19 @@
+# OPT-IN C-STORE PROTOCOL DEMO ONLY — NOT PART OF THE GOVERNED IMPORT PATH.
+#
+# Docker Compose override that re-enables inbound DIMSE C-STORE on the local
+# Demo Orthanc. This file is intentionally NOT loaded by the default demo
+# scripts or the default integration test suite. It exists solely to
+# demonstrate the C-STORE protocol with explicit opt-in:
+#
+#   docker compose -p <isolated-project> \
+#     -f docker-compose.demo.yml \
+#     -f docker-compose.demo-cstore.yml up -d orthanc
+#
+# Never use this override to claim that the governance gate is enforced on the
+# network layer: C-STORE bypasses scripts/datasets/import_orthanc.py and its
+# Manifest/Approval/Privacy Inspection checks.
+
+services:
+  orthanc:
+    environment:
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "true"

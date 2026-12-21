@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   DicomInstanceMeta,
@@ -16,12 +16,14 @@ import type {
 import type { DicomService } from '../dicom/service'
 import { DicomwebClient, PacsError, sanitizeText } from './dicomweb'
 import {
+  DIMSE_UNSUPPORTED_WAVEFORM_GUIDANCE,
   DimseError,
   dimseEcho,
   dimseFindInstances,
   dimseFindSeries,
   dimseFindStudies,
   dimseGet,
+  dimseSupportsStorageSopClass,
   dimseTargetFromProfile
 } from './dimse'
 import type { HttpAuth } from './http'
@@ -272,10 +274,28 @@ export class PacsService {
     mkdirSync(dir, { recursive: true })
     const filePath = join(dir, `${safeUidName(sopUid)}.dcm`)
     const tmpPath = `${filePath}.${randomUUID().slice(0, 8)}.part`
+    const bufferSha256 = createHash('sha256').update(buffer).digest('hex')
     writeFileSync(tmpPath, buffer, { mode: 0o600 })
     renameSync(tmpPath, filePath)
     try {
-      return this.options.dicomService.importBuffer(buffer, { source: 'pacs', sourcePath: filePath })
+      const cached = readFileSync(filePath)
+      const cachedSha256 = createHash('sha256').update(cached).digest('hex')
+      if (cachedSha256 !== bufferSha256) {
+        rmSync(filePath, { force: true })
+        throw new PacsServiceError('CACHE_HASH_MISMATCH', '快取檔案 SHA-256 與下載內容不一致')
+      }
+      const meta = this.options.dicomService.importBuffer(buffer, {
+        source: 'pacs',
+        sourcePath: filePath
+      })
+      if (meta.sopInstanceUid !== sopUid) {
+        rmSync(filePath, { force: true })
+        throw new PacsServiceError(
+          'SOP_UID_MISMATCH',
+          `下載的 SOP Instance UID（${meta.sopInstanceUid}）與請求不符`
+        )
+      }
+      return { ...meta, contentSha256: bufferSha256 }
     } catch (err) {
       const { code, message } = codedMessage(err)
       throw new PacsServiceError(code, message)
@@ -303,6 +323,30 @@ export class PacsService {
     const seriesUid = level === 'series' ? requireUid(seriesInstanceUid, 'SeriesInstanceUID') : undefined
     const { profile } = this.rawConnection(profileId)
     const target = this.targetFor(profileId)
+    // Preflight C-FIND to reject unsupported SOP Classes (e.g. Routine Scalp EEG
+    // Waveform .9.7.1) before creating a local C-STORE SCP port or association.
+    const sopClassUids = new Set<string>()
+    try {
+      const seriesUids =
+        level === 'series'
+          ? [seriesUid as string]
+          : (await dimseFindSeries(target, studyUid)).map((series) => series.seriesInstanceUid)
+      for (const uid of seriesUids) {
+        const instances = await dimseFindInstances(target, studyUid, uid)
+        for (const instance of instances) {
+          if (instance.sopClassUid) sopClassUids.add(instance.sopClassUid)
+        }
+      }
+    } catch {
+      // Discovery failure must not hide the actual C-GET outcome; proceed.
+    }
+    const unsupported = [...sopClassUids].filter((uid) => !dimseSupportsStorageSopClass(uid))
+    if (unsupported.length > 0) {
+      throw new PacsServiceError(
+        'CGET_SOP_CLASS_UNSUPPORTED',
+        `${DIMSE_UNSUPPORTED_WAVEFORM_GUIDANCE}（不支援的 SOP Class：${unsupported.join(', ')}）`
+      )
+    }
     const transferId = randomUUID()
     const dir = join(this.options.cacheDir, safeDirName(profile.id), `dimse-${transferId}`)
     mkdirSync(dir, { recursive: true })
@@ -323,6 +367,7 @@ export class PacsService {
         ...(seriesUid !== undefined ? { seriesInstanceUid: seriesUid } : {}),
         cacheDir: dir,
         timeoutMs: target.timeoutMs,
+        ...(sopClassUids.size > 0 ? { sopClassUids: [...sopClassUids] } : {}),
         onProgress: (p) => {
           const snapshot = {
             completed: p.completed,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   validateDicomRenderRequest,
   validateEegSignalRequest,
+  validateGoogleAuthConfigInput,
   validatePacsProfileInput,
   validatePacsQuery,
   validateSettingsUpdate
@@ -43,6 +44,47 @@ describe('validateSettingsUpdate', () => {
   it('validates lastModule', () => {
     expect(validateSettingsUpdate({ ui: { lastModule: 'eeg' } }).ok).toBe(true)
     expect(validateSettingsUpdate({ ui: { lastModule: 'bogus' } }).ok).toBe(false)
+  })
+
+  it('validates navOrder as a full permutation of module ids', () => {
+    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance']
+    const res = validateSettingsUpdate({ ui: { navOrder: order } })
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.value.ui?.navOrder).toEqual(order)
+    expect(validateSettingsUpdate({ ui: { navOrder: ['home'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 8), 'home'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 8), 'bogus'] } }).ok).toBe(false)
+  })
+})
+
+describe('validateGoogleAuthConfigInput', () => {
+  it('accepts a trimmed client id with optional secret and clear flag', () => {
+    const res = validateGoogleAuthConfigInput({
+      clientId: ' client-123.apps.googleusercontent.com ',
+      clientSecret: ' secret '
+    })
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.value).toEqual({
+        clientId: 'client-123.apps.googleusercontent.com',
+        clientSecret: 'secret'
+      })
+    }
+    expect(validateGoogleAuthConfigInput({ clientId: 'id', clearClientSecret: true })).toEqual({
+      ok: true,
+      value: { clientId: 'id', clearClientSecret: true }
+    })
+  })
+
+  it('rejects missing ids, whitespace inside ids and conflicting secret flags', () => {
+    expect(validateGoogleAuthConfigInput(null).ok).toBe(false)
+    expect(validateGoogleAuthConfigInput({ clientId: '   ' }).ok).toBe(false)
+    expect(validateGoogleAuthConfigInput({ clientId: 'a b' }).ok).toBe(false)
+    expect(validateGoogleAuthConfigInput({ clientId: 'a'.repeat(257) }).ok).toBe(false)
+    expect(
+      validateGoogleAuthConfigInput({ clientId: 'id', clientSecret: 's', clearClientSecret: true }).ok
+    ).toBe(false)
+    expect(validateGoogleAuthConfigInput({ clientId: 'id', clientSecret: 42 }).ok).toBe(false)
   })
 })
 

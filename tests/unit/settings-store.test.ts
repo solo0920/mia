@@ -76,6 +76,28 @@ describe('SettingsStore', () => {
     expect(s.recentItems).toHaveLength(1)
   })
 
+  it('persists nav order and sanitizes invalid entries on load', () => {
+    store.load()
+    const order = ['eeg', 'openspec', 'acceptance', 'settings', 'home', 'pacs', 'dicom', 'library', 'downloads']
+    const res = store.update({ ui: { navOrder: order } })
+    expect(res.ok).toBe(true)
+    expect(new SettingsStore(file).load().ui.navOrder).toEqual(order)
+
+    writeFileSync(file, JSON.stringify({ ui: { lastModule: 'eeg', navOrder: ['eeg', 'eeg', 'bogus', 'home'] } }))
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.ui.navOrder).toEqual([
+      'eeg',
+      'home',
+      'openspec',
+      'acceptance',
+      'dicom',
+      'pacs',
+      'downloads',
+      'library',
+      'settings'
+    ])
+  })
+
   it('sanitizes loaded layout and bounds', () => {
     writeFileSync(
       file,

@@ -1,6 +1,8 @@
 import type {
   BackendConfigInput,
   DicomRenderRequest,
+  DicomWaveformEnvelopeRequest,
+  GoogleAuthConfigInput,
   EegSignalRequest,
   FieldError,
   ModuleId,
@@ -18,6 +20,7 @@ import {
   clampAsideWidth,
   clampSidePaneWidth
 } from './layout'
+import { isValidNavOrder } from './nav-order'
 
 export const PACS_TIMEOUT_MIN = 1000
 export const PACS_TIMEOUT_MAX = 120000
@@ -25,7 +28,17 @@ export const PACS_TIMEOUT_DEFAULT = 10000
 export const EEG_WINDOW_MIN = 1
 export const EEG_WINDOW_MAX = 60
 export const EEG_WINDOW_DEFAULT = 10
-export const MODULES: ModuleId[] = ['home', 'dicom', 'pacs', 'eeg', 'settings']
+export const MODULES: ModuleId[] = [
+  'home',
+  'dicom',
+  'pacs',
+  'eeg',
+  'downloads',
+  'library',
+  'openspec',
+  'acceptance',
+  'settings'
+]
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: FieldError[] }
 
@@ -130,8 +143,17 @@ export function validateSettingsUpdate(raw: unknown): ValidationResult<SettingsU
           ui.lastModule = u.lastModule as ModuleId
         }
       }
+      if ('navOrder' in u) {
+        if (!isValidNavOrder(u.navOrder)) {
+          errors.push({ field: 'ui.navOrder', message: '導覽列順序必須包含所有模組且不可重複' })
+        } else {
+          ui.navOrder = [...u.navOrder]
+        }
+      }
       for (const key of Object.keys(u)) {
-        if (key !== 'lastModule') errors.push({ field: `ui.${key}`, message: `不支援的 UI 欄位：${key}` })
+        if (key !== 'lastModule' && key !== 'navOrder') {
+          errors.push({ field: `ui.${key}`, message: `不支援的 UI 欄位：${key}` })
+        }
       }
       if (Object.keys(ui).length > 0) value.ui = ui
     }
@@ -142,6 +164,42 @@ export function validateSettingsUpdate(raw: unknown): ValidationResult<SettingsU
     return { ok: false, errors: [{ field: '', message: '沒有可更新的設定欄位' }] }
   }
   return { ok: true, value }
+}
+
+export function validateGoogleAuthConfigInput(raw: unknown): ValidationResult<GoogleAuthConfigInput> {
+  if (!isRecord(raw)) return { ok: false, errors: [{ field: '', message: 'Google OAuth 設定必須是物件' }] }
+  const errors: FieldError[] = []
+  const clientId = typeof raw.clientId === 'string' ? raw.clientId.trim() : ''
+  if (clientId === '') {
+    errors.push({ field: 'clientId', message: '請輸入 Google OAuth Client ID' })
+  } else if (/\s/.test(clientId)) {
+    errors.push({ field: 'clientId', message: 'Google OAuth Client ID 不可包含空白' })
+  } else if (clientId.length > 256) {
+    errors.push({ field: 'clientId', message: 'Google OAuth Client ID 過長' })
+  }
+  let clientSecret: string | undefined
+  if (raw.clientSecret !== undefined && raw.clientSecret !== null) {
+    if (typeof raw.clientSecret !== 'string') {
+      errors.push({ field: 'clientSecret', message: 'Google OAuth Client Secret 必須是字串' })
+    } else {
+      const trimmed = raw.clientSecret.trim()
+      if (trimmed.length > 256) errors.push({ field: 'clientSecret', message: 'Google OAuth Client Secret 過長' })
+      else if (trimmed !== '') clientSecret = trimmed
+    }
+  }
+  const clearClientSecret = raw.clearClientSecret === true
+  if (clearClientSecret && clientSecret !== undefined) {
+    errors.push({ field: 'clientSecret', message: '不可同時提供與清除 Client Secret' })
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      clientId,
+      ...(clientSecret !== undefined ? { clientSecret } : {}),
+      ...(clearClientSecret ? { clearClientSecret: true } : {})
+    }
+  }
 }
 
 export interface ValidatedPacsProfile {
@@ -269,6 +327,53 @@ export function validateDicomRenderRequest(raw: unknown): ValidationResult<Dicom
     } else value.windowWidth = raw.windowWidth
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value }
+}
+
+export function validateDicomWaveformEnvelopeRequest(
+  raw: unknown
+): ValidationResult<DicomWaveformEnvelopeRequest> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'Waveform 查詢請求必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId.trim() : ''
+  if (instanceId.length === 0) errors.push({ field: 'instanceId', message: '缺少 instanceId' })
+  const value: DicomWaveformEnvelopeRequest = {
+    instanceId,
+    t0: 0,
+    t1: 0,
+    widthPx: 0
+  }
+  let channels: number[] | undefined
+  if (raw.channels !== undefined && raw.channels !== null) {
+    if (!Array.isArray(raw.channels)) {
+      errors.push({ field: 'channels', message: 'channels 必須是 channel index 陣列' })
+    } else if (
+      raw.channels.length > 512 ||
+      !raw.channels.every(
+        (item) => isFiniteNumber(item) && Number.isInteger(item) && item >= 0
+      )
+    ) {
+      errors.push({ field: 'channels', message: 'channels 必須是非負整數陣列（最多 512 個）' })
+    } else {
+      channels = [...(raw.channels as number[])]
+    }
+  }
+  const t0 = raw.t0
+  const t1 = raw.t1
+  if (!isFiniteNumber(t0) || t0 < 0) errors.push({ field: 't0', message: 't0 必須是非負數字' })
+  if (!isFiniteNumber(t1)) errors.push({ field: 't1', message: 't1 必須是數字' })
+  else if (isFiniteNumber(t0) && t1 <= t0) errors.push({ field: 't1', message: 't1 必須大於 t0' })
+  const widthPx = raw.widthPx
+  if (!isFiniteNumber(widthPx) || !Number.isInteger(widthPx) || widthPx < 1 || widthPx > 8192) {
+    errors.push({ field: 'widthPx', message: 'widthPx 必須是 1–8192 的整數' })
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  value.t0 = t0 as number
+  value.t1 = t1 as number
+  value.widthPx = widthPx as number
+  if (channels !== undefined) value.channels = channels
+  return { ok: true, value }
 }
 
 export function validateEegSignalRequest(raw: unknown): ValidationResult<EegSignalRequest> {

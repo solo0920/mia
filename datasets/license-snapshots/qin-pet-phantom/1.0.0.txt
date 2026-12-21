@@ -1,0 +1,18 @@
+Dataset: NCI Imaging Data Commons (IDC) — qin_pet_phantom
+Dataset ID: qin-pet-phantom version 1.0.0
+Source: https://portal.imaging.datacommons.cancer.gov/
+DOI: 10.7937/K9/TCIA.2015.ZPUKHCKB
+idc_index_version: idc-index 0.14.0 / v26
+idc-index package version: 0.14.0
+License ids (per-series): CC-BY-3.0
+Captured at: 2026-12-20T00:00:00Z
+Included series: 44; excluded (CC BY-NC/unknown/other): 0
+Attribution: NCI Imaging Data Commons and The Cancer Imaging Archive; cite the collection DOI.
+
+Citations:
+- Beichel, R., Ulrich, E. J., Bauer, C., Byrd, D. W., Muzi, J. P., Muzi, M., Kinahan, P. E., Sunderland, J. J., Graham, M. M., &amp; Buatti, J. M. (2015). <i>QIN PET Phantom</i> (Version 1) [Dataset]. The Cancer Imaging Archive. https://doi.org/10.7937/K9/TCIA.2015.ZPUKHCKB
+- Fedorov, A., Longabaugh, W. J. R., Pot, D., Clunie, D. A., Pieper, S. D., Gibbs, D. L., Bridge, C., Herrmann, M. D., Homeyer, A., Lewis, R., Aerts, H. J. W. L., Krishnaswamy, D., Thiriveedhi, V. K., Ciausu, C., Schacherer, D. P., Bontempi, D., Pihl, T., Wagner, U., Farahani, K., et al. (2023). National Cancer Institute Imaging Data Commons: Toward Transparency,                     Reproducibility, and Scalability in Imaging Artificial                     Intelligence. RadioGraphics, 43(12). https://doi.org/10.1148/rg.230180
+
+
+License facts were read from the official idc-index series index and filtered per series.
+Excluded series must not be downloaded or mixed into this manifest.

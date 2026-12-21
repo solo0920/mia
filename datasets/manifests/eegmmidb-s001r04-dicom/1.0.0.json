@@ -1,0 +1,118 @@
+{
+  "attribution": "EEG Motor Movement/Imagery Dataset (eegmmidb 1.0.0), Schalk et al., PhysioNet, DOI 10.13026/C28G6P, licensed under ODC-By-1.0. Derived DICOM conversion by MIA (mia-eeg-dicom-converter 1.0.0); contains information from EEGMMIDB made available under the ODC Attribution License.",
+  "citation": "Schalk, G. (2009). EEG Motor Movement/Imagery Dataset (version 1.0.0). PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P",
+  "dataset_id": "eegmmidb-s001r04-dicom",
+  "derivation": {
+    "converter": {
+      "name": "mia-eeg-dicom-converter",
+      "options": {
+        "ds_tolerance": {
+          "absolute_uV": 0.0001,
+          "digital_sample_error": 0,
+          "relative": 1e-06,
+          "rule": "max(1e-4 uV, 1e-6 * max(|decoded|, |expected|))"
+        },
+        "filter": false,
+        "preview_burned_in_annotation": "NO",
+        "preview_frame_seconds": 10.0,
+        "preview_height": 1200,
+        "preview_sop_class_uid": "1.2.840.10008.5.1.4.1.1.7.2",
+        "preview_width": 1600,
+        "quantize": false,
+        "resample": false,
+        "transfer_syntax_uid": "1.2.840.10008.1.2.1",
+        "waveform_bits_allocated": 16,
+        "waveform_bits_stored": 16,
+        "waveform_sample_interpretation": "SS",
+        "waveform_sop_class_uid": "1.2.840.10008.5.1.4.1.1.9.7.1"
+      },
+      "version": "mia-eeg-dicom-1.0.0"
+    },
+    "outputs": [
+      {
+        "path": "dicom/waveform/eeg_waveform.dcm",
+        "role": "waveform",
+        "series_instance_uid": "2.25.61360165792741584206004878264500447922",
+        "sop_class_uid": "1.2.840.10008.5.1.4.1.1.9.7.1",
+        "sop_instance_uid": "2.25.270807054723750627392223497753261994148",
+        "study_instance_uid": "2.25.24493918239607577857820754933342085657"
+      },
+      {
+        "path": "dicom/preview/eeg_preview_sc.dcm",
+        "role": "preview",
+        "series_instance_uid": "2.25.38457552007070286343904068065409441232",
+        "sop_class_uid": "1.2.840.10008.5.1.4.1.1.7.2",
+        "sop_instance_uid": "2.25.290694810173362789639157740566843102512",
+        "study_instance_uid": "2.25.24493918239607577857820754933342085657"
+      }
+    ],
+    "source": {
+      "dataset_id": "eegmmidb",
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R04.edf",
+      "sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d",
+      "version": "1.0.0"
+    },
+    "uid_derivation": {
+      "converter_version": "mia-eeg-dicom-1.0.0",
+      "inputs": {
+        "preview_series": {
+          "path": "preview",
+          "role": "series"
+        },
+        "preview_sop": {
+          "path": "dicom/preview/eeg_preview_sc.dcm",
+          "role": "sop"
+        },
+        "study": {
+          "path": "study",
+          "role": "study"
+        },
+        "waveform_series": {
+          "path": "waveform",
+          "role": "series"
+        },
+        "waveform_sop": {
+          "path": "dicom/waveform/eeg_waveform.dcm",
+          "role": "sop"
+        }
+      },
+      "namespace": "47b8eaf1-c4b4-535b-94b6-9269ef523f26",
+      "rule": "uuid5(namespace, \"mia-eeg-dicom|converter=<version>|source_sha256=<sha>|role=<study|series|sop>|path=<study|waveform|preview|relpath>\") -> \"2.25.<uuid.int>\"",
+      "source_sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d"
+    }
+  },
+  "entries": [
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "dicom/waveform/eeg_waveform.dcm",
+      "size_bytes": 2574864,
+      "source_sha256": "dab827751387d96b8f87bd2d9f3109880782388d706b62ad20c50858bd651067"
+    },
+    {
+      "license_id": "ODC-By-1.0",
+      "path": "dicom/preview/eeg_preview_sc.dcm",
+      "size_bytes": 24961298,
+      "source_sha256": "6f60b02f991e743438327c9c37342275121d2bf40d8cbb2705a26041bfac3bfd"
+    }
+  ],
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "ODC-By-1.0",
+    "snapshot_path": "datasets/license-snapshots/eegmmidb-s001r04-dicom/1.0.0.txt",
+    "snapshot_sha256": "9c699f636b992cc79b2b4089aca4bc5e40884723bf9ab6e63a63c44a72e114c2",
+    "url": "https://opendatacommons.org/licenses/by/1-0/"
+  },
+  "license_verified": true,
+  "modality": "dicom",
+  "notes": "Derived from eegmmidb@1.0.0 S001/S001R04.edf. Waveform DICOM is the lossless source of truth; SC preview is non-diagnostic and must not replace the waveform.",
+  "schema_version": 1,
+  "source": {
+    "doi": "10.13026/C28G6P",
+    "name": "EEG Motor Movement/Imagery Dataset (eegmmidb 1.0.0) — derived DICOM",
+    "url": "https://physionet.org/content/eegmmidb/1.0.0/"
+  },
+  "tier": "T1",
+  "title": "EEGMMIDB S001R04 Routine Scalp EEG DICOM (Derived)",
+  "version": "1.0.0"
+}

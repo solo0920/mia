@@ -8,13 +8,21 @@ import { DicomService } from '../../src/main/dicom/service'
 import { EegService } from '../../src/main/eeg/service'
 import { registerIpcHandlers, type IpcRegistry } from '../../src/main/ipc'
 import { createIpcHandlers, type IpcHandlerDeps } from '../../src/main/ipc-handlers'
+import { DataSourceCatalogService } from '../../src/main/catalog/service'
+import { DownloadManagerService } from '../../src/main/downloads/service'
+import { LibraryService } from '../../src/main/library/service'
+import { SourceRegistryService } from '../../src/main/sources/service'
+import { OpenspecService } from '../../src/main/openspec/service'
 import { PacsProfileStore, type SecretCipher } from '../../src/main/pacs/profiles'
 import { PacsService } from '../../src/main/pacs/service'
+import { GoogleAuthConfigStore } from '../../src/main/auth/google-auth-config-store'
+import { GoogleAuthService } from '../../src/main/auth/google-auth-service'
+import { AccountStore } from '../../src/main/store/account-store'
 import { SettingsStore } from '../../src/main/store/settings-store'
 import { makeTestUpdateService } from '../helpers/fake-update-service'
 import { INVOKE_CHANNELS, IPC } from '../../src/shared/channels'
 import { fieldErrorsFromError } from '../../src/shared/errors'
-import type { AppInfo, Result } from '../../src/shared/types'
+import type { AppInfo, QualityReport, Result } from '../../src/shared/types'
 
 const FIXTURE = join(__dirname, '..', 'fixtures', 'dicom', 'ct_gray_1.dcm')
 
@@ -47,6 +55,17 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'mia-ipc-'))
   const settings = new SettingsStore(join(dir, 'mia-settings.json'))
   settings.load()
+  const accountStore = new AccountStore(join(dir, 'mia-account.json'))
+  accountStore.load()
+  const googleAuthConfig = new GoogleAuthConfigStore(join(dir, 'mia-google-auth.json'), fakeCipher(), {}, { clientId: '', clientSecret: '' })
+  googleAuthConfig.load()
+  const googleAuthService = new GoogleAuthService({
+    configStore: googleAuthConfig,
+    accountStore,
+    openExternal: vi.fn(async () => {
+      throw new Error('browser unavailable in tests')
+    })
+  })
   const dicomService = new DicomService()
   const pacsService = new PacsService({
     store: new PacsProfileStore(join(dir, 'mia-pacs.json'), fakeCipher()),
@@ -63,6 +82,15 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}) {
   const backendConfig = new BackendConfigStore(join(dir, 'mia-backend.json'), fakeCipher())
   backendConfig.load()
   const backendService = new BackendService({ store: backendConfig })
+  const libraryService = new LibraryService(dir, join(dir, 'var', 'mia-data'))
+  const sourceRegistryService = new SourceRegistryService(dir, join(dir, 'var', 'mia-data'), {
+    healthChecker: async () => ({ health: 'available', message: 'test' })
+  })
+  const downloadManagerService = new DownloadManagerService(dir, join(dir, 'var', 'mia-data'), {
+    sourceRegistry: sourceRegistryService,
+    autoStart: false
+  })
+  const dataCatalogService = new DataSourceCatalogService(dir, join(dir, 'var', 'mia-data'), sourceRegistryService)
   const updateService = makeTestUpdateService(dir)
   const devtools = fakeDevTools()
   const appInfo: AppInfo = {
@@ -78,13 +106,36 @@ function makeDeps(overrides: Partial<IpcHandlerDeps> = {}) {
   }
   const deps: IpcHandlerDeps = {
     settings,
+    googleAuthService,
     dicomService,
     pacsService,
     eegService,
     backendService,
+    libraryService,
+    sourceRegistryService,
+    downloadManagerService,
+    dataCatalogService,
     updateService,
     getDevTools: () => devtools as unknown as IpcHandlerDeps['getDevTools'] extends () => infer R ? R : never,
     getAppInfo: () => appInfo,
+    getLocations: () => ({
+      workspaceRoot: dir,
+      dataRoot: join(dir, 'var', 'mia-data'),
+      datasetsRoot: join(dir, 'datasets'),
+      eegSamplePath: join(dir, 'var', 'mia-data', 'raw', 't0-synthetic-demo', '1.0.0', 'eeg', 'synthetic_t0.edf'),
+      eegSampleExists: true,
+      orthancWebUrl: 'http://127.0.0.1:8042/dicom-web/',
+      orthancDimseHost: '127.0.0.1',
+      orthancDimsePort: 4242,
+      orthancAeTitle: 'MIA_DEMO'
+    }),
+    revealDataRoot: vi.fn(async () => ({ ok: true as const, data: null })),
+    listProjectDocs: () => [
+      { path: 'README.md', name: 'README.md' },
+      { path: 'openspec/specs/workbench-layout/spec.md', name: 'spec.md' }
+    ],
+    openProjectDoc: vi.fn(async () => ({ ok: true as const, data: null })),
+    openspecService: new OpenspecService(null),
     pickDicomFiles: vi.fn(async () => [FIXTURE]),
     pickDicomFolder: vi.fn(async () => null),
     pickEegFile: vi.fn(async () => null),
@@ -140,6 +191,199 @@ describe('IPC handlers', () => {
     await expectFail(await handlers[IPC.backendAnalyzeEeg](42))
     await expectFail(await handlers[IPC.updateSetFeedUrl](42))
     await expectFail(await handlers[IPC.updateSetFeedUrl]('ftp://updates.example.com'))
+    await expectFail(await handlers[IPC.libraryReadText]('bad'))
+    await expectFail(await handlers[IPC.libraryReadText]({ sourceId: '', relativePath: '' }))
+    await expectFail(await handlers[IPC.libraryInspectQuality]('bad'))
+    await expectFail(await handlers[IPC.libraryInspectQuality]({ sourceId: '' }))
+    await expectFail(
+      await handlers[IPC.libraryInspectQuality]({ sourceId: 'demo@1.0.0', verifyHashes: 'yes' })
+    )
+    await expectFail(await handlers[IPC.libraryQualityReport](null))
+    await expectFail(await handlers[IPC.libraryQualityReport]({ sourceId: '' }))
+    await expectFail(await handlers[IPC.sourcesCheckHealth]({ sourceKey: '' }))
+    await expectFail(await handlers[IPC.sourcesCheckHealth]('bad'))
+    await expectFail(await handlers[IPC.downloadsGetJob](''))
+    await expectFail(await handlers[IPC.downloadsCreateJob](null))
+    await expectFail(await handlers[IPC.openspecPreflightApply](''))
+    await expectFail(await handlers[IPC.openspecApply](''))
+    await expectFail(await handlers[IPC.openspecSetDocumentAcceptance](null))
+    await expectFail(
+      await handlers[IPC.openspecSetDocumentAcceptance]({
+        change: '',
+        path: '',
+        accepted: 'yes',
+        baseHash: ''
+      })
+    )
+  })
+
+  it('delegates quality inspection and stored report lookup with validated input', async () => {
+    const { handlers, deps } = ctx
+    const report = {
+      reportId: 'QR-TEST',
+      sourceId: 'demo-eeg@1.0.0',
+      datasetId: 'demo-eeg',
+      version: '1.0.0',
+      generatedAt: '2026-12-21T00:00:00Z',
+      status: 'ok',
+      completeness: 'complete',
+      verifyHashes: true,
+      summary: { passed: 4, warnings: 0, failed: 0 },
+      checks: [],
+      files: []
+    } satisfies QualityReport
+    const inspectSpy = vi
+      .spyOn(deps.libraryService, 'inspectQuality')
+      .mockReturnValue(report)
+    const lookupSpy = vi
+      .spyOn(deps.libraryService, 'qualityReport')
+      .mockReturnValue(report)
+    try {
+      const inspected = await handlers[IPC.libraryInspectQuality]({
+        sourceId: 'demo-eeg@1.0.0',
+        verifyHashes: true
+      })
+      expect(inspected).toEqual({ ok: true, data: report })
+      expect(inspectSpy).toHaveBeenCalledWith('demo-eeg@1.0.0', true)
+
+      const quick = await handlers[IPC.libraryInspectQuality]({ sourceId: 'demo-eeg@1.0.0' })
+      expect(quick).toEqual({ ok: true, data: report })
+      expect(inspectSpy).toHaveBeenLastCalledWith('demo-eeg@1.0.0', false)
+
+      const stored = await handlers[IPC.libraryQualityReport]({ sourceId: 'demo-eeg@1.0.0' })
+      expect(stored).toEqual({ ok: true, data: report })
+      expect(lookupSpy).toHaveBeenCalledWith('demo-eeg@1.0.0')
+    } finally {
+      inspectSpy.mockRestore()
+      lookupSpy.mockRestore()
+    }
+  })
+
+  it('lists and opens project documentation through validated handlers', async () => {
+    const { handlers, deps } = ctx
+    expect(await handlers[IPC.appGetLocations]()).toMatchObject({
+      ok: true,
+      data: {
+        dataRoot: expect.stringContaining('var/mia-data'),
+        orthancWebUrl: 'http://127.0.0.1:8042/dicom-web/'
+      }
+    })
+    expect(await handlers[IPC.appRevealDataRoot]()).toEqual({ ok: true, data: null })
+    const listed = await handlers[IPC.appListProjectDocs]()
+    expect(listed.ok).toBe(true)
+    if (listed.ok) {
+      expect(listed.data).toEqual([
+        { path: 'README.md', name: 'README.md' },
+        { path: 'openspec/specs/workbench-layout/spec.md', name: 'spec.md' }
+      ])
+    }
+    expect(await handlers[IPC.appOpenProjectDoc]('README.md')).toEqual({ ok: true, data: null })
+    expect(deps.openProjectDoc).toHaveBeenCalledWith('README.md')
+    await expectFail(await handlers[IPC.appOpenProjectDoc](''))
+    await expectFail(await handlers[IPC.appOpenProjectDoc](42))
+  })
+
+  it('delegates dataset governance requests to the backend client and validates input', async () => {
+    const summary = {
+      dataset_id: 't0-synthetic-demo',
+      version: '1.0.0',
+      title: 'MIA T0 Synthetic Demo',
+      modality: 'synthetic',
+      tier: 'T0',
+      license_id: 'CC0-1.0',
+      license_verified: true,
+      approval_present: true,
+      approved_for: { download: true, training: true, demo: true, redistribution: false, remote_transfer: false },
+      commercial_use: 'allowed',
+      redistribution: 'allowed',
+      obligations: [],
+      license_ids: ['CC0-1.0'],
+      manifest_sha256: null,
+      manifest_hash_matches: true,
+      snapshot_hash_matches: true,
+      entries_count: 3,
+      materialized: false,
+      issues: []
+    }
+    const decision = {
+      dataset_id: 't0-synthetic-demo',
+      version: '1.0.0',
+      action: 'demo',
+      allowed: true,
+      reason_codes: [],
+      reasons: [],
+      obligations: [],
+      manifest_sha256: null,
+      approval_sha256: null,
+      license_id: 'CC0-1.0',
+      tier: 'T0',
+      context: {}
+    }
+    const listDatasets = vi.fn(async () => [summary])
+    const verifyDataset = vi.fn(async () => decision)
+    const handlers = createIpcHandlers({
+      ...ctx.deps,
+      backendService: {
+        ...ctx.deps.backendService,
+        listDatasets,
+        verifyDataset
+      } as never
+    })
+    expect(await handlers[IPC.datasetsList]()).toEqual({ ok: true, data: [summary] })
+    expect(
+      await handlers[IPC.datasetsVerify]({
+        datasetId: 't0-synthetic-demo',
+        version: '1.0.0',
+        action: 'demo',
+        commercial: false
+      })
+    ).toEqual({ ok: true, data: decision })
+    expect(verifyDataset).toHaveBeenCalledWith({
+      datasetId: 't0-synthetic-demo',
+      version: '1.0.0',
+      action: 'demo',
+      commercial: false,
+      ci: false
+    })
+    await expectFail(await handlers[IPC.datasetsVerify]({ datasetId: '', version: '1', action: 'demo' }))
+    await expectFail(await handlers[IPC.datasetsVerify]({ datasetId: 'demo', version: '1', action: 'bad' }))
+    await expectFail(await handlers[IPC.datasetsVerify](null))
+  })
+
+  it('configures Google OAuth without exposing the client secret and reports auth state', async () => {
+    const { handlers } = ctx
+    expect(await handlers[IPC.accountGetState]()).toEqual({
+      ok: true,
+      data: { currentUser: null, googleConfigured: false }
+    })
+    expect(await handlers[IPC.accountGetGoogleConfig]()).toEqual({
+      ok: true,
+      data: { clientId: '', hasClientSecret: false, configured: false, source: 'none' }
+    })
+    await expectFail(await handlers[IPC.accountSaveGoogleConfig]({ clientId: '' }))
+    await expectFail(await handlers[IPC.accountSaveGoogleConfig](null))
+    const saved = await handlers[IPC.accountSaveGoogleConfig]({
+      clientId: 'client-123.apps.googleusercontent.com',
+      clientSecret: 'very-secret-value'
+    })
+    expect(saved).toEqual({
+      ok: true,
+      data: {
+        clientId: 'client-123.apps.googleusercontent.com',
+        hasClientSecret: true,
+        configured: true,
+        source: 'settings'
+      }
+    })
+    expect(JSON.stringify(saved)).not.toContain('very-secret-value')
+    expect(await handlers[IPC.accountGetState]()).toEqual({
+      ok: true,
+      data: { currentUser: null, googleConfigured: true }
+    })
+    expect(await handlers[IPC.accountLogout]()).toEqual({
+      ok: true,
+      data: { currentUser: null, googleConfigured: true }
+    })
   })
 
   it('handles devtools state, toggle and inspect coordinates', async () => {
@@ -312,6 +556,109 @@ describe('IPC handlers', () => {
     const installed = await handlers[IPC.updateInstall]!()
     expect(installed.ok).toBe(true)
     expect(await handlers[IPC.updateOpenDownloaded]!()).toEqual({ ok: true, data: null })
+  })
+
+  it('exposes streaming IPC handlers with validation, trusted sender checks and no network payloads', async () => {
+    const baseStatus = {
+      sessionId: 'sess-1',
+      streamId: 'stream-1',
+      connectionState: 'connected' as const,
+      sessionState: 'RUNNING' as const,
+      reason: null,
+      speed: 1,
+      lastSequence: 3,
+      nextSequence: 4,
+      receivedChunks: 4,
+      receivedSamples: 128,
+      totalChunks: 80,
+      totalSamples: 2560,
+      missingTailChunks: 0,
+      incomplete: false,
+      droppedChunks: 0,
+      droppedSamples: 0,
+      proxyDroppedChunks: 0,
+      proxyDroppedSamples: 0,
+      missedChunks: 0,
+      duplicateChunks: 0,
+      lastLatencyMs: 2,
+      userPauseIntent: false,
+      reconnectAttempt: 0,
+      pausePending: false,
+      message: null
+    }
+    const streamService = {
+      getStatus: vi.fn(() => baseStatus),
+      start: vi.fn(async () => baseStatus),
+      pause: vi.fn(async () => ({ ...baseStatus, sessionState: 'PAUSED' as const, userPauseIntent: true })),
+      resume: vi.fn(async () => baseStatus),
+      stop: vi.fn(async () => ({ ...baseStatus, connectionState: 'stopped' as const, sessionState: 'STOPPED' as const })),
+      setSpeed: vi.fn(async (speed: number) => ({ ...baseStatus, speed }))
+    }
+    const { deps, handlers } = makeDeps({ streamService: streamService as never })
+    expect(await handlers[IPC.eegStreamGetStatus]!()).toEqual({ ok: true, data: baseStatus })
+    expect(await handlers[IPC.eegStreamStart]!()).toEqual({ ok: true, data: baseStatus })
+    expect(streamService.start).toHaveBeenCalledTimes(1)
+    expect(await handlers[IPC.eegStreamPause]!()).toMatchObject({ ok: true, data: { sessionState: 'PAUSED' } })
+    expect(await handlers[IPC.eegStreamResume]!()).toMatchObject({ ok: true, data: { sessionState: 'RUNNING' } })
+    expect(await handlers[IPC.eegStreamSetSpeed]!(2)).toMatchObject({ ok: true, data: { speed: 2 } })
+    expect(streamService.setSpeed).toHaveBeenCalledWith(2)
+    for (const bad of [0, -1, 8.5, Number.NaN, Number.POSITIVE_INFINITY, '2', null]) {
+      const res = await handlers[IPC.eegStreamSetSpeed]!(bad)
+      expect(res.ok).toBe(false)
+      if (!res.ok) {
+        expect(res.error.code).toBe('VALIDATION_ERROR')
+        expect(fieldErrorsFromError(res.error)[0]?.field).toBe('speed')
+      }
+    }
+    expect(streamService.setSpeed).toHaveBeenCalledTimes(1)
+    expect(await handlers[IPC.eegStreamStop]!()).toMatchObject({ ok: true, data: { connectionState: 'stopped' } })
+
+    // Service command errors are normalised to Result with code, preserving pause/stop acceptance
+    streamService.pause.mockRejectedValueOnce(
+      Object.assign(new Error('命令不被允許'), { code: 'COMMAND_REJECTED' })
+    )
+    const failed = await handlers[IPC.eegStreamPause]!()
+    expect(failed.ok).toBe(false)
+    if (!failed.ok) expect(failed.error.code).toBe('COMMAND_REJECTED')
+
+    // Trusted-sender enforcement happens before invoking the stream service.
+    const table = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    registerIpcHandlers(
+      {
+        removeHandler: (channel) => table.delete(channel),
+        handle: (channel, listener) => table.set(channel, listener as never)
+      },
+      handlers,
+      { isTrustedSender: (event) => (event as { trusted?: boolean }).trusted !== false }
+    )
+    const before = streamService.start.mock.calls.length
+    const untrusted = (await table.get(IPC.eegStreamStart)!({ trusted: false })) as Result<unknown>
+    expect(untrusted.ok).toBe(false)
+    if (!untrusted.ok) expect(untrusted.error.code).toBe('UNTRUSTED_SENDER')
+    expect(streamService.start).toHaveBeenCalledTimes(before)
+    const trusted = (await table.get(IPC.eegStreamStart)!({ trusted: true })) as Result<unknown>
+    expect(trusted.ok).toBe(true)
+    expect(streamService.start).toHaveBeenCalledTimes(before + 1)
+
+    // Payload shapes never carry network addresses, tokens, tickets or headers.
+    const serialized = JSON.stringify(await handlers[IPC.eegStreamGetStatus]!())
+    for (const forbidden of ['127.0.0.1', 'localhost', 'http://', 'ws://', 'token', 'ticket', 'Authorization', 'Origin', 'token' as string]) {
+      if (forbidden === 'token') {
+        expect(serialized.toLowerCase()).not.toContain('token')
+      } else {
+        expect(serialized.toLowerCase()).not.toContain(forbidden.toLowerCase())
+      }
+    }
+    expect(deps.streamService).toBe(streamService)
+  })
+
+  it('returns STREAM_UNAVAILABLE for stream channels when no service is wired', async () => {
+    const { handlers } = makeDeps()
+    for (const channel of [IPC.eegStreamGetStatus, IPC.eegStreamStart, IPC.eegStreamPause, IPC.eegStreamResume, IPC.eegStreamStop]) {
+      const res = await handlers[channel]!()
+      expect(res.ok).toBe(false)
+      if (!res.ok) expect(res.error.code).toBe('STREAM_UNAVAILABLE')
+    }
   })
 
   it('reports EEG status without starting the sidecar and copies clipboard text', async () => {

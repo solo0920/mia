@@ -1,22 +1,50 @@
 import { EVENT_CHANNELS, INVOKE_CHANNELS, IPC } from '../shared/channels'
 import { toAppError } from '../shared/errors'
 import type {
+  AccountState,
   AppInfo,
+  AppLocations,
+  GoogleAuthConfigInput,
+  GoogleAuthConfigState,
   BackendConfigInput,
   BackendConnectionStatus,
   BackendEegAnalysisResult,
+  DatasetGateDecision,
+  DatasetSummary,
+  DatasetVerifyInput,
+  CreateDownloadJobInput,
+  DataSourceCatalog,
   DevToolsState,
+  DownloadJob,
   DicomImportResult,
   DicomInstanceMeta,
   DicomRenderRequest,
   DicomRenderResult,
+  DicomWaveformEnvelopeRequest,
+  DicomWaveformEnvelopeResult,
   EegMetadata,
   EegPsdResult,
   EegSignalRequest,
+  EegStreamChunkEvent,
+  EegStreamStatus,
   EegSignalResult,
   EngineStatus,
+  LibraryCatalog,
+  LibraryReadTextInput,
+  LibraryTextPreview,
   MenuAction,
   MiaApi,
+  OpenSpecAcceptanceOverview,
+  OpenSpecApplyPreflight,
+  OpenSpecApplyState,
+  OpenSpecArchiveResult,
+  OpenSpecDocument,
+  OpenSpecOverview,
+  OpenSpecSetAllTasksInput,
+  OpenSpecSetDocumentAcceptanceInput,
+  OpenSpecSetDocumentAcceptanceResult,
+  OpenSpecTaskToggleInput,
+  OpenSpecTaskToggleResult,
   PacsConnectionStatus,
   PacsInstance,
   PacsInstanceRef,
@@ -27,11 +55,15 @@ import type {
   PacsSeries,
   PacsStudy,
   PacsTransferProgress,
+  ProjectDoc,
+  QualityReport,
   RecentItem,
   RecentItemKind,
   Result,
   SettingsSnapshot,
   SettingsUpdate,
+  SourceHealthCheckInput,
+  SourceRegistryOverview,
   Unsubscribe,
   UpdateFeedConfig,
   UpdateState
@@ -112,6 +144,10 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
   const api: MiaApi = {
     app: {
       getInfo: () => invoke<AppInfo>(IPC.appInfo),
+      getLocations: () => invoke<AppLocations>(IPC.appGetLocations),
+      revealDataRoot: () => invoke<null>(IPC.appRevealDataRoot),
+      listProjectDocs: () => invoke<ProjectDoc[]>(IPC.appListProjectDocs),
+      openProjectDoc: (path: string) => invoke<null>(IPC.appOpenProjectDoc, path),
       onMenuAction: (callback: (action: MenuAction) => void) => subscribe<MenuAction>(IPC.appMenuAction, callback)
     },
     settings: {
@@ -123,6 +159,14 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       removeRecent: (id: string) => invoke<RecentItem[]>(IPC.settingsRemoveRecent, id),
       clearRecent: () => invoke<RecentItem[]>(IPC.settingsClearRecent),
       refreshRecentAvailability: () => invoke<RecentItem[]>(IPC.settingsRefreshRecent)
+    },
+    account: {
+      getState: () => invoke<AccountState>(IPC.accountGetState),
+      getGoogleConfig: () => invoke<GoogleAuthConfigState>(IPC.accountGetGoogleConfig),
+      saveGoogleConfig: (input: GoogleAuthConfigInput) =>
+        invoke<GoogleAuthConfigState>(IPC.accountSaveGoogleConfig, input),
+      signInWithGoogle: () => invoke<AccountState>(IPC.accountSignInWithGoogle),
+      logout: () => invoke<AccountState>(IPC.accountLogout)
     },
     devtools: {
       toggle: () => invoke<DevToolsState>(IPC.devtoolsToggle),
@@ -138,6 +182,8 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       pickFolder: () => invoke<DicomImportResult | null>(IPC.dicomPickFolder),
       importPaths: (paths: string[]) => invoke<DicomImportResult>(IPC.dicomImportPaths, paths),
       render: (request: DicomRenderRequest) => invoke<DicomRenderResult>(IPC.dicomRender, request),
+      waveformEnvelope: (request: DicomWaveformEnvelopeRequest) =>
+        invoke<DicomWaveformEnvelopeResult>(IPC.dicomWaveformEnvelope, request),
       getPathForFile: (file: File): string => {
         try {
           return deps.getPathForFile(file)
@@ -191,6 +237,38 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       testConnection: () => invoke<BackendConnectionStatus>(IPC.backendTestConnection),
       analyzeEeg: (path: string) => invoke<BackendEegAnalysisResult>(IPC.backendAnalyzeEeg, path)
     },
+    datasets: {
+      list: () => invoke<DatasetSummary[]>(IPC.datasetsList),
+      verify: (input: DatasetVerifyInput) => invoke<DatasetGateDecision>(IPC.datasetsVerify, input)
+    },
+    library: {
+      catalog: () => invoke<LibraryCatalog>(IPC.libraryCatalog),
+      refresh: () => invoke<LibraryCatalog>(IPC.libraryRefresh),
+      readText: (input: LibraryReadTextInput) =>
+        invoke<LibraryTextPreview>(IPC.libraryReadText, input),
+      inspectQuality: (sourceId: string, verifyHashes?: boolean) =>
+        invoke<QualityReport>(IPC.libraryInspectQuality, {
+          sourceId,
+          verifyHashes: verifyHashes === true
+        }),
+      qualityReport: (sourceId: string) =>
+        invoke<QualityReport | null>(IPC.libraryQualityReport, { sourceId })
+    },
+    sources: {
+      overview: () => invoke<SourceRegistryOverview>(IPC.sourcesOverview),
+      refresh: () => invoke<SourceRegistryOverview>(IPC.sourcesRefresh),
+      checkHealth: (input?: SourceHealthCheckInput) =>
+        invoke<SourceRegistryOverview>(IPC.sourcesCheckHealth, input)
+    },
+    downloads: {
+      catalog: () => invoke<DataSourceCatalog>(IPC.downloadsCatalog),
+      createJob: (input: CreateDownloadJobInput) =>
+        invoke<DownloadJob>(IPC.downloadsCreateJob, input),
+      listJobs: () => invoke<DownloadJob[]>(IPC.downloadsListJobs),
+      getJob: (jobId: string) => invoke<DownloadJob>(IPC.downloadsGetJob, jobId),
+      cancelJob: (jobId: string) => invoke<DownloadJob>(IPC.downloadsCancelJob, jobId),
+      resumeJob: (jobId: string) => invoke<DownloadJob>(IPC.downloadsResumeJob, jobId)
+    },
     update: {
       getState: () => invoke<UpdateState>(IPC.updateGetState),
       check: () => invoke<UpdateState>(IPC.updateCheck),
@@ -201,6 +279,40 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       openDownloaded: () => invoke<null>(IPC.updateOpenDownloaded),
       onStateChanged: (callback: (state: UpdateState) => void) =>
         subscribe<UpdateState>(IPC.updateStateChanged, callback)
+    },
+    openspec: {
+      overview: () => invoke<OpenSpecOverview>(IPC.openspecOverview),
+      acceptanceOverview: () =>
+        invoke<OpenSpecAcceptanceOverview>(IPC.openspecAcceptanceOverview),
+      readDocument: (path: string) => invoke<OpenSpecDocument>(IPC.openspecReadDocument, path),
+      toggleTask: (input: OpenSpecTaskToggleInput) =>
+        invoke<OpenSpecTaskToggleResult>(IPC.openspecToggleTask, input),
+      setAllTasks: (input: OpenSpecSetAllTasksInput) =>
+        invoke<OpenSpecTaskToggleResult>(IPC.openspecSetAllTasks, input),
+      preflightApply: (change: string) =>
+        invoke<OpenSpecApplyPreflight>(IPC.openspecPreflightApply, change),
+      apply: (change: string) => invoke<OpenSpecApplyState>(IPC.openspecApply, change),
+      cancelApply: () => invoke<OpenSpecApplyState>(IPC.openspecCancelApply),
+      getApplyState: () => invoke<OpenSpecApplyState>(IPC.openspecGetApplyState),
+      onApplyStateChanged: (callback: (state: OpenSpecApplyState) => void) =>
+        subscribe<OpenSpecApplyState>(IPC.openspecApplyStateChanged, callback),
+      archive: (change: string) => invoke<OpenSpecArchiveResult>(IPC.openspecArchive, change),
+      setDocumentAcceptance: (input: OpenSpecSetDocumentAcceptanceInput) =>
+        invoke<OpenSpecSetDocumentAcceptanceResult>(IPC.openspecSetDocumentAcceptance, input),
+      onChanged: (callback: (event: { changedAt: string }) => void) =>
+        subscribe<{ changedAt: string }>(IPC.openspecChanged, callback)
+    },
+    eegStream: {
+      getStatus: () => invoke<EegStreamStatus>(IPC.eegStreamGetStatus),
+      start: () => invoke<EegStreamStatus>(IPC.eegStreamStart),
+      pause: () => invoke<EegStreamStatus>(IPC.eegStreamPause),
+      resume: () => invoke<EegStreamStatus>(IPC.eegStreamResume),
+      stop: () => invoke<EegStreamStatus>(IPC.eegStreamStop),
+      setSpeed: (speed: number) => invoke<EegStreamStatus>(IPC.eegStreamSetSpeed, speed),
+      onChunk: (callback: (chunk: EegStreamChunkEvent) => void) =>
+        subscribe<EegStreamChunkEvent>(IPC.eegStreamChunk, callback),
+      onStatus: (callback: (status: EegStreamStatus) => void) =>
+        subscribe<EegStreamStatus>(IPC.eegStreamStatus, callback)
     },
     clipboard: {
       writeText: (text: string) => invoke<null>(IPC.clipboardWriteText, text)

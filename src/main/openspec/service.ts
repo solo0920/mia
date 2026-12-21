@@ -1,0 +1,2394 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  constants as fsConstants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+  type Dirent,
+  type FSWatcher
+} from 'node:fs'
+import { access, lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { parse as parseYaml } from 'yaml'
+import {
+  createApplyTraceRecorder,
+  parseOpenCodeEventLine
+} from './apply-trace'
+import type {
+  OpenSpecAcceptanceChange,
+  OpenSpecAcceptanceDocument,
+  OpenSpecAcceptanceOverview,
+  OpenSpecApplyBlocker,
+  OpenSpecApplyCheckRecord,
+  OpenSpecApplyCheckStatus,
+  OpenSpecApplyPreflight,
+  OpenSpecApplyRemainingTask,
+  OpenSpecApplySpan,
+  OpenSpecApplySpanStatus,
+  OpenSpecApplyState,
+  OpenSpecArchiveResult,
+  OpenSpecChangeSummary,
+  OpenSpecDocument,
+  OpenSpecDocumentInfo,
+  OpenSpecDocumentKind,
+  OpenSpecOverview,
+  OpenSpecSetAllTasksInput,
+  OpenSpecSetDocumentAcceptanceInput,
+  OpenSpecSetDocumentAcceptanceResult,
+  OpenSpecSpecDeltaInfo,
+  OpenSpecTask,
+  OpenSpecTaskToggleInput,
+  OpenSpecTaskToggleResult
+} from '../../shared/types'
+
+const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+const MAX_OVERVIEW_FILES = 400
+const MAX_APPLY_CHECKS = 20
+
+export class OpenSpecError extends Error {
+  readonly code: string
+  readonly details?: string
+
+  constructor(message: string, code = 'OPENSPEC_ERROR', details?: string) {
+    super(message)
+    this.name = 'OpenSpecError'
+    this.code = code
+    if (details !== undefined) this.details = details
+  }
+}
+
+export interface OpenspecCommandFailure {
+  stdout: string
+  stderr: string
+}
+
+class OpenspecCommandError extends Error {
+  readonly stdout: string
+  readonly stderr: string
+
+  constructor(message: string, stdout: string, stderr: string) {
+    super(message)
+    this.name = 'OpenspecCommandError'
+    this.stdout = stdout
+    this.stderr = stderr
+  }
+}
+
+function sha256(content: string | Buffer): string {
+  return createHash('sha256').update(content).digest('hex')
+}
+
+export function resolveOpenspecRoot(candidates: Array<string | null | undefined>): string | null {
+  const seen = new Set<string>()
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const normalized = path.resolve(candidate)
+    if (seen.has(normalized)) continue
+    seen.add(normalized)
+    if (existsSync(path.join(normalized, 'openspec', 'changes'))) return normalized
+  }
+  return null
+}
+
+export function watchOpenSpecWorkspace(
+  root: string | null,
+  onChange: (event: { changedAt: string }) => void
+): () => void {
+  if (!root) return () => {}
+  const target = path.join(root, 'openspec')
+  if (!existsSync(target)) return () => {}
+  let closed = false
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  let watcher: FSWatcher | null = null
+  let pollTimer: ReturnType<typeof setInterval> | null = null
+
+  const emit = (): void => {
+    if (closed) return
+    if (debounceTimer !== null) clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null
+      if (!closed) onChange({ changedAt: new Date().toISOString() })
+    }, 350)
+  }
+
+  const fingerprint = (): string => {
+    const digest = createHash('sha256')
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 8) return
+      let entries: Dirent[]
+      try {
+        entries = readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name))
+      for (const entry of entries) {
+        if (entry.name.includes('.mia-tmp')) continue
+        const full = path.join(dir, entry.name)
+        try {
+          const stat = statSync(full)
+          digest.update(`${full}\0${stat.size}\0${stat.mtimeMs}\n`)
+        } catch {
+          continue
+        }
+        if (entry.isDirectory()) walk(full, depth + 1)
+      }
+    }
+    walk(target, 0)
+    return digest.digest('hex')
+  }
+
+  try {
+    watcher = watch(target, { recursive: true }, (_event, filename) => {
+      if (filename && String(filename).includes('.mia-tmp')) return
+      emit()
+    })
+    watcher.on('error', () => {
+      /* ignore watcher error; user can still manually refresh */
+    })
+  } catch {
+    // Recursive fs.watch is unavailable on some platforms (notably Linux);
+    // fall back to a lightweight mtime/size fingerprint poll.
+    let last = fingerprint()
+    pollTimer = setInterval(() => {
+      const next = fingerprint()
+      if (next !== last) {
+        last = next
+        emit()
+      }
+    }, 1000)
+  }
+
+  return () => {
+    closed = true
+    if (debounceTimer !== null) clearTimeout(debounceTimer)
+    if (watcher) watcher.close()
+    if (pollTimer) clearInterval(pollTimer)
+  }
+}
+
+export async function resolveOpencodeBinary(): Promise<string> {
+  const configured =
+    process.env.MIA_OPENCODE_BIN?.trim() || process.env.OPENCODE_BIN?.trim() || ''
+  if (configured) {
+    try {
+      await access(configured, fsConstants.X_OK)
+      return configured
+    } catch {
+      throw new OpenSpecError(
+        `找不到可執行的 OpenCode CLI：${configured}`,
+        'OPENCODE_NOT_FOUND'
+      )
+    }
+  }
+  const candidates = [
+    path.join(os.homedir(), '.opencode', 'bin', 'opencode'),
+    '/opt/homebrew/bin/opencode',
+    '/usr/local/bin/opencode',
+    path.join(os.homedir(), '.local', 'bin', 'opencode')
+  ]
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, fsConstants.X_OK)
+      return candidate
+    } catch {
+      /* try next */
+    }
+  }
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue
+    const candidate = path.join(dir, 'opencode')
+    try {
+      await access(candidate, fsConstants.X_OK)
+      return candidate
+    } catch {
+      /* try next */
+    }
+  }
+  throw new OpenSpecError(
+    '找不到 OpenCode CLI，請安裝 OpenCode 或設定 MIA_OPENCODE_BIN',
+    'OPENCODE_NOT_FOUND'
+  )
+}
+
+export function buildApplyPrompt(change: string, remainingTasks: string[]): string {
+  const lines = [
+    `請套用 OpenSpec change「${change}」：先執行 openspec instructions apply --change ${change} --json，並閱讀此 change 的 proposal、design、specs、tasks。依 tasks 順序實作所有未完成的實作任務，每完成一項且驗證通過後才勾選該項；不要擅自擴大變更範圍；遇到規格衝突或阻塞時停止並說明。`,
+    '不得勾選、代勾或取消任何標示 [使用者驗收] 的 task；也不要執行 openspec archive。全部實作任務完成後停止，交給使用者人工驗收。'
+  ]
+  if (remainingTasks.length > 0) {
+    lines.push('目前未完成的實作 tasks：')
+    for (const item of remainingTasks) lines.push(`- ${item}`)
+  }
+  return lines.join('\n')
+}
+
+function buildOpencodeEnv(binary: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  delete env.OPENCODE_SESSION_ID
+  delete env.OPENCODE_TERMINAL
+  const extraPaths = [
+    path.dirname(binary),
+    path.join(os.homedir(), '.opencode', 'bin'),
+    path.join(os.homedir(), '.local', 'bin'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin'
+  ]
+  env.PATH = [...extraPaths, env.PATH ?? ''].filter(Boolean).join(path.delimiter)
+  env.TERM = 'dumb'
+  env.NO_COLOR = '1'
+  return env
+}
+
+const IDLE_APPLY_STATE: OpenSpecApplyState = {
+  change: null,
+  status: 'idle',
+  startedAt: null,
+  finishedAt: null,
+  message: '',
+  outputTail: '',
+  cancelling: false,
+  trace: {
+    sessionId: null,
+    model: null,
+    spans: [],
+    steps: 0,
+    toolCalls: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    elapsedMs: 0
+  }
+}
+
+function cloneApplyState(state: OpenSpecApplyState): OpenSpecApplyState {
+  return {
+    ...state,
+    ...(state.checks ? { checks: state.checks.map((check) => ({ ...check })) } : {}),
+    ...(state.remainingTasks
+      ? { remainingTasks: state.remainingTasks.map((task) => ({ ...task })) }
+      : {}),
+    trace: {
+      ...state.trace,
+      spans: state.trace.spans.map((span) => ({ ...span }))
+    }
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function normalizeDependencyNames(value: unknown): string[] {
+  const list = typeof value === 'string' ? [value] : Array.isArray(value) ? value : []
+  const names: string[] = []
+  for (const item of list) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (trimmed !== '' && !names.includes(trimmed)) names.push(trimmed)
+  }
+  return names
+}
+
+function extractTaskId(text: string): string | null {
+  const match = text.trim().match(/^(\d+(?:\.\d+)+)(?:\s|$)/)
+  return match ? match[1] : null
+}
+
+function extractTaskErrorFromReport(report: string, taskId: string | null): string | undefined {
+  const cleanReport = report.trim()
+  if (!cleanReport || !taskId) return undefined
+  const lines = cleanReport.split(/\r?\n/)
+  const escaped = taskId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`(^|[^0-9.])${escaped}([^0-9.]|$)`)
+  const matchingIndexes = lines
+    .map((line, index) => (pattern.test(line) ? index : -1))
+    .filter((index) => index >= 0)
+  if (matchingIndexes.length === 0) return undefined
+  const headingIndex = matchingIndexes.find((index) => /^#{1,6}\s/.test(lines[index]?.trim() ?? ''))
+  const index = headingIndex ?? matchingIndexes[0]
+  const firstLine = lines[index]?.trim() ?? ''
+  const collected: string[] = []
+  if (/^#{1,6}\s/.test(firstLine)) {
+    collected.push(firstLine)
+    for (let i = index + 1; i < lines.length; i += 1) {
+      const line = lines[i] ?? ''
+      if (/^#{1,6}\s/.test(line.trim())) break
+      collected.push(line)
+    }
+  } else {
+    collected.push(firstLine)
+    for (let i = index + 1; i < lines.length; i += 1) {
+      const line = lines[i] ?? ''
+      if (line.trim() === '') break
+      if (/^#{1,6}\s/.test(line.trim())) break
+      if (/^\s*[-*]\s+/.test(line) && !/^\s{2,}/.test(line)) break
+      collected.push(line)
+    }
+  }
+  const text = collected.join('\n').trim()
+  return text === '' ? undefined : text.slice(0, 1200)
+}
+
+function buildRemainingTaskDetails(
+  tasks: OpenSpecTask[],
+  report: string
+): OpenSpecApplyRemainingTask[] {
+  return tasks
+    .filter((task) => !task.checked && !task.acceptance)
+    .map((task) => {
+      const id = extractTaskId(task.text)
+      const error = extractTaskErrorFromReport(report, id)
+      return {
+        id,
+        text: task.text,
+        ...(error ? { error } : {})
+      }
+    })
+}
+
+function parsePersistedRemainingTasks(value: unknown): OpenSpecApplyRemainingTask[] {
+  if (!Array.isArray(value)) return []
+  const result: OpenSpecApplyRemainingTask[] = []
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.text !== 'string') continue
+    const id = typeof item.id === 'string' ? item.id : null
+    const error = typeof item.error === 'string' && item.error.trim() !== '' ? item.error : undefined
+    result.push({ id, text: item.text, ...(error ? { error } : {}) })
+  }
+  return result
+}
+
+function parsePersistedApplyChecks(value: unknown): OpenSpecApplyCheckRecord[] {
+  if (!Array.isArray(value)) return []
+  const result: OpenSpecApplyCheckRecord[] = []
+  for (const item of value) {
+    if (!isRecord(item)) continue
+    if (typeof item.checkedAt !== 'string' || !Number.isFinite(Date.parse(item.checkedAt))) continue
+    if (item.status !== 'passed' && item.status !== 'failed') continue
+    if (typeof item.message !== 'string' || item.message.trim() === '') continue
+    const remainingTaskCount =
+      typeof item.remainingTaskCount === 'number' &&
+      Number.isFinite(item.remainingTaskCount) &&
+      item.remainingTaskCount >= 0
+        ? Math.floor(item.remainingTaskCount)
+        : undefined
+    result.push({
+      checkedAt: new Date(item.checkedAt).toISOString(),
+      status: item.status,
+      message: item.message.trim().slice(0, 500),
+      ...(remainingTaskCount !== undefined ? { remainingTaskCount } : {})
+    })
+  }
+  return result.slice(-MAX_APPLY_CHECKS)
+}
+
+function extractAgentReportFromOutputTail(outputTail: string): string {
+  const lines = outputTail.split(/\r?\n/)
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim() ?? ''
+    if (line.startsWith('> 回覆：')) return line.slice('> 回覆：'.length).trim()
+  }
+  return ''
+}
+
+function eventAssistantText(event: Record<string, unknown>): string {
+  if (event.type !== 'text') return ''
+  const part = isRecord(event.part) ? event.part : null
+  if (!part || typeof part.text !== 'string') return ''
+  return part.text.trim()
+}
+
+const APPLY_SPAN_KINDS = new Set<OpenSpecApplySpan['kind']>([
+  'session',
+  'step',
+  'tool-read',
+  'tool-search',
+  'tool-edit',
+  'tool-command',
+  'tool-task',
+  'tool-other',
+  'output',
+  'verify'
+])
+
+const APPLY_SPAN_STATUSES = new Set<OpenSpecApplySpan['status']>([
+  'running',
+  'completed',
+  'failed',
+  'cancelled'
+])
+
+function parsePersistedSpan(value: unknown): OpenSpecApplySpan | null {
+  if (!isRecord(value)) return null
+  if (typeof value.id !== 'string' || typeof value.label !== 'string' || typeof value.detail !== 'string') {
+    return null
+  }
+  if (typeof value.kind !== 'string' || !APPLY_SPAN_KINDS.has(value.kind as OpenSpecApplySpan['kind'])) {
+    return null
+  }
+  if (
+    typeof value.status !== 'string' ||
+    !APPLY_SPAN_STATUSES.has(value.status as OpenSpecApplySpan['status'])
+  ) {
+    return null
+  }
+  const startMs =
+    typeof value.startMs === 'number' && Number.isFinite(value.startMs) ? value.startMs : 0
+  const durationMs =
+    typeof value.durationMs === 'number' && Number.isFinite(value.durationMs)
+      ? value.durationMs
+      : 0
+  return {
+    id: value.id,
+    kind: value.kind as OpenSpecApplySpan['kind'],
+    label: value.label,
+    detail: value.detail,
+    status: value.status as OpenSpecApplySpan['status'],
+    startMs,
+    durationMs,
+    ...(typeof value.tokensIn === 'number' && Number.isFinite(value.tokensIn)
+      ? { tokensIn: value.tokensIn }
+      : {}),
+    ...(typeof value.tokensOut === 'number' && Number.isFinite(value.tokensOut)
+      ? { tokensOut: value.tokensOut }
+      : {})
+  }
+}
+
+export async function resolveOpenspecBinary(): Promise<string> {
+  const configured = process.env.OPENSPEC_BIN?.trim()
+  if (configured) return configured
+  const candidates = [
+    path.join(os.homedir(), '.local', 'bin', 'openspec'),
+    '/opt/homebrew/bin/openspec',
+    '/usr/local/bin/openspec'
+  ]
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, fsConstants.X_OK)
+      return candidate
+    } catch {
+      /* try next */
+    }
+  }
+  return 'openspec'
+}
+
+function parseStdoutJson(stdout: string): Record<string, unknown> | null {
+  const trimmed = stdout.trim()
+  if (!trimmed) return null
+  const candidates = [trimmed]
+  const start = trimmed.indexOf('{')
+  const end = trimmed.lastIndexOf('}')
+  if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1))
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>
+      }
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return null
+}
+
+function parseErrorEntries(stdout: string): Array<{ code: string; message: string; fix: string }> {
+  const record = parseStdoutJson(stdout)
+  if (!record || !Array.isArray(record.status)) return []
+  const entries: Array<{ code: string; message: string; fix: string }> = []
+  for (const raw of record.status) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const item = raw as Record<string, unknown>
+    const message = typeof item.message === 'string' ? item.message.trim() : ''
+    if (!message) continue
+    entries.push({
+      code: typeof item.code === 'string' ? item.code.trim() : '',
+      message,
+      fix: typeof item.fix === 'string' ? item.fix.trim() : ''
+    })
+  }
+  return entries
+}
+
+function commandErrorDetail(error: unknown, stdout: string, stderr: string): string {
+  const entries = parseErrorEntries(stdout)
+  if (entries.length > 0) {
+    return entries
+      .map((entry) => (entry.fix ? `${entry.message}；${entry.fix}` : entry.message))
+      .join('；')
+      .slice(0, 2000)
+  }
+  const out = stdout.trim()
+  if (out) {
+    const record = parseStdoutJson(out)
+    if (record) {
+      if (typeof record.error === 'string' && record.error.trim()) {
+        return record.error.trim().slice(0, 2000)
+      }
+      if (typeof record.message === 'string' && record.message.trim()) {
+        return record.message.trim().slice(0, 2000)
+      }
+    }
+  }
+  const err = stderr.trim()
+  if (err) return err.slice(0, 2000)
+  if (out) return out.slice(0, 2000)
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function runOpenspec(cwd: string, args: string[], timeout = 120_000): Promise<{ stdout: string; stderr: string }> {
+  const binary = await resolveOpenspecBinary()
+  return await new Promise((resolve, reject) => {
+    execFile(
+      binary,
+      args,
+      {
+        cwd,
+        timeout,
+        maxBuffer: 10 * 1024 * 1024,
+        encoding: 'utf8',
+        env: { ...process.env, TERM: 'dumb', NO_COLOR: '1' }
+      },
+      (error, stdout, stderr) => {
+        const out = String(stdout ?? '')
+        const err = String(stderr ?? '')
+        if (!error) {
+          resolve({ stdout: out, stderr: err })
+          return
+        }
+        reject(new OpenspecCommandError(error.message, out, err))
+      }
+    )
+  })
+}
+
+function parseTaskLine(line: string): { checked: boolean; text: string; markerIndex: number } | null {
+  const standard = /^(\s*)([-*+]|\d+\.)(\s+)\[([ xX])\](?:\s+(.*?))?\s*$/.exec(line)
+  if (!standard) return null
+  const markerIndex = standard[1].length + standard[2].length + standard[3].length
+  return {
+    checked: standard[4] === 'x' || standard[4] === 'X',
+    text: (standard[5] ?? '').trim(),
+    markerIndex
+  }
+}
+
+/** Parse markdown task lines, skipping fenced code blocks. */
+export function scanOpenSpecTasks(content: string): OpenSpecTask[] {
+  const lines = content.split(/\r\n|\n|\r/)
+  const tasks: OpenSpecTask[] = []
+  let fence: { char: string; length: number } | null = null
+  for (let index = 0; index < lines.length; index++) {
+    const line = index === 0 && lines[index].startsWith('\uFEFF') ? lines[index].slice(1) : lines[index]
+    if (fence) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = null
+      continue
+    }
+    const opening = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (opening) {
+      fence = { char: opening[1][0], length: opening[1].length }
+      continue
+    }
+    const parsed = parseTaskLine(line)
+    if (!parsed) continue
+    tasks.push({
+      line: index + 1,
+      checked: parsed.checked,
+      text: parsed.text,
+      acceptance: /^(?:\d+(?:\.\d+)*\s+)?\[使用者驗收\]/.test(parsed.text)
+    })
+  }
+  return tasks
+}
+
+function splitLinesPreservingTrailing(content: string): { lines: string[]; trailing: boolean } {
+  const trailing = /(?:\r\n|\n|\r)$/.test(content)
+  const lines = content.split(/\r\n|\n|\r/)
+  if (trailing) lines.pop()
+  return { lines, trailing }
+}
+
+function replaceTaskCheckbox(content: string, lineNumber: number, checked: boolean): string {
+  const newline = content.includes('\r\n') ? '\r\n' : '\n'
+  const { lines, trailing } = splitLinesPreservingTrailing(content)
+  const index = lineNumber - 1
+  if (index < 0 || index >= lines.length) {
+    throw new OpenSpecError('任務行不存在', 'TASK_NOT_FOUND')
+  }
+  const line = lines[index]
+  const parsed = parseTaskLine(line)
+  if (!parsed) throw new OpenSpecError('目標行不是可互動的任務', 'TASK_NOT_FOUND')
+  const replacement = checked ? 'x' : ' '
+  lines[index] = `${line.slice(0, parsed.markerIndex)}[${replacement}]${line.slice(parsed.markerIndex + 3)}`
+  return lines.join(newline) + (trailing ? newline : '')
+}
+
+function replaceAllTaskCheckboxes(content: string, checked: boolean): string {
+  const newline = content.includes('\r\n') ? '\r\n' : '\n'
+  const { lines, trailing } = splitLinesPreservingTrailing(content)
+  let activeFence: { char: string; length: number } | null = null
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
+    const line = i === 0 && raw.startsWith('\uFEFF') ? raw.slice(1) : raw
+    if (activeFence) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1][0] === activeFence.char && close[1].length >= activeFence.length) activeFence = null
+      continue
+    }
+    const opening = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (opening) {
+      activeFence = { char: opening[1][0], length: opening[1].length }
+      continue
+    }
+    const parsed = parseTaskLine(raw)
+    if (!parsed) continue
+    // Bulk completion must never check/uncheck manual acceptance tasks.
+    if (/^(?:\d+(?:\.\d+)*\s+)?\[使用者驗收\]/.test(parsed.text)) continue
+    lines[i] = `${raw.slice(0, parsed.markerIndex)}[${checked ? 'x' : ' '}]${raw.slice(parsed.markerIndex + 3)}`
+  }
+  return lines.join(newline) + (trailing ? newline : '')
+}
+
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_>#-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function extractSummary(proposal: string | null): string {
+  if (!proposal) return ''
+  const lines = proposal.split(/\r\n|\n|\r/)
+  let afterWhy = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (/^##\s+Why/i.test(trimmed)) {
+      afterWhy = true
+      continue
+    }
+    if (afterWhy && /^##\s+/.test(trimmed)) break
+    if (afterWhy && trimmed && !trimmed.startsWith('#')) {
+      const clean = stripMarkdown(trimmed)
+      if (clean) return clean.length > 180 ? `${clean.slice(0, 177)}…` : clean
+    }
+  }
+  const firstParagraph = lines.find((line) => {
+    const trimmed = line.trim()
+    return trimmed !== '' && !trimmed.startsWith('#') && !trimmed.startsWith('```')
+  })
+  const clean = stripMarkdown(firstParagraph ?? '')
+  return clean.length > 180 ? `${clean.slice(0, 177)}…` : clean
+}
+
+function docKindFromName(name: string, relPath: string): OpenSpecDocumentKind {
+  if (name === 'proposal.md') return 'proposal'
+  if (name === 'design.md') return 'design'
+  if (name === 'tasks.md') return 'tasks'
+  if (relPath.split('/').includes('specs')) return 'spec'
+  return 'other'
+}
+
+function docTitle(info: { name: string; path: string; kind: OpenSpecDocumentKind }): string {
+  if (info.kind === 'proposal') return 'Proposal'
+  if (info.kind === 'design') return 'Design'
+  if (info.kind === 'tasks') return 'Tasks'
+  if (info.kind === 'spec') {
+    const normalized = info.path.replace(/\\/g, '/')
+    const idx = normalized.indexOf('/specs/')
+    if (idx >= 0) {
+      const rest = normalized.slice(idx + '/specs/'.length)
+      const slash = rest.indexOf('/')
+      return slash > 0 ? `Spec · ${rest.slice(0, slash)}` : 'Spec'
+    }
+    return 'Spec'
+  }
+  return info.name
+}
+
+function sortDocumentInfos(docs: OpenSpecDocumentInfo[]): OpenSpecDocumentInfo[] {
+  const order: Record<OpenSpecDocumentKind, number> = {
+    proposal: 0,
+    design: 1,
+    tasks: 2,
+    spec: 3,
+    other: 4
+  }
+  return docs.sort(
+    (a, b) => order[a.kind] - order[b.kind] || a.path.localeCompare(b.path)
+  )
+}
+
+async function listFilesRecursive(directory: string, prefix = ''): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
+  const files: string[] = []
+  for (const entry of entries) {
+    if (files.length >= MAX_OVERVIEW_FILES) break
+    if (entry.isSymbolicLink()) continue
+    const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    if (entry.isDirectory()) {
+      files.push(...(await listFilesRecursive(path.join(directory, entry.name), relative)))
+      continue
+    }
+    if (entry.isFile()) files.push(relative)
+  }
+  return files
+}
+
+function countRequirementsBySection(content: string): { added: number; modified: number; removed: number; renamed: number } {
+  const counts = { added: 0, modified: 0, removed: 0, renamed: 0 }
+  let section: 'added' | 'modified' | 'removed' | 'renamed' | null = null
+  for (const line of content.split(/\r\n|\n|\r/)) {
+    const trimmed = line.trim()
+    const header = /^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\b/i.exec(trimmed)
+    if (header) {
+      section = header[1].toLowerCase() as 'added' | 'modified' | 'removed' | 'renamed'
+      continue
+    }
+    if (/^##\s+/.test(trimmed)) {
+      section = null
+      continue
+    }
+    if (section && /^###\s+Requirement:/i.test(trimmed)) counts[section]++
+  }
+  return counts
+}
+
+function validateChangeName(change: unknown): asserts change is string {
+  if (typeof change !== 'string' || change !== change.trim()) {
+    throw new OpenSpecError('缺少或無效的 change 名稱', 'INVALID_CHANGE_NAME')
+  }
+  if (
+    change === '' ||
+    change === '.' ||
+    change === '..' ||
+    change === 'archive' ||
+    /[\s/\\\0]/.test(change)
+  ) {
+    throw new OpenSpecError('無效的 change 名稱', 'INVALID_CHANGE_NAME')
+  }
+}
+
+interface ValidateInfo {
+  valid: boolean
+  message: string
+}
+
+function parseValidateItems(stdout: string): Map<string, ValidateInfo> {
+  const result = new Map<string, ValidateInfo>()
+  const trimmed = stdout.trim()
+  if (!trimmed) return result
+  const candidates = [trimmed]
+  const start = trimmed.indexOf('{')
+  const end = trimmed.lastIndexOf('}')
+  if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1))
+  let parsed: Record<string, unknown> | null = null
+  for (const candidate of candidates) {
+    try {
+      const value = JSON.parse(candidate) as unknown
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        parsed = value as Record<string, unknown>
+        break
+      }
+    } catch {
+      /* try next */
+    }
+  }
+  if (!parsed || !Array.isArray(parsed.items)) return result
+  for (const raw of parsed.items) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const item = raw as Record<string, unknown>
+    if (typeof item.id !== 'string' || item.type !== 'change') continue
+    const issues = Array.isArray(item.issues)
+      ? item.issues
+          .map((issue) => {
+            if (typeof issue === 'string') return issue.trim()
+            if (issue && typeof issue === 'object') {
+              const record = issue as Record<string, unknown>
+              for (const key of ['message', 'text', 'description']) {
+                if (typeof record[key] === 'string' && record[key].trim()) return record[key].trim()
+              }
+            }
+            return ''
+          })
+          .filter(Boolean)
+      : []
+    result.set(item.id, {
+      valid: item.valid !== false,
+      message: issues.join('；') || 'validate 失敗'
+    })
+  }
+  return result
+}
+
+interface ListedChange {
+  completedTasks: number
+  totalTasks: number
+  status: string
+}
+
+function parseListedChanges(stdout: string): Map<string, ListedChange> {
+  const result = new Map<string, ListedChange>()
+  const record = parseStdoutJson(stdout)
+  if (!record || !Array.isArray(record.changes)) return result
+  for (const raw of record.changes) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const item = raw as Record<string, unknown>
+    if (typeof item.name !== 'string') continue
+    result.set(item.name, {
+      completedTasks: Math.max(0, Math.floor(Number(item.completedTasks) || 0)),
+      totalTasks: Math.max(0, Math.floor(Number(item.totalTasks) || 0)),
+      status: typeof item.status === 'string' ? item.status : ''
+    })
+  }
+  return result
+}
+
+interface AcceptanceRecord {
+  hash: string
+  acceptedAt: string
+}
+
+interface CurrentTaskCheck {
+  status: OpenSpecApplyCheckStatus
+  message: string
+  remainingTasks: OpenSpecApplyRemainingTask[]
+  fingerprint: string
+  pendingAcceptance: boolean
+}
+
+function acceptanceStoreKey(root: string | null): string {
+  return root ?? ''
+}
+
+export class OpenspecService {
+  readonly root: string | null
+  private readonly acceptancePath: string | null
+  private readonly applyStatePath: string | null
+  private acceptanceLoaded = false
+  private acceptanceByWorkspace = new Map<string, Map<string, AcceptanceRecord>>()
+
+  private locks = new Map<string, Promise<void>>()
+  private applyState: OpenSpecApplyState = {
+    ...IDLE_APPLY_STATE,
+    trace: { ...IDLE_APPLY_STATE.trace }
+  }
+  private applyChild: ChildProcess | null = null
+  private applyListener: ((state: OpenSpecApplyState) => void) | null = null
+  private applyOutputTimer: ReturnType<typeof setTimeout> | null = null
+  private applyCancelRequested = false
+  private applyKillTimer: ReturnType<typeof setTimeout> | null = null
+  private lastApplyCheckFingerprint: string | null = null
+  private disposed = false
+
+  constructor(root: string | null, acceptancePath?: string | null, applyStatePath?: string | null) {
+    this.root = root ? path.resolve(root) : null
+    this.acceptancePath = acceptancePath ? path.resolve(acceptancePath) : null
+    this.applyStatePath = applyStatePath ? path.resolve(applyStatePath) : null
+    this.loadPersistedApplyState()
+  }
+
+  private loadPersistedApplyState(): void {
+    if (!this.applyStatePath || !existsSync(this.applyStatePath)) return
+    try {
+      const parsed = JSON.parse(readFileSync(this.applyStatePath, 'utf8')) as unknown
+      if (!isRecord(parsed) || parsed.status !== 'failed' || typeof parsed.change !== 'string') {
+        return
+      }
+      const trace = isRecord(parsed.trace) ? parsed.trace : {}
+      const spans = Array.isArray(trace.spans)
+        ? trace.spans
+            .map(parsePersistedSpan)
+            .filter((span): span is OpenSpecApplySpan => span !== null)
+        : []
+      const numberOrZero = (value: unknown): number =>
+        typeof value === 'number' && Number.isFinite(value) ? value : 0
+      const outputTail = typeof parsed.outputTail === 'string' ? parsed.outputTail.slice(-8000) : ''
+      const agentReport =
+        typeof parsed.agentReport === 'string' && parsed.agentReport.trim() !== ''
+          ? parsed.agentReport.slice(0, 6000)
+          : extractAgentReportFromOutputTail(outputTail)
+      let remainingTasks = parsePersistedRemainingTasks(parsed.remainingTasks)
+      if (remainingTasks.length === 0 && this.root) {
+        try {
+          const tasksPath = path.join(
+            this.root,
+            'openspec',
+            'changes',
+            parsed.change,
+            'tasks.md'
+          )
+          if (existsSync(tasksPath)) {
+            remainingTasks = buildRemainingTaskDetails(
+              scanOpenSpecTasks(readFileSync(tasksPath, 'utf8')),
+              agentReport
+            )
+          }
+        } catch {
+          /* best-effort enrichment for legacy persisted states */
+        }
+      }
+      const startedAt = typeof parsed.startedAt === 'string' ? parsed.startedAt : null
+      const finishedAt = typeof parsed.finishedAt === 'string' ? parsed.finishedAt : null
+      const message = typeof parsed.message === 'string' ? parsed.message : '上次 Apply 失敗'
+      let checks = parsePersistedApplyChecks(parsed.checks)
+      if (checks.length === 0) {
+        const recordedAt =
+          (finishedAt && Number.isFinite(Date.parse(finishedAt)) && finishedAt) ||
+          (startedAt && Number.isFinite(Date.parse(startedAt)) && startedAt) ||
+          new Date().toISOString()
+        checks = [
+          {
+            checkedAt: new Date(recordedAt).toISOString(),
+            status: 'failed',
+            message,
+            ...(remainingTasks.length > 0 ? { remainingTaskCount: remainingTasks.length } : {})
+          }
+        ]
+      }
+      this.applyState = {
+        change: parsed.change,
+        status: 'failed',
+        startedAt,
+        finishedAt,
+        message,
+        outputTail,
+        cancelling: false,
+        trace: {
+          sessionId: typeof trace.sessionId === 'string' ? trace.sessionId : null,
+          model: typeof trace.model === 'string' ? trace.model : null,
+          spans,
+          steps: numberOrZero(trace.steps),
+          toolCalls: numberOrZero(trace.toolCalls),
+          tokensIn: numberOrZero(trace.tokensIn),
+          tokensOut: numberOrZero(trace.tokensOut),
+          elapsedMs: numberOrZero(trace.elapsedMs)
+        },
+        ...(remainingTasks.length > 0 ? { remainingTasks } : {}),
+        ...(agentReport ? { agentReport } : {}),
+        checks
+      }
+      this.lastApplyCheckFingerprint = null
+      this.recheckFailedApplyState(true)
+    } catch {
+      /* ignore corrupt persisted failure state */
+    }
+  }
+
+  private tasksPathForChange(change: string): string | null {
+    if (!this.root) return null
+    return path.join(this.root, 'openspec', 'changes', change, 'tasks.md')
+  }
+
+  private currentTasksFingerprint(change: string): string {
+    const tasksPath = this.tasksPathForChange(change)
+    if (!tasksPath) return 'unreadable'
+    try {
+      return sha256(readFileSync(tasksPath, 'utf8'))
+    } catch {
+      return 'unreadable'
+    }
+  }
+
+  private evaluateCurrentTasks(change: string, report: string): CurrentTaskCheck {
+    const tasksPath = this.tasksPathForChange(change)
+    if (!tasksPath) {
+      return {
+        status: 'failed',
+        message: '找不到 OpenSpec 工作區，無法檢查目前狀態',
+        remainingTasks: [],
+        fingerprint: 'unreadable:failed',
+        pendingAcceptance: false
+      }
+    }
+    let content: string
+    try {
+      content = readFileSync(tasksPath, 'utf8')
+    } catch {
+      return {
+        status: 'failed',
+        message: '無法讀取 tasks.md 確認目前狀態',
+        remainingTasks: [],
+        fingerprint: 'unreadable:failed',
+        pendingAcceptance: false
+      }
+    }
+    const fileHash = sha256(content)
+    const tasks = scanOpenSpecTasks(content)
+    if (tasks.length === 0) {
+      return {
+        status: 'failed',
+        message: 'tasks.md 沒有可檢查的任務',
+        remainingTasks: [],
+        fingerprint: `${fileHash}:failed`,
+        pendingAcceptance: false
+      }
+    }
+    const remainingTasks = buildRemainingTaskDetails(tasks, report)
+    const pendingAcceptance = tasks.some((task) => !task.checked && task.acceptance)
+    if (remainingTasks.length === 0) {
+      return {
+        status: 'passed',
+        message: pendingAcceptance
+          ? '所有實作任務已完成，等待使用者驗收'
+          : '所有實作任務與人工驗收已完成，可準備歸檔',
+        remainingTasks: [],
+        fingerprint: `${fileHash}:passed`,
+        pendingAcceptance
+      }
+    }
+    return {
+      status: 'failed',
+      message: `目前仍有 ${remainingTasks.length} 項實作任務未完成`,
+      remainingTasks,
+      fingerprint: `${fileHash}:failed`,
+      pendingAcceptance
+    }
+  }
+
+  private appendApplyCheck(
+    state: OpenSpecApplyState,
+    record: OpenSpecApplyCheckRecord,
+    force = false
+  ): OpenSpecApplyCheckRecord[] {
+    const existing = state.checks ?? []
+    const last = existing[existing.length - 1]
+    if (
+      !force &&
+      last &&
+      last.status === record.status &&
+      last.message === record.message &&
+      (last.remainingTaskCount ?? 0) === (record.remainingTaskCount ?? 0)
+    ) {
+      return existing
+    }
+    return [...existing, record].slice(-MAX_APPLY_CHECKS)
+  }
+
+  private recheckFailedApplyState(forceAppend = false): boolean {
+    if (this.applyState.status !== 'failed' || !this.applyState.change) return false
+    const change = this.applyState.change
+    const check = this.evaluateCurrentTasks(change, this.applyState.agentReport ?? '')
+    if (!forceAppend && check.fingerprint === this.lastApplyCheckFingerprint) return false
+    this.lastApplyCheckFingerprint = check.fingerprint
+    const record: OpenSpecApplyCheckRecord = {
+      checkedAt: new Date().toISOString(),
+      status: check.status,
+      message: check.message,
+      ...(check.status === 'failed' && check.remainingTasks.length > 0
+        ? { remainingTaskCount: check.remainingTasks.length }
+        : {})
+    }
+    const checks = this.appendApplyCheck(this.applyState, record, forceAppend)
+    if (check.status === 'passed') {
+      const nextState: OpenSpecApplyState = {
+        ...this.applyState,
+        status: 'completed',
+        message: `先前的 Apply 失敗已解決：${check.message}`,
+        cancelling: false,
+        trace: { ...IDLE_APPLY_STATE.trace, spans: [] },
+        checks
+      }
+      delete nextState.remainingTasks
+      delete nextState.agentReport
+      this.applyState = nextState
+      this.lastApplyCheckFingerprint = null
+      this.persistApplyFailure(nextState)
+      return true
+    }
+    const nextState: OpenSpecApplyState = {
+      ...this.applyState,
+      checks,
+      ...(check.remainingTasks.length > 0 ? { remainingTasks: check.remainingTasks } : {})
+    }
+    this.applyState = nextState
+    this.persistApplyFailure(nextState)
+    return true
+  }
+
+  private persistApplyFailure(state: OpenSpecApplyState): void {
+    if (!this.applyStatePath) return
+    try {
+      if (state.status === 'failed') {
+        mkdirSync(path.dirname(this.applyStatePath), { recursive: true })
+        writeFileSync(this.applyStatePath, JSON.stringify(state, null, 2), 'utf8')
+      } else if (state.status === 'completed') {
+        rmSync(this.applyStatePath, { force: true })
+      }
+    } catch {
+      /* persistence is best-effort and must not break Apply */
+    }
+  }
+
+  private loadAcceptanceStore(): void {
+    if (this.acceptanceLoaded) return
+    this.acceptanceLoaded = true
+    if (!this.acceptancePath || !existsSync(this.acceptancePath)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.acceptancePath, 'utf8')) as unknown
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+      const workspaces = (raw as Record<string, unknown>).workspaces
+      if (!workspaces || typeof workspaces !== 'object' || Array.isArray(workspaces)) return
+      for (const [rootKey, docs] of Object.entries(workspaces as Record<string, unknown>)) {
+        if (!docs || typeof docs !== 'object' || Array.isArray(docs)) continue
+        const map = new Map<string, AcceptanceRecord>()
+        for (const [docPath, value] of Object.entries(docs as Record<string, unknown>)) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+          const record = value as Record<string, unknown>
+          if (typeof record.hash === 'string' && typeof record.acceptedAt === 'string') {
+            map.set(docPath, { hash: record.hash, acceptedAt: record.acceptedAt })
+          }
+        }
+        if (map.size > 0) this.acceptanceByWorkspace.set(rootKey, map)
+      }
+    } catch {
+      /* ignore corrupt acceptance state; documents simply appear unaccepted */
+    }
+  }
+
+  private acceptanceForWorkspace(): Map<string, AcceptanceRecord> {
+    this.loadAcceptanceStore()
+    const key = acceptanceStoreKey(this.root)
+    let map = this.acceptanceByWorkspace.get(key)
+    if (!map) {
+      map = new Map<string, AcceptanceRecord>()
+      this.acceptanceByWorkspace.set(key, map)
+    }
+    return map
+  }
+
+  private async saveAcceptanceStore(): Promise<void> {
+    if (!this.acceptancePath) return
+    const workspaces: Record<string, Record<string, AcceptanceRecord>> = {}
+    for (const [rootKey, map] of [...this.acceptanceByWorkspace.entries()].sort(([a], [b]) =>
+      a.localeCompare(b)
+    )) {
+      if (map.size === 0) continue
+      const docs: Record<string, AcceptanceRecord> = {}
+      for (const [docPath, record] of [...map.entries()].sort(([a], [b]) =>
+        a.localeCompare(b)
+      )) {
+        docs[docPath] = record
+      }
+      workspaces[rootKey] = docs
+    }
+    const payload = { version: 1, workspaces }
+    await mkdir(path.dirname(this.acceptancePath), { recursive: true })
+    const tmp = `${this.acceptancePath}.mia-tmp-${process.pid}-${Date.now()}`
+    await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
+    await rename(tmp, this.acceptancePath)
+  }
+
+  setApplyStateListener(listener: ((state: OpenSpecApplyState) => void) | null): void {
+    this.applyListener = listener
+  }
+
+  getApplyState(): OpenSpecApplyState {
+    if (this.recheckFailedApplyState(false)) this.emitApplyState()
+    return cloneApplyState(this.applyState)
+  }
+
+  private emitApplyState(): void {
+    try {
+      this.applyListener?.(cloneApplyState(this.applyState))
+    } catch {
+      /* listener errors must not break the apply process */
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.applyOutputTimer) {
+      clearTimeout(this.applyOutputTimer)
+      this.applyOutputTimer = null
+    }
+    if (this.applyKillTimer) {
+      clearTimeout(this.applyKillTimer)
+      this.applyKillTimer = null
+    }
+    const child = this.applyChild
+    this.applyChild = null
+    if (child) this.signalApplyTree(child, 'SIGTERM')
+  }
+
+  private signalApplyTree(child: ChildProcess, signal: NodeJS.Signals): void {
+    const pid = child.pid
+    if (!pid) return
+    if (process.platform === 'win32') {
+      if (signal === 'SIGKILL') {
+        try {
+          spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
+        } catch {
+          /* ignore */
+        }
+      }
+      try {
+        child.kill(signal)
+      } catch {
+        /* already exited */
+      }
+      return
+    }
+    try {
+      process.kill(-pid, signal)
+    } catch {
+      try {
+        child.kill(signal)
+      } catch {
+        /* already exited */
+      }
+    }
+  }
+
+  private requireRoot(): string {
+    if (!this.root) throw new OpenSpecError('找不到 OpenSpec 工作區（openspec/changes）', 'NO_WORKSPACE')
+    return this.root
+  }
+
+  private async withChangeLock<T>(change: string, task: () => Promise<T>): Promise<T> {
+    const key = `${this.root ?? ''}:${change}`
+    const previous = this.locks.get(key) ?? Promise.resolve()
+    let release!: () => void
+    const current = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const chain = previous.then(() => current)
+    this.locks.set(key, chain)
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+      if (this.locks.get(key) === chain) this.locks.delete(key)
+    }
+  }
+
+  private async changeDir(change: string, archived = false): Promise<{ rootReal: string; changesRoot: string; dir: string; workspacePath: string }> {
+    const rootReal = await realpath(this.requireRoot()).catch(() => null)
+    if (!rootReal) throw new OpenSpecError('OpenSpec 工作區不存在', 'NO_WORKSPACE')
+    const changesRoot = await realpath(path.join(rootReal, 'openspec', 'changes')).catch(() => null)
+    if (!changesRoot) throw new OpenSpecError('找不到 openspec/changes', 'NO_WORKSPACE')
+    const base = archived ? path.join(changesRoot, 'archive') : changesRoot
+    const candidate = path.join(base, change)
+    const stat = await lstat(candidate).catch(() => null)
+    if (!stat) throw new OpenSpecError(`找不到 change：${change}`, 'CHANGE_NOT_FOUND')
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new OpenSpecError(`change 不是有效的目錄：${change}`, 'INVALID_CHANGE')
+    }
+    const resolved = await realpath(candidate).catch(() => null)
+    if (!resolved || path.dirname(resolved) !== base) {
+      throw new OpenSpecError(`change 不在 openspec/changes 內：${change}`, 'INVALID_CHANGE')
+    }
+    const workspacePath = archived
+      ? `openspec/changes/archive/${path.basename(base)}/${change}`.replace(/\/archive\/$/, '/archive')
+      : `openspec/changes/${change}`
+    return { rootReal, changesRoot, dir: resolved, workspacePath }
+  }
+
+  private async buildChangeSummary(
+    rootReal: string,
+    name: string,
+    archived: boolean,
+    archiveDate: string | null,
+    listed: ListedChange | undefined,
+    validation: ValidateInfo | undefined,
+    cliAvailable: boolean,
+    cliMessage: string | null
+  ): Promise<OpenSpecChangeSummary> {
+    const changesRoot = path.join(rootReal, 'openspec', 'changes')
+    const dir = archived
+      ? path.join(changesRoot, 'archive', name)
+      : path.join(changesRoot, name)
+    const workspacePath = archived
+      ? `openspec/changes/archive/${name}`
+      : `openspec/changes/${name}`
+    const relPrefix = archived ? `openspec/changes/archive/${name}` : `openspec/changes/${name}`
+
+    const files = (await listFilesRecursive(dir)).filter((file) => file.toLowerCase().endsWith('.md')).sort()
+    const documents: OpenSpecDocumentInfo[] = []
+    for (const file of files) {
+      const base = path.posix.basename(file)
+      const kind = docKindFromName(base, file)
+      const relPath = `${relPrefix}/${file}`
+      documents.push({
+        path: relPath,
+        name: base,
+        kind,
+        title: docTitle({ name: base, path: relPath, kind })
+      })
+    }
+    sortDocumentInfos(documents)
+
+    const proposal = files.includes('proposal.md')
+      ? await readFile(path.join(dir, 'proposal.md'), 'utf8').catch(() => null)
+      : null
+    const tasksText = files.includes('tasks.md')
+      ? await readFile(path.join(dir, 'tasks.md'), 'utf8').catch(() => null)
+      : null
+    const parsedTasks = tasksText ? scanOpenSpecTasks(tasksText) : []
+    const localCompleted = parsedTasks.filter((task) => task.checked).length
+    const localTotal = parsedTasks.length
+    const totalTasks = listed ? listed.totalTasks : localTotal
+    const completedTasks = listed ? listed.completedTasks : localCompleted
+    const remainingTasks = parsedTasks.filter((task) => !task.checked).map((task) => task.text)
+
+    const specDeltas: OpenSpecSpecDeltaInfo[] = []
+    for (const doc of documents.filter((item) => item.kind === 'spec')) {
+      const abs = path.join(dir, doc.path.slice(relPrefix.length + 1))
+      const content = await readFile(abs, 'utf8').catch(() => '')
+      const counts = countRequirementsBySection(content)
+      const normalized = doc.path.replace(/\\/g, '/')
+      const marker = '/specs/'
+      const idx = normalized.indexOf(marker)
+      const after = idx >= 0 ? normalized.slice(idx + marker.length) : doc.name
+      const capParts = after.split('/')
+      specDeltas.push({
+        capability: capParts.length > 1 ? capParts.slice(0, -1).join('/') : doc.title.replace(/^Spec · /, ''),
+        path: doc.path,
+        ...counts
+      })
+    }
+    specDeltas.sort((a, b) => a.capability.localeCompare(b.capability))
+
+    let archiveBlocked = false
+    const archiveBlockers: string[] = []
+    if (!archived) {
+      if (!(totalTasks > 0 && completedTasks === totalTasks)) {
+        archiveBlocked = true
+        archiveBlockers.push(
+          totalTasks > 0
+            ? `tasks 尚未完成：${completedTasks}/${totalTasks}`
+            : '找不到 tasks.md（0/0），無法歸檔'
+        )
+      }
+      if (!cliAvailable) {
+        archiveBlocked = true
+        archiveBlockers.push(`無法執行 openspec CLI：${cliMessage ?? '找不到 openspec 指令'}`)
+      } else if (!validation) {
+        archiveBlocked = true
+        archiveBlockers.push('無法取得 validate 結果，請重新整理確認')
+      } else if (!validation.valid) {
+        archiveBlocked = true
+        archiveBlockers.push(`validate 失敗：${validation.message}`)
+      }
+      const prerequisiteBlockers = await this.collectPrerequisiteBlockers(rootReal, name)
+      if (prerequisiteBlockers.length > 0) {
+        archiveBlocked = true
+        archiveBlockers.push(
+          `前置 change 尚未完成：${prerequisiteBlockers
+            .map((blocker) => `${blocker.change}（${blocker.reason}）`)
+            .join('；')}`
+        )
+      }
+    }
+
+    let status: OpenSpecChangeSummary['status']
+    if (archived) status = 'archived'
+    else if (totalTasks <= 0) status = 'no-tasks'
+    else if (completedTasks >= totalTasks) status = 'complete'
+    else status = 'in-progress'
+
+    return {
+      name,
+      archived,
+      archiveDate,
+      workspacePath,
+      title: name,
+      summary: extractSummary(proposal),
+      documents,
+      specDeltas,
+      completedTasks,
+      totalTasks,
+      remainingTasks,
+      status,
+      validateValid: archived ? true : validation ? validation.valid : cliAvailable ? null : false,
+      validationMessage: archived ? '已歸檔' : validation?.message ?? (cliAvailable ? '' : cliMessage ?? ''),
+      archiveBlocked,
+      archiveBlockers
+    }
+  }
+
+  async overview(): Promise<OpenSpecOverview> {
+    const generatedAt = new Date().toISOString()
+    if (!this.root) {
+      return {
+        workspaceRoot: null,
+        workspaceFound: false,
+        changes: [],
+        archived: [],
+        specs: [],
+        generatedAt,
+        cliAvailable: false,
+        cliMessage: '找不到 OpenSpec 工作區（openspec/changes）'
+      }
+    }
+    const rootReal = await realpath(this.root).catch(() => null)
+    if (!rootReal) {
+      return {
+        workspaceRoot: this.root,
+        workspaceFound: false,
+        changes: [],
+        archived: [],
+        specs: [],
+        generatedAt,
+        cliAvailable: false,
+        cliMessage: 'OpenSpec 工作區不存在'
+      }
+    }
+    const changesRoot = path.join(rootReal, 'openspec', 'changes')
+    const activeNames = (await readdir(changesRoot, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && entry.name !== 'archive')
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
+    const archiveRoot = path.join(changesRoot, 'archive')
+    const archivedNames = (await readdir(archiveRoot, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.'))
+      .map((entry) => entry.name)
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true, sensitivity: 'base' }))
+
+    let cliAvailable = true
+    let cliMessage: string | null = null
+    let listed = new Map<string, ListedChange>()
+    let validation = new Map<string, ValidateInfo>()
+    try {
+      const { stdout } = await runOpenspec(rootReal, ['list', '--json'])
+      listed = parseListedChanges(stdout)
+    } catch (error) {
+      cliAvailable = false
+      cliMessage = error instanceof OpenspecCommandError
+        ? commandErrorDetail(error, error.stdout, error.stderr)
+        : error instanceof Error
+          ? error.message
+          : String(error)
+    }
+    if (cliAvailable) {
+      try {
+        const { stdout } = await runOpenspec(rootReal, ['validate', '--changes', '--strict', '--json'])
+        validation = parseValidateItems(stdout)
+      } catch (error) {
+        if (error instanceof OpenspecCommandError) {
+          validation = parseValidateItems(error.stdout)
+          if (validation.size === 0) {
+            cliMessage = commandErrorDetail(error, error.stdout, error.stderr)
+          }
+        } else {
+          cliMessage = error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+
+    const changes: OpenSpecChangeSummary[] = []
+    for (const name of activeNames) {
+      changes.push(
+        await this.buildChangeSummary(
+          rootReal,
+          name,
+          false,
+          null,
+          listed.get(name),
+          validation.get(name),
+          cliAvailable,
+          cliAvailable ? null : cliMessage
+        )
+      )
+    }
+    const archived: OpenSpecChangeSummary[] = []
+    for (const folder of archivedNames) {
+      const match = /^(\d{4}-\d{2}-\d{2})-(.+)$/.exec(folder)
+      const date = match ? match[1] : null
+      archived.push(
+        await this.buildChangeSummary(rootReal, folder, true, date, undefined, { valid: true, message: '' }, true, null)
+      )
+    }
+
+    const specsRoot = path.join(rootReal, 'openspec', 'specs')
+    const specs = (await readdir(specsRoot, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.'))
+      .map((entry) => entry.name)
+      .filter((name) => existsSync(path.join(specsRoot, name, 'spec.md')))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
+
+    return {
+      workspaceRoot: rootReal,
+      workspaceFound: true,
+      changes,
+      archived,
+      specs,
+      generatedAt,
+      cliAvailable,
+      cliMessage
+    }
+  }
+
+  async readDocument(relativePath: string): Promise<OpenSpecDocument> {
+    const rootReal = await realpath(this.requireRoot()).catch(() => null)
+    if (!rootReal) throw new OpenSpecError('OpenSpec 工作區不存在', 'NO_WORKSPACE')
+    const normalized = relativePath.replace(/\\/g, '/')
+    if (
+      normalized === '' ||
+      normalized.startsWith('/') ||
+      normalized.split('/').includes('..') ||
+      !normalized.startsWith('openspec/changes/') ||
+      !normalized.toLowerCase().endsWith('.md')
+    ) {
+      throw new OpenSpecError('無效的 OpenSpec 文件路徑', 'INVALID_PATH')
+    }
+    const changesRoot = await realpath(path.join(rootReal, 'openspec', 'changes')).catch(() => null)
+    if (!changesRoot) throw new OpenSpecError('找不到 openspec/changes', 'NO_WORKSPACE')
+    const candidate = path.join(rootReal, ...normalized.split('/'))
+    const stat = await lstat(candidate).catch(() => null)
+    if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+      throw new OpenSpecError(`找不到文件：${normalized}`, 'DOC_NOT_FOUND')
+    }
+    const resolvedCandidate = await realpath(candidate).catch(() => null)
+    if (!resolvedCandidate || !resolvedCandidate.startsWith(`${changesRoot}${path.sep}`)) {
+      throw new OpenSpecError('無效的 OpenSpec 文件路徑', 'INVALID_PATH')
+    }
+    if (stat.size > MAX_DOCUMENT_BYTES) {
+      throw new OpenSpecError('文件過大，無法顯示', 'DOC_TOO_LARGE')
+    }
+    const content = await readFile(candidate, 'utf8')
+    const name = path.posix.basename(normalized)
+    const kind = docKindFromName(name, normalized)
+    const hash = sha256(content)
+    return {
+      path: normalized,
+      name,
+      kind,
+      title: docTitle({ name, path: normalized, kind }),
+      content,
+      hash,
+      tasks: kind === 'tasks' ? scanOpenSpecTasks(content) : []
+    }
+  }
+
+  private async buildAcceptanceChange(
+    rootReal: string,
+    summary: OpenSpecChangeSummary
+  ): Promise<OpenSpecAcceptanceChange | null> {
+    const changeDirAbs = path.join(rootReal, ...summary.workspacePath.split('/'))
+    const tasksContent = await readFile(path.join(changeDirAbs, 'tasks.md'), 'utf8').catch(
+      () => null
+    )
+    const parsedTasks = tasksContent ? scanOpenSpecTasks(tasksContent) : []
+    const acceptanceTask = parsedTasks.find((task) => task.acceptance) ?? null
+    if (!acceptanceTask) return null
+
+    const acceptance = this.acceptanceForWorkspace()
+    const documents: OpenSpecAcceptanceDocument[] = []
+    for (const doc of summary.documents) {
+      const content = await readFile(
+        path.join(rootReal, ...doc.path.split('/')),
+        'utf8'
+      ).catch(() => null)
+      if (content === null) continue
+      const hash = sha256(content)
+      const record = acceptance.get(doc.path)
+      const accepted = record?.hash === hash
+      documents.push({
+        path: doc.path,
+        name: doc.name,
+        kind: doc.kind,
+        title: doc.title,
+        hash,
+        accepted,
+        acceptedAt: accepted && record ? record.acceptedAt : null
+      })
+    }
+
+    const totalDocuments = documents.length
+    const acceptedCount = documents.filter((doc) => doc.accepted).length
+    const allDocumentsAccepted = totalDocuments > 0 && acceptedCount === totalDocuments
+    const manualAcceptancePassed = allDocumentsAccepted && acceptanceTask.checked
+    const archiveBlockers = [...summary.archiveBlockers]
+    if (!allDocumentsAccepted) {
+      archiveBlockers.unshift(
+        `尚有 ${totalDocuments - acceptedCount}/${totalDocuments} 份驗收文件未通過`
+      )
+    } else if (!acceptanceTask.checked) {
+      archiveBlockers.unshift('人工驗收任務尚未勾選')
+    }
+    const archiveReady =
+      manualAcceptancePassed &&
+      !summary.archiveBlocked &&
+      summary.totalTasks > 0 &&
+      summary.completedTasks >= summary.totalTasks &&
+      summary.validateValid === true
+
+    return {
+      name: summary.name,
+      workspacePath: summary.workspacePath,
+      title: summary.title,
+      summary: summary.summary,
+      documents,
+      acceptedCount,
+      totalDocuments,
+      allDocumentsAccepted,
+      acceptanceTask: {
+        line: acceptanceTask.line,
+        checked: acceptanceTask.checked,
+        text: acceptanceTask.text
+      },
+      manualAcceptancePassed,
+      completedTasks: summary.completedTasks,
+      totalTasks: summary.totalTasks,
+      validateValid: summary.validateValid,
+      validationMessage: summary.validationMessage,
+      archiveReady,
+      archiveBlocked: archiveBlockers.length > 0,
+      archiveBlockers
+    }
+  }
+
+  async acceptanceOverview(): Promise<OpenSpecAcceptanceOverview> {
+    const generatedAt = new Date().toISOString()
+    const base = await this.overview()
+    if (!base.workspaceFound || !base.workspaceRoot) {
+      return {
+        workspaceRoot: base.workspaceRoot,
+        workspaceFound: false,
+        changes: [],
+        generatedAt,
+        cliAvailable: base.cliAvailable,
+        cliMessage: base.cliMessage
+      }
+    }
+    const changes: OpenSpecAcceptanceChange[] = []
+    for (const summary of base.changes) {
+      const change = await this.buildAcceptanceChange(base.workspaceRoot, summary)
+      if (change) changes.push(change)
+    }
+    return {
+      workspaceRoot: base.workspaceRoot,
+      workspaceFound: true,
+      changes,
+      generatedAt,
+      cliAvailable: base.cliAvailable,
+      cliMessage: base.cliMessage
+    }
+  }
+
+  async setDocumentAcceptance(
+    input: OpenSpecSetDocumentAcceptanceInput
+  ): Promise<OpenSpecSetDocumentAcceptanceResult> {
+    validateChangeName(input.change)
+    if (typeof input.path !== 'string' || input.path.trim() === '' || input.path.length > 1024) {
+      throw new OpenSpecError('缺少或無效的文件路徑', 'INVALID_PATH')
+    }
+    if (typeof input.accepted !== 'boolean' || typeof input.baseHash !== 'string' || input.baseHash === '') {
+      throw new OpenSpecError('無效的驗收參數', 'VALIDATION_ERROR')
+    }
+    const normalized = input.path.replace(/\\/g, '/')
+    const prefix = `openspec/changes/${input.change}/`
+    if (
+      !normalized.startsWith(prefix) ||
+      normalized === prefix ||
+      normalized.split('/').includes('..') ||
+      !normalized.toLowerCase().endsWith('.md')
+    ) {
+      throw new OpenSpecError('無效的 OpenSpec 文件路徑', 'INVALID_PATH')
+    }
+    return await this.withChangeLock(input.change, async () => {
+      await this.changeDir(input.change)
+      const document = await this.readDocument(normalized)
+      if (document.hash !== input.baseHash) {
+        throw new OpenSpecError('文件已變更，請重新載入後再驗收', 'DOC_CHANGED')
+      }
+      const acceptance = this.acceptanceForWorkspace()
+      if (input.accepted) {
+        acceptance.set(normalized, { hash: document.hash, acceptedAt: new Date().toISOString() })
+      } else {
+        acceptance.delete(normalized)
+      }
+      await this.saveAcceptanceStore()
+
+      let overview = await this.acceptanceOverview()
+      let entry = overview.changes.find((change) => change.name === input.change) ?? null
+      if (entry?.acceptanceTask) {
+        const shouldCheck =
+          input.accepted && entry.allDocumentsAccepted && !entry.acceptanceTask.checked
+        const shouldUncheck =
+          !input.accepted && !entry.allDocumentsAccepted && entry.acceptanceTask.checked
+        if (shouldCheck || shouldUncheck) {
+          const file = await this.readTasksFile(input.change)
+          const next = replaceTaskCheckbox(file.content, entry.acceptanceTask.line, shouldCheck)
+          await this.writeTasksFile(file.tasksPath, next)
+          // Checking/unchecking [使用者驗收] updates tasks.md itself; keep an
+          // existing acceptance record for tasks.md aligned with its new hash.
+          const tasksKey = `openspec/changes/${input.change}/tasks.md`
+          const existingTasks = acceptance.get(tasksKey)
+          if (existingTasks) {
+            acceptance.set(tasksKey, {
+              hash: sha256(next),
+              acceptedAt: existingTasks.acceptedAt
+            })
+            await this.saveAcceptanceStore()
+          }
+          overview = await this.acceptanceOverview()
+          entry = overview.changes.find((change) => change.name === input.change) ?? null
+        }
+      }
+      return {
+        overview,
+        change: input.change,
+        path: normalized,
+        accepted: input.accepted,
+        manualAcceptancePassed: entry?.manualAcceptancePassed ?? false,
+        archiveReady: entry?.archiveReady ?? false
+      }
+    })
+  }
+
+  private async readTasksFile(change: string): Promise<{ dir: string; tasksPath: string; content: string; hash: string }> {
+    const { dir } = await this.changeDir(change)
+    const tasksPath = path.join(dir, 'tasks.md')
+    const stat = await lstat(tasksPath).catch(() => null)
+    if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+      throw new OpenSpecError(`找不到 tasks.md：${change}`, 'TASKS_NOT_FOUND')
+    }
+    const content = await readFile(tasksPath, 'utf8')
+    return { dir, tasksPath, content, hash: sha256(content) }
+  }
+
+  private async writeTasksFile(tasksPath: string, content: string): Promise<void> {
+    const tmp = `${tasksPath}.mia-tmp-${process.pid}-${Date.now()}`
+    await writeFile(tmp, content, 'utf8')
+    await rename(tmp, tasksPath)
+  }
+
+  async toggleTask(input: OpenSpecTaskToggleInput): Promise<OpenSpecTaskToggleResult> {
+    validateChangeName(input.change)
+    if (!Number.isInteger(input.line) || input.line < 1) {
+      throw new OpenSpecError('無效的任務行號', 'VALIDATION_ERROR')
+    }
+    if (typeof input.checked !== 'boolean' || typeof input.baseHash !== 'string') {
+      throw new OpenSpecError('無效的任務切換參數', 'VALIDATION_ERROR')
+    }
+    return await this.withChangeLock(input.change, async () => {
+      const file = await this.readTasksFile(input.change)
+      if (file.hash !== input.baseHash) {
+        throw new OpenSpecError('tasks.md 已變更，請重新載入後再試', 'TASKS_CHANGED')
+      }
+      const next = replaceTaskCheckbox(file.content, input.line, input.checked)
+      await this.writeTasksFile(file.tasksPath, next)
+      const verify = await readFile(file.tasksPath, 'utf8')
+      return {
+        change: input.change,
+        content: verify,
+        hash: sha256(verify),
+        tasks: scanOpenSpecTasks(verify)
+      }
+    })
+  }
+
+  async setAllTasks(input: OpenSpecSetAllTasksInput): Promise<OpenSpecTaskToggleResult> {
+    validateChangeName(input.change)
+    if (typeof input.checked !== 'boolean' || typeof input.baseHash !== 'string') {
+      throw new OpenSpecError('無效的任務設定參數', 'VALIDATION_ERROR')
+    }
+    return await this.withChangeLock(input.change, async () => {
+      const file = await this.readTasksFile(input.change)
+      if (file.hash !== input.baseHash) {
+        throw new OpenSpecError('tasks.md 已變更，請重新載入後再試', 'TASKS_CHANGED')
+      }
+      const next = replaceAllTaskCheckboxes(file.content, input.checked)
+      await this.writeTasksFile(file.tasksPath, next)
+      const verify = await readFile(file.tasksPath, 'utf8')
+      return {
+        change: input.change,
+        content: verify,
+        hash: sha256(verify),
+        tasks: scanOpenSpecTasks(verify)
+      }
+    })
+  }
+
+  private async readDeclaredDependencies(rootReal: string, change: string): Promise<string[]> {
+    const metadataPath = path.join(rootReal, 'openspec', 'changes', change, '.openspec.yaml')
+    const content = await readFile(metadataPath, 'utf8').catch(() => null)
+    if (!content) return []
+    try {
+      const parsed = parseYaml(content) as unknown
+      if (!isRecord(parsed)) return []
+      for (const key of [
+        'x-mia-dependsOn',
+        'x-mia-depends_on',
+        'x-dependsOn',
+        'dependsOn',
+        'depends_on'
+      ]) {
+        if (key in parsed) return normalizeDependencyNames(parsed[key])
+      }
+    } catch {
+      /* malformed metadata adds no dependencies */
+    }
+    return []
+  }
+
+  private async prerequisiteBlockerReason(
+    rootReal: string,
+    dependency: string
+  ): Promise<string | null> {
+    if (
+      dependency === '' ||
+      dependency === '.' ||
+      dependency === '..' ||
+      dependency === 'archive' ||
+      /[\s/\\\0]/.test(dependency)
+    ) {
+      return '依賴 change 名稱無效'
+    }
+    const changesRoot = path.join(rootReal, 'openspec', 'changes')
+    const archiveRoot = path.join(changesRoot, 'archive')
+    const archivedEntries = await readdir(archiveRoot, { withFileTypes: true }).catch(() => [])
+    for (const entry of archivedEntries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue
+      const match = /^\d{4}-\d{2}-\d{2}-(.+)$/.exec(entry.name)
+      const archivedName = match ? match[1] : entry.name
+      if (archivedName === dependency) return null
+    }
+    const dependencyDir = path.join(changesRoot, dependency)
+    const stat = await lstat(dependencyDir).catch(() => null)
+    if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) {
+      return '找不到前置 change（尚未建立或已歸檔）'
+    }
+    const tasksPath = path.join(dependencyDir, 'tasks.md')
+    const tasksStat = await lstat(tasksPath).catch(() => null)
+    if (!tasksStat || tasksStat.isSymbolicLink() || !tasksStat.isFile()) return '缺少 tasks.md'
+    const content = await readFile(tasksPath, 'utf8').catch(() => null)
+    if (content === null) return '無法讀取 tasks.md'
+    const tasks = scanOpenSpecTasks(content)
+    if (tasks.length === 0) return 'tasks.md 沒有可驗證的任務'
+    const completed = tasks.filter((task) => task.checked).length
+    if (completed < tasks.length) return `尚未完成（${completed}/${tasks.length} 項）`
+    return null
+  }
+
+  private async collectPrerequisiteBlockers(
+    rootReal: string,
+    change: string
+  ): Promise<OpenSpecApplyBlocker[]> {
+    const dependencies = await this.readDeclaredDependencies(rootReal, change)
+    const blockers: OpenSpecApplyBlocker[] = []
+    for (const dependency of dependencies) {
+      if (dependency === change) {
+        blockers.push({ change: dependency, reason: '不可依賴自身' })
+        continue
+      }
+      const reason = await this.prerequisiteBlockerReason(rootReal, dependency)
+      if (reason) blockers.push({ change: dependency, reason })
+    }
+    return blockers
+  }
+
+  async preflightApply(change: string): Promise<OpenSpecApplyPreflight> {
+    validateChangeName(change)
+    const { rootReal } = await this.changeDir(change)
+    const file = await this.readTasksFile(change)
+    const tasks = scanOpenSpecTasks(file.content)
+    if (tasks.length === 0) {
+      throw new OpenSpecError(`找不到可套用的 tasks：${change}`, 'TASKS_NOT_FOUND')
+    }
+    const remaining = tasks.filter((task) => !task.checked && !task.acceptance)
+    if (remaining.length === 0) {
+      const pendingAcceptance = tasks.some((task) => !task.checked && task.acceptance)
+      throw new OpenSpecError(
+        pendingAcceptance
+          ? '所有實作任務已完成，等待使用者驗收'
+          : '所有實作任務已完成',
+        'NOTHING_TO_APPLY'
+      )
+    }
+    const blockers = await this.collectPrerequisiteBlockers(rootReal, change)
+    return {
+      change,
+      canApply: blockers.length === 0,
+      blockers,
+      remainingTasks: remaining.map((task) => task.text)
+    }
+  }
+
+  cancelApply(): OpenSpecApplyState {
+    const child = this.applyChild
+    if (!child || this.applyState.status !== 'running') return this.getApplyState()
+    if (!this.applyCancelRequested) {
+      this.applyCancelRequested = true
+      this.applyState = {
+        ...this.applyState,
+        cancelling: true,
+        message: '正在取消 Apply…'
+      }
+      this.emitApplyState()
+      this.signalApplyTree(child, 'SIGTERM')
+      if (!this.applyKillTimer) {
+        this.applyKillTimer = setTimeout(() => {
+          this.applyKillTimer = null
+          if (this.applyChild && this.applyCancelRequested) {
+            this.signalApplyTree(child, 'SIGKILL')
+          }
+        }, 1800)
+        this.applyKillTimer.unref?.()
+      }
+    }
+    return cloneApplyState(this.applyState)
+  }
+
+  async apply(change: string): Promise<OpenSpecApplyState> {
+    validateChangeName(change)
+    const { rootReal } = await this.changeDir(change)
+    if (this.applyChild && this.applyState.status === 'running') {
+      throw new OpenSpecError(
+        `已有 Apply 正在執行：${this.applyState.change ?? '未知 change'}`,
+        'APPLY_IN_PROGRESS'
+      )
+    }
+    const file = await this.readTasksFile(change)
+    const tasks = scanOpenSpecTasks(file.content)
+    if (tasks.length === 0) {
+      throw new OpenSpecError(`找不到可套用的 tasks：${change}`, 'TASKS_NOT_FOUND')
+    }
+    const remaining = tasks.filter((task) => !task.checked && !task.acceptance)
+    if (remaining.length === 0) {
+      const pendingAcceptance = tasks.some((task) => !task.checked && task.acceptance)
+      throw new OpenSpecError(
+        pendingAcceptance
+          ? '所有實作任務已完成，等待使用者驗收'
+          : '所有實作任務已完成',
+        'NOTHING_TO_APPLY'
+      )
+    }
+    const blockers = await this.collectPrerequisiteBlockers(rootReal, change)
+    if (blockers.length > 0) {
+      throw new OpenSpecError(
+        `無法套用 ${change}：前置 change 尚未完成：${blockers
+          .map((blocker) => `${blocker.change}（${blocker.reason}）`)
+          .join('；')}`,
+        'PREREQUISITE_INCOMPLETE'
+      )
+    }
+    const binary = await resolveOpencodeBinary()
+    const prompt = buildApplyPrompt(
+      change,
+      remaining.map((task) => task.text)
+    )
+    const startedAtMs = Date.now()
+    const startedAt = new Date(startedAtMs).toISOString()
+    const recorder = createApplyTraceRecorder(startedAtMs, rootReal)
+    this.applyCancelRequested = false
+    this.lastApplyCheckFingerprint = null
+    if (this.applyKillTimer) {
+      clearTimeout(this.applyKillTimer)
+      this.applyKillTimer = null
+    }
+    this.applyState = {
+      change,
+      status: 'running',
+      startedAt,
+      finishedAt: null,
+      message: `套用 ${remaining.length} 項實作任務中…`,
+      outputTail: '',
+      cancelling: false,
+      trace: recorder.snapshot(startedAtMs),
+      checks: []
+    }
+
+    let child: ChildProcess
+    try {
+      child = spawn(
+        binary,
+        ['run', '--auto', '--format', 'json', '--title', `Apply ${change}`, prompt],
+        {
+          cwd: rootReal,
+          env: buildOpencodeEnv(binary),
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32'
+        }
+      )
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? `無法啟動 OpenCode CLI：${error.message}`
+          : '無法啟動 OpenCode CLI'
+      const finishedAt = new Date().toISOString()
+      recorder.finish('failed', Date.now(), {
+        status: 'failed',
+        detail: message,
+        startMs: Date.now(),
+        endMs: Date.now()
+      })
+      this.applyState = {
+        ...this.applyState,
+        status: 'failed',
+        finishedAt,
+        message,
+        cancelling: false,
+        trace: recorder.snapshot(),
+        checks: this.appendApplyCheck(
+          this.applyState,
+          { checkedAt: finishedAt, status: 'failed', message },
+          true
+        )
+      }
+      this.lastApplyCheckFingerprint = `${this.currentTasksFingerprint(change)}:failed`
+      this.persistApplyFailure(this.applyState)
+      this.emitApplyState()
+      throw new OpenSpecError(message, 'APPLY_START_FAILED')
+    }
+    this.applyChild = child
+    this.emitApplyState()
+
+    let settled = false
+    let stdoutBuffer = ''
+    let lastAssistantReport = ''
+    const clearOutputTimer = (): void => {
+      if (this.applyOutputTimer) {
+        clearTimeout(this.applyOutputTimer)
+        this.applyOutputTimer = null
+      }
+    }
+    const clearKillTimer = (): void => {
+      if (this.applyKillTimer) {
+        clearTimeout(this.applyKillTimer)
+        this.applyKillTimer = null
+      }
+    }
+    const scheduleEmit = (): void => {
+      if (this.applyOutputTimer) return
+      this.applyOutputTimer = setTimeout(() => {
+        this.applyOutputTimer = null
+        if (this.disposed || this.applyState.status !== 'running') return
+        this.applyState = { ...this.applyState, trace: recorder.snapshot(Date.now()) }
+        this.emitApplyState()
+      }, 120)
+    }
+    const appendLog = (text: string): void => {
+      if (!text) return
+      this.applyState = {
+        ...this.applyState,
+        outputTail: `${this.applyState.outputTail}${text}`.slice(-8000)
+      }
+      scheduleEmit()
+    }
+    const handleStdoutLine = (line: string): void => {
+      const trimmed = line.trim()
+      if (!trimmed) return
+      const event = parseOpenCodeEventLine(trimmed)
+      if (event) {
+        const text = eventAssistantText(event)
+        if (text) lastAssistantReport = text
+        const summary = recorder.recordEvent(event, Date.now())
+        if (summary) appendLog(`${summary}\n`)
+        else scheduleEmit()
+      } else {
+        appendLog(`${trimmed}\n`)
+      }
+    }
+    const handleStdout = (chunk: unknown): void => {
+      const text = String(chunk ?? '')
+      if (!text) return
+      stdoutBuffer += text
+      let newlineIndex = stdoutBuffer.indexOf('\n')
+      while (newlineIndex >= 0) {
+        const line = stdoutBuffer.slice(0, newlineIndex).replace(/\r$/, '')
+        stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1)
+        handleStdoutLine(line)
+        newlineIndex = stdoutBuffer.indexOf('\n')
+      }
+      if (stdoutBuffer.length > 1024 * 1024) {
+        appendLog(`${stdoutBuffer.slice(-8000)}\n`)
+        stdoutBuffer = ''
+      }
+    }
+    const handleStderr = (chunk: unknown): void => {
+      const text = String(chunk ?? '')
+      if (text) appendLog(text)
+    }
+    const failApply = (message: string): void => {
+      if (settled) return
+      settled = true
+      this.applyChild = null
+      this.applyCancelRequested = false
+      clearOutputTimer()
+      clearKillTimer()
+      if (this.disposed) return
+      const now = Date.now()
+      const finishedAt = new Date(now).toISOString()
+      recorder.finish('failed', now, {
+        status: 'failed',
+        detail: message,
+        startMs: now,
+        endMs: now
+      })
+      this.applyState = {
+        ...this.applyState,
+        status: 'failed',
+        finishedAt,
+        message,
+        cancelling: false,
+        trace: recorder.snapshot(),
+        checks: this.appendApplyCheck(
+          this.applyState,
+          { checkedAt: finishedAt, status: 'failed', message },
+          true
+        )
+      }
+      this.lastApplyCheckFingerprint = `${this.currentTasksFingerprint(change)}:failed`
+      this.persistApplyFailure(this.applyState)
+      this.emitApplyState()
+    }
+    child.stdout?.on('data', handleStdout)
+    child.stderr?.on('data', handleStderr)
+    child.on('error', (error) => {
+      const notFound = (error as NodeJS.ErrnoException).code === 'ENOENT'
+      failApply(
+        notFound
+          ? '找不到 OpenCode CLI，請安裝 OpenCode 或設定 MIA_OPENCODE_BIN'
+          : `無法啟動 OpenCode CLI：${error.message}`
+      )
+    })
+    child.on('close', (code, signal) => {
+      if (settled) return
+      settled = true
+      this.applyChild = null
+      const closeMs = Date.now()
+      clearOutputTimer()
+      clearKillTimer()
+      if (stdoutBuffer.trim()) {
+        const rest = stdoutBuffer.trim()
+        stdoutBuffer = ''
+        const event = parseOpenCodeEventLine(rest)
+        if (event) {
+          const summary = recorder.recordEvent(event, closeMs)
+          if (summary) {
+            this.applyState = {
+              ...this.applyState,
+              outputTail: `${this.applyState.outputTail}${summary}\n`.slice(-8000)
+            }
+          }
+        } else {
+          this.applyState = {
+            ...this.applyState,
+            outputTail: `${this.applyState.outputTail}${rest}\n`.slice(-8000)
+          }
+        }
+      }
+      const cancelled = this.applyCancelRequested
+      this.applyCancelRequested = false
+      void (async () => {
+        if (this.disposed) return
+        let status: OpenSpecApplyState['status'] = 'failed'
+        let message = ''
+        let verifyStatus: OpenSpecApplySpanStatus = 'failed'
+        let verifyDetail = ''
+        let verifyStart = closeMs
+        let verifyEnd = closeMs
+        let traceStatus: OpenSpecApplySpanStatus = 'failed'
+        let remainingTaskDetails: OpenSpecApplyRemainingTask[] = []
+        if (cancelled) {
+          status = 'cancelled'
+          message = 'Apply 已取消'
+          verifyStatus = 'cancelled'
+          verifyDetail = '使用者已取消執行；保留目前已完成的任務進度'
+          verifyEnd = Date.now()
+          traceStatus = 'cancelled'
+        } else if (code === 0) {
+          verifyStart = Date.now()
+          const verify = await this.readTasksFile(change).catch(() => null)
+          if (!verify) {
+            status = 'failed'
+            message = 'Apply 結束但無法讀取 tasks.md'
+            verifyDetail = message
+          } else {
+            const after = scanOpenSpecTasks(verify.content)
+            const remainingAfterTasks = after.filter((task) => !task.checked && !task.acceptance)
+            const remainingAfter = remainingAfterTasks.length
+            if (remainingAfter > 0) {
+              status = 'failed'
+              message = `Apply 結束但仍有 ${remainingAfter} 項實作任務未完成`
+              verifyDetail = message
+              remainingTaskDetails = buildRemainingTaskDetails(after, lastAssistantReport)
+            } else {
+              status = 'completed'
+              message = 'Apply 完成，等待使用者驗收'
+              verifyStatus = 'completed'
+              verifyDetail = '所有實作任務已完成，等待使用者驗收'
+              traceStatus = 'completed'
+            }
+          }
+          verifyEnd = Date.now()
+        } else if (signal) {
+          status = 'failed'
+          message = `Apply 已中止（${signal}）`
+          verifyDetail = message
+          verifyEnd = Date.now()
+          traceStatus = 'failed'
+        } else {
+          const tail =
+            this.applyState.outputTail
+              .trim()
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .slice(-1)[0] ?? ''
+          message =
+            `Apply 失敗（exit ${code ?? 'unknown'}）${tail ? `：${tail}` : ''}`.slice(0, 500)
+          verifyDetail = message
+          verifyEnd = Date.now()
+          traceStatus = 'failed'
+        }
+        if (status === 'failed' && remainingTaskDetails.length === 0) {
+          const latestTasks = await this.readTasksFile(change).catch(() => null)
+          if (latestTasks) {
+            remainingTaskDetails = buildRemainingTaskDetails(
+              scanOpenSpecTasks(latestTasks.content),
+              lastAssistantReport
+            )
+          }
+        }
+        const finalAgentReport = lastAssistantReport.trim().slice(0, 6000)
+        if (this.disposed) return
+        recorder.finish(traceStatus, closeMs, {
+          status: verifyStatus,
+          detail: verifyDetail,
+          startMs: verifyStart,
+          endMs: verifyEnd
+        })
+        const nextApplyState: OpenSpecApplyState = {
+          ...this.applyState,
+          status,
+          finishedAt: new Date(Math.max(verifyEnd, closeMs)).toISOString(),
+          message,
+          cancelling: false,
+          trace: recorder.snapshot(Math.max(verifyEnd, closeMs))
+        }
+        if (status === 'failed') {
+          if (remainingTaskDetails.length > 0) nextApplyState.remainingTasks = remainingTaskDetails
+          if (finalAgentReport) nextApplyState.agentReport = finalAgentReport
+        } else {
+          delete nextApplyState.remainingTasks
+          delete nextApplyState.agentReport
+        }
+        if (status === 'failed' || status === 'completed') {
+          const checkStatus: OpenSpecApplyCheckStatus = status === 'completed' ? 'passed' : 'failed'
+          const checkedAt = nextApplyState.finishedAt ?? new Date().toISOString()
+          nextApplyState.checks = this.appendApplyCheck(
+            nextApplyState,
+            {
+              checkedAt,
+              status: checkStatus,
+              message: status === 'completed' ? verifyDetail || message : message,
+              ...(status === 'failed' && remainingTaskDetails.length > 0
+                ? { remainingTaskCount: remainingTaskDetails.length }
+                : {})
+            },
+            true
+          )
+          this.lastApplyCheckFingerprint = `${this.currentTasksFingerprint(change)}:${checkStatus}`
+        }
+        this.applyState = nextApplyState
+        this.persistApplyFailure(this.applyState)
+        this.emitApplyState()
+      })()
+    })
+    return cloneApplyState(this.applyState)
+  }
+
+  async archive(change: string): Promise<OpenSpecArchiveResult> {
+    validateChangeName(change)
+    const { rootReal } = await this.changeDir(change)
+    return await this.withChangeLock(change, async () => {
+      let listed: Map<string, ListedChange>
+      try {
+        const { stdout } = await runOpenspec(rootReal, ['list', '--json'])
+        listed = parseListedChanges(stdout)
+      } catch (error) {
+        throw new OpenSpecError(
+          error instanceof OpenspecCommandError
+            ? commandErrorDetail(error, error.stdout, error.stderr)
+            : error instanceof Error
+              ? error.message
+              : String(error),
+          'OPENSPEC_CLI_FAILED'
+        )
+      }
+      const entry = listed.get(change)
+      const completed = entry?.completedTasks ?? 0
+      const total = entry?.totalTasks ?? 0
+      if (!(total > 0 && completed === total)) {
+        throw new OpenSpecError(
+          total > 0
+            ? `tasks 尚未完成：${completed}/${total}，無法歸檔`
+            : '找不到 tasks（0/0），無法歸檔',
+          'TASKS_INCOMPLETE'
+        )
+      }
+      try {
+        await runOpenspec(rootReal, ['validate', change, '--strict', '--json'])
+      } catch (error) {
+        throw new OpenSpecError(
+          error instanceof OpenspecCommandError
+            ? commandErrorDetail(error, error.stdout, error.stderr) || 'openspec validate 執行失敗'
+            : error instanceof Error
+              ? error.message
+              : String(error),
+          'VALIDATE_FAILED'
+        )
+      }
+      const prerequisiteBlockers = await this.collectPrerequisiteBlockers(rootReal, change)
+      if (prerequisiteBlockers.length > 0) {
+        throw new OpenSpecError(
+          `前置 change 尚未完成：${prerequisiteBlockers
+            .map((blocker) => `${blocker.change}（${blocker.reason}）`)
+            .join('；')}`,
+          'PREREQUISITE_INCOMPLETE'
+        )
+      }
+      try {
+        await runOpenspec(rootReal, ['archive', change, '--yes', '--json'])
+      } catch (error) {
+        throw new OpenSpecError(
+          error instanceof OpenspecCommandError
+            ? commandErrorDetail(error, error.stdout, error.stderr) || 'openspec archive 執行失敗'
+            : error instanceof Error
+              ? error.message
+              : String(error),
+          'ARCHIVE_FAILED'
+        )
+      }
+      const archiveRoot = path.join(rootReal, 'openspec', 'changes', 'archive')
+      const entries = await readdir(archiveRoot, { withFileTypes: true }).catch(() => [])
+      const match = entries
+        .filter((item) => item.isDirectory() && item.name.endsWith(`-${change}`))
+        .map((item) => item.name)
+        .sort()
+        .reverse()[0]
+      const acceptance = this.acceptanceForWorkspace()
+      let changed = false
+      const prefix = `openspec/changes/${change}/`
+      for (const key of [...acceptance.keys()]) {
+        if (key.startsWith(prefix)) {
+          acceptance.delete(key)
+          changed = true
+        }
+      }
+      if (changed) await this.saveAcceptanceStore().catch(() => {})
+      return {
+        ok: true,
+        change,
+        archivedPath: match ? `openspec/changes/archive/${match}` : null
+      }
+    })
+  }
+}

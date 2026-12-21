@@ -2,8 +2,18 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EegMetadata, EegSignalRequest } from '../../src/shared/types'
+import type {
+  EegMetadata,
+  EegSignalRequest,
+  LibraryCatalog,
+  LibraryCategory,
+  LibraryPreviewKind,
+  LibrarySourceFolder
+} from '../../src/shared/types'
+import { useAppStore } from '../../src/renderer/src/store/app-store'
+import { useDicomStore } from '../../src/renderer/src/store/dicom-store'
 import { useEegStore } from '../../src/renderer/src/store/eeg-store'
+import { useLibraryStore } from '../../src/renderer/src/store/library-store'
 import { clickNav, renderHydratedApp } from './helpers/app'
 import {
   createMockMia,
@@ -11,6 +21,7 @@ import {
   installCanvasMock,
   installMia,
   removeMia,
+  sampleDicomMeta,
   sampleEegMeta,
   sampleEegSignal,
   samplePsd,
@@ -52,6 +63,180 @@ function labelsSinceLastClear(): string[] {
 function summaryValue(root: HTMLElement, label: string): string | null {
   const dt = Array.from(root.querySelectorAll('dt')).find((el) => el.textContent === label)
   return dt?.nextElementSibling?.textContent ?? null
+}
+
+function pickerSource(params: {
+  id: string
+  datasetId: string
+  title: string
+  records: Array<{
+    id: string
+    label: string
+    category: LibraryCategory
+    files: Array<{
+      id: string
+      name: string
+      category: LibraryCategory
+      previewKind: LibraryPreviewKind
+      localPath: string
+      present?: boolean
+    }>
+  }>
+}): LibrarySourceFolder {
+  const version = params.id.split('@')[1] ?? '1.0.0'
+  return {
+    id: params.id,
+    datasetId: params.datasetId,
+    version,
+    title: params.title,
+    provider: 'Test Provider',
+    sourceUrl: 'https://example.org',
+    sourceDoi: null,
+    licenseId: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    licenseAttribution: null,
+    licenseCitation: null,
+    tier: 'T1',
+    modality: null,
+    derived: false,
+    origin: 'legacy-v1',
+    sourceRegistryStatus: 'legacy_unregistered',
+    approval: {
+      present: true,
+      manifestSha256: 'a'.repeat(64),
+      approvalSha256: 'b'.repeat(64),
+      reviewedAt: null,
+      reviewNote: null,
+      approvedFor: {}
+    },
+    materialization: {
+      id: `legacy:${params.id}`,
+      status: 'available',
+      health: 'unverified',
+      rawPath: `/tmp/raw/${params.datasetId}/${version}`,
+      lockfilePath: `/tmp/lock/${params.datasetId}/${version}.json`,
+      lockfileModifiedAt: null,
+      fileCount: params.records.reduce((sum, record) => sum + record.files.length, 0),
+      totalBytes: 100,
+      migratedAt: '2026-12-21T00:00:00Z'
+    },
+    records: params.records.map((record) => ({
+      id: record.id,
+      label: record.label,
+      secondaryLabel: '',
+      category: record.category,
+      derived: false,
+      files: record.files.map((file) => ({
+        id: file.id,
+        relativePath: `${record.label}/${file.name}`,
+        name: file.name,
+        category: file.category,
+        previewKind: file.previewKind,
+        role: 'primary' as const,
+        format: file.name.split('.').pop()?.toUpperCase() ?? 'FILE',
+        sizeBytes: 100,
+        actualSha256: 'c'.repeat(64),
+        sourceSha256: null,
+        present: file.present ?? true,
+        sizeMatches: true,
+        localPath: file.localPath,
+        createdAt: null,
+        modifiedAt: null
+      }))
+    })),
+    activity: [],
+    lineage: { upstream: [], downstream: [] }
+  }
+}
+
+function pickerCatalog(): LibraryCatalog {
+  return {
+    generatedAt: '2026-12-21T00:00:00Z',
+    workspaceRoot: '/tmp/mia',
+    dataRoot: '/tmp/mia/var/mia-data',
+    registryPath: '/tmp/mia/var/mia-data/registry/registry.sqlite3',
+    warnings: [],
+    sources: [
+      pickerSource({
+        id: 'eegmmidb@1.0.0',
+        datasetId: 'eegmmidb',
+        title: 'EEGMMIDB',
+        records: [
+          {
+            id: 'eegmmidb@1.0.0:S001',
+            label: 'S001',
+            category: 'eeg',
+            files: [
+              {
+                id: 'eegmmidb@1.0.0:S001/S001R04.edf',
+                name: 'S001R04.edf',
+                category: 'eeg',
+                previewKind: 'eeg',
+                localPath: '/tmp/mia/var/mia-data/raw/eegmmidb/1.0.0/S001/S001R04.edf'
+              }
+            ]
+          },
+          {
+            id: 'eegmmidb@1.0.0:S002',
+            label: 'S002',
+            category: 'eeg',
+            files: [
+              {
+                id: 'eegmmidb@1.0.0:S002/S002R04.edf',
+                name: 'S002R04.edf',
+                category: 'eeg',
+                previewKind: 'eeg',
+                localPath: '/tmp/mia/var/mia-data/raw/eegmmidb/1.0.0/S002/S002R04.edf'
+              }
+            ]
+          }
+        ]
+      }),
+      pickerSource({
+        id: 't0-pacs-demo@1.0.0',
+        datasetId: 't0-pacs-demo',
+        title: 'T0 PACS Demo',
+        records: [
+          {
+            id: 't0-pacs-demo@1.0.0:cr/chest',
+            label: 'cr/chest',
+            category: 'dicom',
+            files: [
+              {
+                id: 't0-pacs-demo@1.0.0:cr/chest/instance-01.dcm',
+                name: 'instance-01.dcm',
+                category: 'dicom',
+                previewKind: 'dicom',
+                localPath:
+                  '/tmp/mia/var/mia-data/raw/t0-pacs-demo/1.0.0/dicom/cr/chest/series-01/instance-01.dcm'
+              }
+            ]
+          }
+        ]
+      }),
+      pickerSource({
+        id: 'notes@1.0.0',
+        datasetId: 'notes',
+        title: 'Document Notes',
+        records: [
+          {
+            id: 'notes@1.0.0:notes',
+            label: 'notes',
+            category: 'table',
+            files: [
+              {
+                id: 'notes@1.0.0:notes/info.json',
+                name: 'info.json',
+                category: 'table',
+                previewKind: 'json',
+                localPath: '/tmp/mia/var/mia-data/raw/notes/1.0.0/notes/info.json'
+              }
+            ]
+          }
+        ]
+      })
+    ]
+  }
 }
 
 function install(windowSec = 10, loadMap?: Record<string, EegMetadata | 'error'>) {
@@ -131,6 +316,26 @@ describe('EEG opening, waveform canvas & metadata', () => {
     fireEvent.click(within(main).getByRole('button', { name: '開啟 EEG 檔案' }))
     await waitFor(() => expect(mia.api.eeg.pickFile).toHaveBeenCalledTimes(1))
     expect(useEegStore.getState().files).toHaveLength(0)
+  })
+
+  it('shows the default data root and loads the T0 synthetic EEG sample', async () => {
+    install()
+    const meta = sampleEegMeta()
+    const samplePath = '/workspace/mia/var/mia-data/raw/t0-synthetic-demo/1.0.0/eeg/synthetic_t0.edf'
+    fns.eegLoad = async (path: string) => ({
+      ok: true as const,
+      data: { ...meta, path, name: path.split('/').pop() ?? meta.name }
+    })
+    const { main, aside } = await renderEeg()
+    expect(await within(main).findByText(`預設資料位置：/workspace/mia/var/mia-data`)).toBeInTheDocument()
+    expect(await within(aside).findByText(samplePath)).toBeInTheDocument()
+    fireEvent.click(within(main).getByRole('button', { name: '載入 T0 合成 EEG' }))
+    await waitFor(() =>
+      expect(mia.api.eeg.load).toHaveBeenCalledWith(samplePath)
+    )
+    await waitFor(() =>
+      expect(within(main).getByRole('region', { name: 'EEG 波形檢視器' })).toBeInTheDocument()
+    )
   })
 
   it('loads an EDF file, draws channels on canvas, shows metadata and requests PSD for the selected channel', async () => {
@@ -379,10 +584,10 @@ describe('EEG timeline, annotations & engine status', () => {
     await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 4 }))
     expect(within(main).getByText(/目前範圍：0\.00 – 4\.00 秒/)).toBeInTheDocument()
 
-    // Below minimum clamps to 1s; above maximum clamps to recording duration (10s).
+    // Below minimum clamps to 0.25s; above maximum clamps to recording duration (10s).
     fireEvent.change(windowInput, { target: { value: '0.2' } })
-    await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 1 }))
-    expect(windowInput).toHaveValue(1)
+    await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 0.25 }))
+    expect(windowInput).toHaveValue(0.25)
     fireEvent.change(windowInput, { target: { value: '99' } })
     await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 10 }))
     expect(windowInput).toHaveValue(10)
@@ -431,6 +636,102 @@ describe('EEG timeline, annotations & engine status', () => {
     for (let i = 0; i < 8; i++) fireEvent.keyDown(viewer, { key: '-' })
     await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 10 }))
     expect(within(main).getByText(/目前範圍：0\.00 – 10\.00 秒/)).toBeInTheDocument()
+  })
+
+  it('keeps zoom, jump, pan and window slider functional on a one-second recording', async () => {
+    install(10)
+    const meta = sampleEegMeta({
+      durationSec: 1,
+      sfreq: 16,
+      nChannels: 1,
+      channels: [{ name: 'EEG1', type: 'eeg', unit: 'µV' }],
+      annotations: [],
+      nAnnotations: 0
+    })
+    const { main } = await openFile(meta)
+    const windowInput = within(main).getByLabelText('視窗長度（秒）')
+    const windowSlider = within(main).getByLabelText('視窗長度滑桿')
+    expect(windowInput).toHaveAttribute('min', '0.25')
+    expect(windowInput).toHaveAttribute('max', '1')
+    expect(windowInput).toHaveValue(1)
+    expect(windowSlider).toHaveAttribute('min', '0.25')
+    expect(windowSlider).toHaveAttribute('max', '1')
+    expect(within(main).getByText(/目前範圍：0\.00 – 1\.00 秒 \/ 總長 1\.00 秒/)).toBeInTheDocument()
+
+    fireEvent.click(within(main).getByRole('button', { name: '放大' }))
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(0, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(0.8, 5)
+    })
+    expect(windowInput).toHaveValue(0.8)
+    expect(within(main).getByText(/目前範圍：0\.00 – 0\.80 秒/)).toBeInTheDocument()
+
+    fireEvent.click(within(main).getByRole('button', { name: '結尾' }))
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(0.2, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(1, 5)
+    })
+    expect(within(main).getByText(/目前範圍：0\.20 – 1\.00 秒/)).toBeInTheDocument()
+
+    fireEvent.click(within(main).getByRole('button', { name: '開頭' }))
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(0, 5))
+
+    fireEvent.click(within(main).getByRole('button', { name: '向右平移' }))
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(0.08, 5))
+    expect(within(main).getByText(/目前範圍：0\.08 – 0\.88 秒/)).toBeInTheDocument()
+
+    fireEvent.click(within(main).getByRole('button', { name: '縮小' }))
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(0, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(1, 5)
+    })
+
+    fireEvent.change(windowSlider, { target: { value: '0.25' } })
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(0, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(0.25, 5)
+    })
+    expect(windowInput).toHaveValue(0.25)
+
+    const positionSlider = within(main).getByLabelText('時間位置滑桿')
+    expect(positionSlider).toHaveAttribute('max', '0.75')
+    fireEvent.change(positionSlider, { target: { value: '0.5' } })
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(0.5, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(0.75, 5)
+    })
+    expect(within(main).getByText(/目前範圍：0\.50 – 0\.75 秒/)).toBeInTheDocument()
+  })
+
+  it('pans the waveform by dragging horizontally on the canvas', async () => {
+    install(4)
+    const { main } = await openFile(sampleEegMeta({ durationSec: 10 }))
+    await waitFor(() => expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 4 }))
+    const canvas = within(main).getByRole('img', { name: 'EEG 波形畫布' })
+    expect(canvas.style.width).toBe('800px')
+
+    // Dragging 200px left on an 800px-wide canvas shifts a 4s window by 1s forward.
+    fireEvent.pointerDown(canvas, { button: 0, clientX: 400, pointerId: 1 })
+    expect(canvas).toHaveClass('dragging')
+    fireEvent.pointerMove(canvas, { clientX: 200, pointerId: 1 })
+    await waitFor(() => {
+      expect(lastSignalCall()?.t0).toBeCloseTo(1, 5)
+      expect(lastSignalCall()?.t1).toBeCloseTo(5, 5)
+    })
+    expect(within(main).getByText(/目前範圍：1\.00 – 5\.00 秒/)).toBeInTheDocument()
+
+    // Clamps at the recording end and start while dragging.
+    fireEvent.pointerMove(canvas, { clientX: -2000, pointerId: 1 })
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(6, 5))
+    fireEvent.pointerMove(canvas, { clientX: 400, pointerId: 1 })
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(0, 5))
+    fireEvent.pointerMove(canvas, { clientX: 300, pointerId: 1 })
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(0.5, 5))
+
+    fireEvent.pointerUp(canvas, { clientX: 300, pointerId: 1 })
+    expect(canvas).not.toHaveClass('dragging')
+    fireEvent.pointerMove(canvas, { clientX: 0, pointerId: 1 })
+    await waitFor(() => expect(lastSignalCall()?.t0).toBeCloseTo(0.5, 5))
   })
 
   it('lists annotations sorted by onset, draws event markers and jumps to clicked events', async () => {
@@ -504,5 +805,169 @@ describe('EEG timeline, annotations & engine status', () => {
     })
     await waitFor(() => expect(within(sidePane).getByText('不可用')).toBeInTheDocument())
     expect(within(sidePane).getByText('找不到可用的 Python 解譯器')).toBeInTheDocument()
+  })
+})
+
+
+describe('EEG library picker', () => {
+  it('filters library data with source and category chips and previews/opens an EEG item', async () => {
+    install(10)
+    mia.api.library.catalog = vi.fn(async () => ({ ok: true as const, data: pickerCatalog() }))
+    fns.eegLoad = vi.fn(async (path: string) => ({
+      ok: true as const,
+      data: sampleEegMeta({
+        fileId: 'library-eeg',
+        path,
+        name: path.split('/').at(-1) ?? 'S001R04.edf'
+      })
+    }))
+    fns.importPaths = vi.fn(async (paths: string[]) => ({
+      ok: true as const,
+      data: {
+        imported: [sampleDicomMeta({ instanceId: 'library-dicom-preview', sourcePath: paths[0] })],
+        errors: [],
+        scanned: 1
+      }
+    }))
+    const { main } = await renderEeg()
+    const pickerButton = within(main).getByRole('button', { name: '從資料庫選擇' })
+    expect(pickerButton).toHaveAttribute('aria-haspopup', 'dialog')
+    fireEvent.click(pickerButton)
+
+    const dialog = await screen.findByRole('dialog', { name: '從資料庫選擇資料' })
+    const sourceGroup = await within(dialog).findByRole('group', { name: '資料來源' })
+    await within(sourceGroup).findByRole('button', { name: 'EEGMMIDB' })
+    const categoryGroup = within(dialog).getByRole('group', { name: '種類' })
+    await within(categoryGroup).findByRole('button', { name: 'DICOM' })
+    expect(within(sourceGroup).getByRole('button', { name: '全部來源' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    for (const name of ['EEGMMIDB', 'T0 PACS Demo', 'Document Notes']) {
+      expect(within(sourceGroup).getByRole('button', { name })).toBeInTheDocument()
+    }
+    expect(within(categoryGroup).getByRole('button', { name: 'EEG' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(within(categoryGroup).getByRole('button', { name: 'DICOM' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '2/4 項目 · 1 個來源 · 全部來源 · EEG'
+    )
+
+    const cases = within(dialog).getByRole('complementary', { name: '資料項目清單' })
+    expect(within(cases).getByRole('button', { name: /S001/ })).toBeInTheDocument()
+    expect(within(cases).getByRole('button', { name: /S002/ })).toBeInTheDocument()
+    const preview = within(dialog).getByRole('region', { name: '資料預覽' })
+    const s001Path = '/tmp/mia/var/mia-data/raw/eegmmidb/1.0.0/S001/S001R04.edf'
+    const s002Path = '/tmp/mia/var/mia-data/raw/eegmmidb/1.0.0/S002/S002R04.edf'
+    await waitFor(() => expect(mia.api.eeg.load).toHaveBeenCalledWith(s001Path))
+    expect(preview).toHaveTextContent('S001R04.edf')
+
+    fireEvent.click(within(cases).getByRole('button', { name: /S002/ }))
+    await waitFor(() => expect(mia.api.eeg.load).toHaveBeenCalledWith(s002Path))
+    expect(preview).toHaveTextContent('S002R04.edf')
+
+    fireEvent.click(within(categoryGroup).getByRole('button', { name: 'DICOM' }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        '1/4 項目 · 1 個來源 · 全部來源 · DICOM'
+      )
+    )
+    expect(within(cases).getByRole('button', { name: /cr\/chest/ })).toBeInTheDocument()
+
+    fireEvent.click(within(sourceGroup).getByRole('button', { name: 'EEGMMIDB' }))
+    expect(within(cases).getByText('找不到符合篩選條件的項目。')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '開啟所選資料' })).toBeDisabled()
+
+    fireEvent.click(within(categoryGroup).getByRole('button', { name: 'EEG' }))
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '2/4 項目 · 1 個來源 · EEGMMIDB · EEG'
+    )
+    fireEvent.click(within(cases).getByRole('button', { name: /S002/ }))
+    await waitFor(() => expect(preview).toHaveTextContent('S002R04.edf'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '開啟所選資料' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '從資料庫選擇資料' })).not.toBeInTheDocument()
+    )
+    expect(await within(main).findByRole('region', { name: 'EEG 波形檢視器' })).toBeInTheDocument()
+    expect(useAppStore.getState().activeModule).toBe('eeg')
+  })
+
+  it('opens a selected DICOM library item in the DICOM module from the aside picker', async () => {
+    install(10)
+    mia.api.library.catalog = vi.fn(async () => ({ ok: true as const, data: pickerCatalog() }))
+    const dicomPath =
+      '/tmp/mia/var/mia-data/raw/t0-pacs-demo/1.0.0/dicom/cr/chest/series-01/instance-01.dcm'
+    fns.importPaths = vi.fn(async (paths: string[]) => ({
+      ok: true as const,
+      data: {
+        imported: [sampleDicomMeta({ instanceId: 'library-dicom', sourcePath: paths[0] })],
+        errors: [],
+        scanned: 1
+      }
+    }))
+    const { aside } = await renderEeg()
+    fireEvent.click(within(aside).getByRole('button', { name: '從資料庫選擇' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '從資料庫選擇資料' })
+    const categoryGroup = await within(dialog).findByRole('group', { name: '種類' })
+    fireEvent.click(await within(categoryGroup).findByRole('button', { name: 'DICOM' }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        '1/4 項目 · 1 個來源 · 全部來源 · DICOM'
+      )
+    )
+    const preview = within(dialog).getByRole('region', { name: '資料預覽' })
+    await waitFor(() => expect(within(preview).getByText('cr/chest')).toBeInTheDocument())
+    await waitFor(() => expect(mia.api.dicom.importPaths).toHaveBeenCalledWith([dicomPath]))
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '開啟所選資料' }))
+    await waitFor(() => expect(mia.api.dicom.importPaths).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(useAppStore.getState().activeModule).toBe('dicom'))
+    expect(
+      useDicomStore.getState().instances.some((instance) => instance.instanceId === 'library-dicom')
+    ).toBe(true)
+  })
+
+  it('previews a table library item and routes it to the library module', async () => {
+    install(10)
+    mia.api.library.catalog = vi.fn(async () => ({ ok: true as const, data: pickerCatalog() }))
+    mia.api.library.readText = vi.fn(async (input) => ({
+      ok: true as const,
+      data: {
+        sourceId: input.sourceId,
+        relativePath: input.relativePath,
+        name: 'info.json',
+        sizeBytes: 17,
+        truncated: false,
+        content: '{"hello":"world"}'
+      }
+    }))
+    const { main } = await renderEeg()
+    fireEvent.click(within(main).getByRole('button', { name: '從資料庫選擇' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '從資料庫選擇資料' })
+    const categoryGroup = await within(dialog).findByRole('group', { name: '種類' })
+    fireEvent.click(await within(categoryGroup).findByRole('button', { name: '表格' }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        '1/4 項目 · 1 個來源 · 全部來源 · 表格'
+      )
+    )
+    const preview = within(dialog).getByRole('region', { name: '資料預覽' })
+    await waitFor(() => expect(within(preview).getByText('notes')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(mia.api.library.readText).toHaveBeenCalledWith({
+        sourceId: 'notes@1.0.0',
+        relativePath: 'notes/info.json'
+      })
+    )
+    expect(await within(preview).findByText(/"hello": "world"/)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '開啟所選資料' }))
+    await waitFor(() => expect(useAppStore.getState().activeModule).toBe('library'))
+    expect(useLibraryStore.getState().selectedFileId).toBe('notes@1.0.0:notes/info.json')
   })
 })

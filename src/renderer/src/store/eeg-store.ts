@@ -11,11 +11,13 @@ import { useEngineStore } from './engine-store'
 
 export const EEG_AMPLITUDE_OPTIONS = [10, 20, 50, 100, 200, 500]
 export const EEG_DEFAULT_AMPLITUDE = 20
+export const EEG_MIN_WINDOW_SEC = 0.25
+export const EEG_MAX_WINDOW_SEC = 60
 
 export function clampWindowSec(sec: number, duration: number): number {
-  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 60
-  const max = Math.max(0.01, Math.min(60, safeDuration))
-  const min = Math.min(1, max)
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : EEG_MAX_WINDOW_SEC
+  const max = Math.max(0.01, Math.min(EEG_MAX_WINDOW_SEC, safeDuration))
+  const min = Math.min(EEG_MIN_WINDOW_SEC, max)
   if (!Number.isFinite(sec)) return min
   return Math.min(max, Math.max(min, sec))
 }

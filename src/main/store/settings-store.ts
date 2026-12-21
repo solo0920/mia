@@ -13,6 +13,7 @@ import {
   clampAsideWidth,
   clampSidePaneWidth
 } from '../../shared/layout'
+import { DEFAULT_NAV_ORDER, normalizeNavOrder } from '../../shared/nav-order'
 import {
   EEG_WINDOW_DEFAULT,
   EEG_WINDOW_MAX,
@@ -38,7 +39,7 @@ export function defaultSettings(): AppSettings {
     layout: { ...DEFAULT_LAYOUT },
     windowBounds: null,
     recentItems: [],
-    ui: { lastModule: 'home' }
+    ui: { lastModule: 'openspec', navOrder: [...DEFAULT_NAV_ORDER] }
   }
 }
 
@@ -110,8 +111,11 @@ export function parseSettings(raw: unknown): ParsedSettings {
   settings.layout = sanitizeLayout(raw.layout)
   settings.windowBounds = sanitizeBounds(raw.windowBounds)
   settings.recentItems = sanitizeRecent(raw.recentItems)
-  if (isRecord(raw.ui) && typeof raw.ui.lastModule === 'string' && MODULES.includes(raw.ui.lastModule as ModuleId)) {
-    settings.ui.lastModule = raw.ui.lastModule as ModuleId
+  if (isRecord(raw.ui)) {
+    if (typeof raw.ui.lastModule === 'string' && MODULES.includes(raw.ui.lastModule as ModuleId)) {
+      settings.ui.lastModule = raw.ui.lastModule as ModuleId
+    }
+    settings.ui.navOrder = normalizeNavOrder(raw.ui.navOrder)
   }
   return { settings, corrupt: false }
 }
@@ -206,6 +210,7 @@ export class SettingsStore {
       this.settings.layout = next
     }
     if (patch.ui?.lastModule) this.settings.ui.lastModule = patch.ui.lastModule
+    if (patch.ui?.navOrder) this.settings.ui.navOrder = [...patch.ui.navOrder]
   }
 
   /** Reset the general app settings (not layout, recents, PACS or window bounds). */

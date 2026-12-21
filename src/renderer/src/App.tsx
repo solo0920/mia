@@ -3,24 +3,40 @@ import { fitLayoutToWindow, ASIDE_MAX, ASIDE_MIN, DEFAULT_LAYOUT, SIDE_PANE_MAX,
 import type { MenuAction } from '../../shared/types'
 import { getMia } from './lib/mia'
 import { AboutDialog } from './components/AboutDialog'
+import { AccountDialog } from './components/AccountDialog'
+import { GlobalSearch } from './components/GlobalSearch'
+import { LibraryPickerDialog } from './components/LibraryPickerDialog'
 import { MetadataPanel } from './components/MetadataPanel'
 import { NavRail } from './components/NavRail'
 import { Resizer } from './components/Resizer'
 import { StatusBar } from './components/StatusBar'
 import { Toasts } from './components/Toasts'
 import { UpdateDialog } from './components/UpdateDialog'
+import { AcceptanceAside } from './modules/AcceptanceAside'
+import { AcceptanceModule } from './modules/AcceptanceModule'
+import { AcceptanceSidePane } from './modules/AcceptanceSidePane'
 import { DicomAside } from './modules/DicomAside'
 import { DicomModule } from './modules/DicomModule'
+import { DownloadsAside } from './modules/DownloadsAside'
+import { DownloadsModule } from './modules/DownloadsModule'
+import { DownloadsSidePane } from './modules/DownloadsSidePane'
 import { EegAside } from './modules/EegAside'
 import { EegModule } from './modules/EegModule'
 import { EegSidePane } from './modules/EegSidePane'
 import { HomeAside, HomeModule } from './modules/HomeModule'
+import { LibraryAside } from './modules/LibraryAside'
+import { LibraryModule } from './modules/LibraryModule'
+import { LibrarySidePane } from './modules/LibrarySidePane'
+import { OpenSpecAside } from './modules/OpenSpecAside'
+import { OpenSpecModule } from './modules/OpenSpecModule'
+import { OpenSpecSidePane } from './modules/OpenSpecSidePane'
 import { PacsAside } from './modules/PacsAside'
 import { PacsModule } from './modules/PacsModule'
 import { PacsSidePane } from './modules/PacsSidePane'
 import { SettingsAside } from './modules/SettingsAside'
 import { SettingsModule } from './modules/SettingsModule'
 import { SettingsSidePane } from './modules/SettingsSidePane'
+import { useAccountStore } from './store/account-store'
 import { useAppStore } from './store/app-store'
 import { useBackendFormStore } from './store/backend-form-store'
 import { useDicomStore } from './store/dicom-store'
@@ -41,6 +57,10 @@ function applyMenuAction(action: MenuAction): void {
         payload === 'dicom' ||
         payload === 'pacs' ||
         payload === 'eeg' ||
+        payload === 'downloads' ||
+        payload === 'library' ||
+        payload === 'openspec' ||
+        payload === 'acceptance' ||
         payload === 'settings'
       ) {
         app.setActiveModule(payload)
@@ -81,6 +101,14 @@ function ModuleAsideContent({ moduleId }: { moduleId: string }): React.JSX.Eleme
       return <PacsAside />
     case 'eeg':
       return <EegAside />
+    case 'downloads':
+      return <DownloadsAside />
+    case 'library':
+      return <LibraryAside />
+    case 'openspec':
+      return <OpenSpecAside />
+    case 'acceptance':
+      return <AcceptanceAside />
     case 'settings':
       return <SettingsAside />
     default:
@@ -100,6 +128,14 @@ function SidePaneContent(): React.JSX.Element {
       return <PacsSidePane />
     case 'eeg':
       return <EegSidePane />
+    case 'downloads':
+      return <DownloadsSidePane />
+    case 'library':
+      return <LibrarySidePane />
+    case 'openspec':
+      return <OpenSpecSidePane />
+    case 'acceptance':
+      return <AcceptanceSidePane />
     case 'settings':
       return <SettingsSidePane />
     default:
@@ -147,6 +183,7 @@ export function App(): React.JSX.Element {
         } else if (infoRes.ok) {
           useAppStore.getState().setAppInfo(infoRes.data)
         }
+        void useAccountStore.getState().load()
         if (statusRes.ok) useEngineStore.getState().setStatus(statusRes.data)
         void usePacsStore.getState().init()
       } catch {
@@ -195,6 +232,9 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="app-shell">
+      <div className="window-drag-region">
+        <GlobalSearch />
+      </div>
       <div className="workbench">
         <NavRail />
         <aside
@@ -225,6 +265,22 @@ export function App(): React.JSX.Element {
           <section className="module-host" data-module="eeg" hidden={activeModule !== 'eeg'}>
             <EegModule />
           </section>
+          <section className="module-host" data-module="downloads" hidden={activeModule !== 'downloads'}>
+            <DownloadsModule />
+          </section>
+          <section className="module-host" data-module="library" hidden={activeModule !== 'library'}>
+            <LibraryModule />
+          </section>
+          <section className="module-host" data-module="openspec" hidden={activeModule !== 'openspec'}>
+            <OpenSpecModule />
+          </section>
+          <section
+            className="module-host"
+            data-module="acceptance"
+            hidden={activeModule !== 'acceptance'}
+          >
+            <AcceptanceModule />
+          </section>
           <section className="module-host" data-module="settings" hidden={activeModule !== 'settings'}>
             <SettingsModule />
           </section>
@@ -241,6 +297,7 @@ export function App(): React.JSX.Element {
           />
         ) : null}
         <aside
+          id="side-pane"
           className="side-pane"
           aria-label="右側資訊面板"
           hidden={sidePaneCollapsed}
@@ -252,10 +309,37 @@ export function App(): React.JSX.Element {
           </div>
         </aside>
       </div>
+      <button
+        type="button"
+        className="side-pane-toggle"
+        aria-label="切換右側面板"
+        aria-controls="side-pane"
+        aria-expanded={!sidePaneCollapsed}
+        title={sidePaneCollapsed ? '展開右側面板（Ctrl/Cmd+B）' : '收合右側面板（Ctrl/Cmd+B）'}
+        onClick={toggleSidePane}
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M15 4v16" />
+          <path className="side-pane-toggle-panel" d="M15 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4z" />
+        </svg>
+      </button>
       <StatusBar />
       <Toasts />
       <UpdateDialog />
+      <LibraryPickerDialog />
       <AboutDialog />
+      <AccountDialog />
     </div>
   )
 }

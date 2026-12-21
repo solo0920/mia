@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/src/App'
+import { NAV_MODULES, NAV_TOOLTIP_DELAY_MS } from '../../src/renderer/src/components/NavRail'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useLayoutStore } from '../../src/renderer/src/store/layout-store'
 import { fitLayoutToWindow } from '../../src/shared/layout'
@@ -25,6 +26,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   removeMia()
   uninstallCanvasMock()
@@ -73,29 +75,275 @@ describe('workbench shell & layout', () => {
     expect(aside.style.width).toBe('260px')
     expect(sidePane.style.width).toBe('296px')
 
-    // Five nav module buttons with 首頁 current by default.
+    // Top modules are reorderable; account login and settings stay pinned bottom-left.
     const buttons = within(nav).getAllByRole('button')
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['首頁', 'DICOM', 'PACS', 'EEG', '設定'])
-    expect(within(nav).getByRole('button', { name: '首頁' })).toHaveAttribute('aria-current', 'page')
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'OpenSpec',
+      '驗收',
+      '首頁',
+      'DICOM',
+      'PACS',
+      '資料下載',
+      '資料庫',
+      'EEG',
+      '帳號登入',
+      '設定'
+    ])
+    const bottom = nav.querySelector('.nav-bottom') as HTMLElement
+    expect(within(bottom).getByRole('button', { name: '帳號登入' })).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(within(bottom).getByRole('button', { name: '設定' })).not.toHaveAttribute('draggable', 'true')
+    expect(within(nav).getByRole('button', { name: 'OpenSpec' })).toHaveAttribute('draggable', 'true')
+    expect(within(nav).getByRole('button', { name: 'OpenSpec' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('button', { name: 'EEG' })).not.toHaveAttribute('aria-current')
     await waitFor(() => expect(mia.api.settings.get).toHaveBeenCalled())
   })
 
-  it('has no top header and keeps Inspect / side pane controls in the bottom toolbar', async () => {
+  it('shows nav button tooltips after a 100ms delay with each page description', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    await renderHydrated()
+
+    expect(NAV_TOOLTIP_DELAY_MS).toBe(100)
+    const nav = screen.getByRole('navigation', { name: '模組導覽' })
+    expect(NAV_MODULES).toHaveLength(9)
+    for (const module of NAV_MODULES) {
+      const button = within(nav).getByRole('button', { name: module.label })
+      expect(button).not.toHaveAttribute('title')
+      expect(button).not.toHaveAttribute('aria-describedby')
+
+      vi.useFakeTimers()
+      fireEvent.mouseEnter(button)
+      act(() => {
+        vi.advanceTimersByTime(99)
+      })
+      expect(screen.queryByRole('tooltip')).toBeNull()
+
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      const tooltip = screen.getByRole('tooltip')
+      expect(tooltip).toHaveTextContent(module.description)
+      expect(tooltip).toHaveClass('nav-tooltip')
+      expect(button).toHaveAttribute('aria-describedby', tooltip.id)
+
+      fireEvent.mouseLeave(button)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      expect(button).not.toHaveAttribute('aria-describedby')
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows nav tooltips on keyboard focus and hides them on Escape or blur', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    await renderHydrated()
+
+    const nav = screen.getByRole('navigation', { name: '模組導覽' })
+    const settingsButton = within(nav).getByRole('button', { name: '設定' })
+    const pacsButton = within(nav).getByRole('button', { name: 'PACS' })
+    vi.useFakeTimers()
+
+    fireEvent.focus(settingsButton)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toHaveTextContent('設定：調整遠端後端、PACS 逾時、EEG 引擎與版本資訊')
+    expect(settingsButton).toHaveAttribute('aria-describedby', tooltip.id)
+
+    // Escape dismisses the tooltip without switching modules.
+    fireEvent.keyDown(settingsButton, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(settingsButton).not.toHaveAttribute('aria-describedby')
+    expect(useAppStore.getState().activeModule).toBe('openspec')
+
+    // Blur before the delay expires cancels the pending tooltip.
+    fireEvent.focus(pacsButton)
+    act(() => {
+      vi.advanceTimersByTime(50)
+    })
+    fireEvent.blur(pacsButton)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(pacsButton).not.toHaveAttribute('aria-describedby')
+
+    // Only one nav tooltip is shown at a time.
+    const homeButton = within(nav).getByRole('button', { name: '首頁' })
+    fireEvent.focus(homeButton)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(screen.getByRole('tooltip')).toHaveTextContent('首頁：查看捷徑、EEG 引擎狀態與最近開啟項目')
+    fireEvent.mouseEnter(pacsButton)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('PACS：設定 DICOMweb／DIMSE 伺服器，查詢並擷取影像')
+    expect(homeButton).not.toHaveAttribute('aria-describedby')
+    expect(pacsButton).toHaveAttribute('aria-describedby')
+
+    // Leaving with the pointer hides immediately even if the button kept focus after a click.
+    fireEvent.mouseLeave(pacsButton)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(pacsButton).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('hides a clicked nav tooltip immediately on mouse leave while focus remains', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    await renderHydrated()
+
+    const nav = screen.getByRole('navigation', { name: '模組導覽' })
+    const settingsButton = within(nav).getByRole('button', { name: '設定' })
+    vi.useFakeTimers()
+
+    fireEvent.mouseEnter(settingsButton)
+    act(() => {
+      settingsButton.focus()
+    })
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(screen.getByRole('tooltip')).toHaveTextContent('設定：調整遠端後端、PACS 逾時、EEG 引擎與版本資訊')
+
+    fireEvent.mouseLeave(settingsButton)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(settingsButton).not.toHaveAttribute('aria-describedby')
+    expect(settingsButton).toHaveFocus()
+  })
+
+  it('reorders nav buttons by drag and drop and persists the order', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    const first = await renderHydrated()
+
+    const nav = screen.getByRole('navigation', { name: '模組導覽' })
+    const labels = (): Array<string | null> =>
+      within(nav)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+    const rect = {
+      x: 0,
+      y: 100,
+      top: 100,
+      left: 0,
+      right: 56,
+      bottom: 150,
+      width: 56,
+      height: 50,
+      toJSON: () => ({})
+    } as DOMRect
+
+    const eegButton = within(nav).getByRole('button', { name: 'EEG' })
+    const openspecItem = within(nav).getByRole('button', { name: 'OpenSpec' }).closest('.nav-item') as HTMLElement
+    vi.spyOn(openspecItem, 'getBoundingClientRect').mockReturnValue(rect)
+
+    const dragEvent = (type: string, target: Element, clientY: number): void => {
+      fireEvent(target, new MouseEvent(type, { bubbles: true, cancelable: true, clientY }))
+    }
+
+    fireEvent.dragStart(eegButton)
+    expect(eegButton.closest('.nav-item')).toHaveClass('dragging')
+    dragEvent('dragover', openspecItem, 110)
+    expect(openspecItem).toHaveClass('drop-before')
+
+    dragEvent('drop', openspecItem, 110)
+    fireEvent.dragEnd(eegButton)
+    expect(labels()).toEqual([
+      'EEG',
+      'OpenSpec',
+      '驗收',
+      '首頁',
+      'DICOM',
+      'PACS',
+      '資料下載',
+      '資料庫',
+      '帳號登入',
+      '設定'
+    ])
+    expect(eegButton.closest('.nav-item')).not.toHaveClass('dragging')
+    expect(openspecItem).not.toHaveClass('drop-before')
+    expect(useAppStore.getState().activeModule).toBe('openspec')
+    await waitFor(() =>
+      expect(mia.api.settings.update).toHaveBeenLastCalledWith({
+        ui: {
+          navOrder: ['eeg', 'openspec', 'acceptance', 'home', 'dicom', 'pacs', 'downloads', 'library', 'settings']
+        }
+      })
+    )
+
+    // Drop the OpenSpec button after PACS to move it to the end of the top list.
+    const pacsItem = within(nav).getByRole('button', { name: 'PACS' }).closest('.nav-item') as HTMLElement
+    vi.spyOn(pacsItem, 'getBoundingClientRect').mockReturnValue({ ...rect, top: 400, y: 400, bottom: 450 })
+    const openspecButton = within(nav).getByRole('button', { name: 'OpenSpec' })
+    fireEvent.dragStart(openspecButton)
+    dragEvent('dragover', pacsItem, 440)
+    expect(pacsItem).toHaveClass('drop-after')
+    dragEvent('drop', pacsItem, 440)
+    fireEvent.dragEnd(openspecButton)
+    expect(labels()).toEqual([
+      'EEG',
+      '驗收',
+      '首頁',
+      'DICOM',
+      'PACS',
+      'OpenSpec',
+      '資料下載',
+      '資料庫',
+      '帳號登入',
+      '設定'
+    ])
+    await waitFor(() =>
+      expect(mia.api.settings.update).toHaveBeenLastCalledWith({
+        ui: {
+          navOrder: ['eeg', 'acceptance', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'settings']
+        }
+      })
+    )
+
+    // Simulate app reload: fresh stores read the persisted order from the snapshot.
+    first.unmount()
+    resetAllStores()
+    await renderHydrated()
+    const reloadedNav = screen.getByRole('navigation', { name: '模組導覽' })
+    expect(
+      within(reloadedNav)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+    ).toEqual(['EEG', '驗收', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', '帳號登入', '設定'])
+  })
+
+  it('has no top header or bottom toolbar and places the side pane toggle at the window top-right', async () => {
     const mia = createMockMia()
     installMia(mia.api)
     await renderHydrated()
     expect(document.querySelector('header')).toBeNull()
     expect(document.querySelector('.title-bar')).toBeNull()
-    const toolbar = screen.getByRole('toolbar', { name: '工作台工具列' })
-    expect(within(toolbar).getByRole('button', { name: 'Inspect' })).toHaveAttribute('aria-pressed', 'false')
-    const paneToggle = within(toolbar).getByRole('button', { name: '切換右側面板' })
+    expect(screen.queryByRole('toolbar', { name: '工作台工具列' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect' })).not.toBeInTheDocument()
+    const statusBar = document.querySelector('footer.status-bar') as HTMLElement
+    expect(within(statusBar).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: '右側面板' })).not.toBeInTheDocument()
+
+    expect(document.querySelector('.window-drag-region')).not.toBeNull()
+    const paneToggle = screen.getByRole('button', { name: '切換右側面板' })
+    expect(paneToggle.closest('.app-shell')).not.toBeNull()
+    expect(paneToggle).toHaveClass('side-pane-toggle')
+    expect(paneToggle.querySelector('svg')).not.toBeNull()
+    expect(paneToggle).toHaveAttribute('aria-controls', 'side-pane')
     expect(paneToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(paneToggle).toHaveAttribute('title', '收合右側面板（Ctrl/Cmd+B）')
     fireEvent.click(paneToggle)
     expect(paneToggle).toHaveAttribute('aria-expanded', 'false')
-    // Page still starts directly with the workbench landmarks.
+    expect(paneToggle).toHaveAttribute('title', '展開右側面板（Ctrl/Cmd+B）')
+    expect(document.querySelector('aside.side-pane')).toHaveAttribute('hidden')
+    // Page still starts with the drag region (macOS hidden title bar) and workbench landmarks.
     const shell = document.querySelector('.app-shell') as HTMLElement
-    expect(shell.firstElementChild?.classList.contains('workbench')).toBe(true)
+    expect(shell.firstElementChild?.classList.contains('window-drag-region')).toBe(true)
+    expect(shell.querySelector('.window-drag-region + .workbench')).not.toBeNull()
   })
 
   it('fits the layout at 1024x640 keeping main ≥ 400px and aside ≥ 200px', () => {
@@ -163,13 +411,14 @@ describe('workbench shell & layout', () => {
     expect(dicomHost.hidden).toBe(false)
   })
 
-  it('toggles the side pane from the toolbar, Ctrl/Cmd+B, and expands main after collapsing', async () => {
+  it('toggles the side pane from the top-right button, Ctrl/Cmd+B, and expands main after collapsing', async () => {
     const mia = createMockMia()
     installMia(mia.api)
     await renderHydrated()
 
     const toggle = screen.getByRole('button', { name: '切換右側面板' })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveAttribute('aria-controls', 'side-pane')
     const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
     expect(sidePane).not.toHaveAttribute('hidden')
 
@@ -179,7 +428,8 @@ describe('workbench shell & layout', () => {
     // Resizer for the side pane disappears while collapsed; aside resizer stays.
     expect(screen.queryByRole('separator', { name: '調整右側面板寬度' })).not.toBeInTheDocument()
     expect(screen.getByRole('separator', { name: '調整模組面板寬度' })).toBeInTheDocument()
-    // Toggle button remains operable while collapsed.
+    // Toggle button remains visible and operable while collapsed.
+    expect(toggle).toBeVisible()
     expect(toggle).toBeEnabled()
 
     // Ctrl+B expands again.
@@ -299,30 +549,16 @@ describe('workbench shell & layout', () => {
   })
 })
 
-describe('Chrome DevTools Inspect button', () => {
-  it('toggles DevTools and keeps aria-pressed in sync with external state changes', async () => {
+describe('Chrome DevTools controls without an Inspect button', () => {
+  it('does not render an Inspect button in the workbench or status bar', async () => {
     const mia = createMockMia()
     installMia(mia.api)
-    render(<App />)
+    await renderHydrated()
 
-    const button = screen.getByRole('button', { name: 'Inspect' })
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-
-    fireEvent.click(button)
-    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
-    expect(mia.api.devtools.toggle).toHaveBeenCalledTimes(1)
-
-    // DevTools closed externally (e.g., via its own close button or shortcut).
-    act(() => {
-      mia.emitDevTools({ open: false })
-    })
-    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'false'))
-
-    // External open keeps button state in sync too.
-    act(() => {
-      mia.emitDevTools({ open: true })
-    })
-    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
-    expect(button).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Inspect' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('toolbar', { name: '工作台工具列' })).not.toBeInTheDocument()
+    // The bridge still exposes DevTools for the menu, shortcuts and context menu.
+    expect(mia.api.devtools.getState).toBeDefined()
+    expect(mia.api.devtools.toggle).toBeDefined()
   })
 })

@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-21
+goal: Evaluated feasibility of adding real-time EEG streaming directly into MIA
+  with local-only vertical slice

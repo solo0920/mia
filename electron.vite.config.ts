@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig, externalizeDepsPlugin, loadEnv } from 'electron-vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { buildCsp } from './src/shared/csp'
+import { resolveGoogleBuildCredentials } from './src/shared/google-build-credentials'
 
 /**
  * Inject the strict production Content-Security-Policy as a meta tag in the
@@ -28,30 +30,42 @@ function cspMetaPlugin(): Plugin {
   }
 }
 
-export default defineConfig({
-  main: {
-    plugins: [externalizeDepsPlugin()],
-    build: {
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/main/index.ts') }
-      }
-    }
-  },
-  preload: {
-    plugins: [externalizeDepsPlugin()],
-    build: {
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') }
-      }
-    }
-  },
-  renderer: {
-    root: resolve(__dirname, 'src/renderer'),
-    build: {
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html') }
+export default defineConfig(({ mode }) => {
+  const fileEnv = loadEnv(mode, process.cwd(), '')
+  const googleCredentials = resolveGoogleBuildCredentials(
+    { ...fileEnv, ...process.env },
+    (path) => readFileSync(path, 'utf8')
+  )
+
+  return {
+    main: {
+      plugins: [externalizeDepsPlugin()],
+      define: {
+        __MIA_GOOGLE_CLIENT_ID__: JSON.stringify(googleCredentials.clientId),
+        __MIA_GOOGLE_CLIENT_SECRET__: JSON.stringify(googleCredentials.clientSecret)
+      },
+      build: {
+        rollupOptions: {
+          input: { index: resolve(__dirname, 'src/main/index.ts') }
+        }
       }
     },
-    plugins: [react(), cspMetaPlugin()]
+    preload: {
+      plugins: [externalizeDepsPlugin()],
+      build: {
+        rollupOptions: {
+          input: { index: resolve(__dirname, 'src/preload/index.ts') }
+        }
+      }
+    },
+    renderer: {
+      root: resolve(__dirname, 'src/renderer'),
+      build: {
+        rollupOptions: {
+          input: { index: resolve(__dirname, 'src/renderer/index.html') }
+        }
+      },
+      plugins: [react(), cspMetaPlugin()]
+    }
   }
 })

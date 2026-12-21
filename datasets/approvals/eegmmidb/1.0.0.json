@@ -1,0 +1,14 @@
+{
+  "approved_for": {
+    "demo": true,
+    "download": true,
+    "redistribution": false,
+    "remote_transfer": false,
+    "training": true
+  },
+  "license_snapshot_sha256": "4de9fe604cfdefe505220cfa826b422185c33ba04010cf6556a07916bfa1e9d9",
+  "manifest_sha256": "2c07399650a9921c03ea0ea1afadb56df31244f20b3a294ad97dec617d73b5af",
+  "review_note": "人工核准：PhysioNet EEGMMIDB 1.0.0，ODC-By-1.0 需署名；核准 download/training/demo，redistribution 與 remote_transfer 未核准。單人專案自我簽核僅防止忘記，非法律合規保證。",
+  "reviewed_at": "2026-12-20T00:00:00Z",
+  "schema_version": 1
+}

@@ -17,6 +17,8 @@ COPY backend/requirements-server.txt /app/backend/requirements-server.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements-server.txt
 
 COPY backend/server /app/backend/server
+COPY backend/governance /app/backend/governance
+COPY datasets /app/datasets
 
 RUN useradd --create-home --uid 10001 mia \
     && mkdir -p /data \

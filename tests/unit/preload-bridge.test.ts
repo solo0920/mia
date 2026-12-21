@@ -36,10 +36,11 @@ describe('createMiaBridge', () => {
     expect(Object.isFrozen(api.pacs)).toBe(true)
     expect(Object.isFrozen(api.devtools)).toBe(true)
     const expected: Record<string, string[]> = {
-      app: ['getInfo', 'onMenuAction'],
+      app: ['getInfo', 'getLocations', 'revealDataRoot', 'listProjectDocs', 'openProjectDoc', 'onMenuAction'],
       settings: ['get', 'update', 'resetDefaults', 'addRecent', 'removeRecent', 'clearRecent', 'refreshRecentAvailability'],
+      account: ['getState', 'getGoogleConfig', 'saveGoogleConfig', 'signInWithGoogle', 'logout'],
       devtools: ['toggle', 'open', 'close', 'inspect', 'getState', 'onStateChanged'],
-      dicom: ['pickFiles', 'pickFolder', 'importPaths', 'render', 'getPathForFile'],
+      dicom: ['pickFiles', 'pickFolder', 'importPaths', 'render', 'waveformEnvelope', 'getPathForFile'],
       pacs: [
         'listProfiles',
         'saveProfile',
@@ -54,8 +55,28 @@ describe('createMiaBridge', () => {
         'onTransferProgress'
       ],
       eeg: ['getStatus', 'testEngine', 'restart', 'pickFile', 'load', 'signal', 'psd', 'unload', 'onStatusChanged'],
+      eegStream: ['getStatus', 'start', 'pause', 'resume', 'stop', 'setSpeed', 'onChunk', 'onStatus'],
       backend: ['saveConfig', 'testConnection', 'analyzeEeg'],
+      datasets: ['list', 'verify'],
+      library: ['catalog', 'refresh', 'readText', 'inspectQuality', 'qualityReport'],
+      sources: ['overview', 'refresh', 'checkHealth'],
+      downloads: ['catalog', 'createJob', 'listJobs', 'getJob', 'cancelJob', 'resumeJob'],
       update: ['getState', 'check', 'checkOnStartup', 'download', 'install', 'setFeedUrl', 'openDownloaded', 'onStateChanged'],
+      openspec: [
+        'overview',
+        'acceptanceOverview',
+        'readDocument',
+        'toggleTask',
+        'setAllTasks',
+        'preflightApply',
+        'apply',
+        'cancelApply',
+        'getApplyState',
+        'onApplyStateChanged',
+        'archive',
+        'setDocumentAcceptance',
+        'onChanged'
+      ],
       clipboard: ['writeText']
     }
     for (const [group, members] of Object.entries(expected)) {
@@ -79,6 +100,12 @@ describe('createMiaBridge', () => {
     await api.pacs.retrieveDimse('p1', 'series', '1.2.3', '1.2.4')
     expect(calls[2]).toEqual({ channel: IPC.pacsRetrieveDimse, args: ['p1', 'series', '1.2.3', '1.2.4'] })
 
+    const config = { clientId: 'client-123.apps.googleusercontent.com' }
+    await api.account.saveGoogleConfig(config)
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.accountSaveGoogleConfig, args: [config] })
+    await api.account.signInWithGoogle()
+    expect(calls[calls.length - 1]?.channel).toBe(IPC.accountSignInWithGoogle)
+
     // Errors returned by main pass through untouched.
     const failed = await api.settings.update({ pacsTimeoutMs: 50 })
     expect(failed).toEqual({ ok: false, error: { code: 'VALIDATION_ERROR', message: 'bad' } })
@@ -90,6 +117,88 @@ describe('createMiaBridge', () => {
     expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegTest, args: ['/usr/bin/python3'] })
     await api.eeg.testEngine(null)
     expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegTest, args: [null] })
+
+    await api.library.catalog()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.libraryCatalog, args: [] })
+    await api.sources.overview()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.sourcesOverview, args: [] })
+    await api.sources.checkHealth({ sourceKey: 'physionet/physionet-public' })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.sourcesCheckHealth,
+      args: [{ sourceKey: 'physionet/physionet-public' }]
+    })
+    await api.downloads.catalog()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.downloadsCatalog, args: [] })
+    await api.downloads.createJob({
+      sourceKey: 'physionet/physionet-public',
+      datasetId: 'eegmmidb',
+      version: '1.0.0',
+      entryPaths: ['S001/S001R04.edf']
+    })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.downloadsCreateJob,
+      args: [
+        {
+          sourceKey: 'physionet/physionet-public',
+          datasetId: 'eegmmidb',
+          version: '1.0.0',
+          entryPaths: ['S001/S001R04.edf']
+        }
+      ]
+    })
+    await api.downloads.listJobs()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.downloadsListJobs, args: [] })
+    await api.library.readText({ sourceId: 'demo@1.0.0', relativePath: 'data.json' })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.libraryReadText,
+      args: [{ sourceId: 'demo@1.0.0', relativePath: 'data.json' }]
+    })
+    await api.library.inspectQuality('demo@1.0.0', true)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.libraryInspectQuality,
+      args: [{ sourceId: 'demo@1.0.0', verifyHashes: true }]
+    })
+    await api.library.inspectQuality('demo@1.0.0')
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.libraryInspectQuality,
+      args: [{ sourceId: 'demo@1.0.0', verifyHashes: false }]
+    })
+    await api.library.qualityReport('demo@1.0.0')
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.libraryQualityReport,
+      args: [{ sourceId: 'demo@1.0.0' }]
+    })
+
+    await api.eegStream.getStatus()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamGetStatus, args: [] })
+    await api.eegStream.start()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamStart, args: [] })
+    await api.eegStream.pause()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamPause, args: [] })
+    await api.eegStream.resume()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamResume, args: [] })
+    await api.eegStream.stop()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamStop, args: [] })
+    await api.eegStream.setSpeed(2)
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamSetSpeed, args: [2] })
+    await api.openspec.acceptanceOverview()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.openspecAcceptanceOverview, args: [] })
+    await api.openspec.preflightApply('add-demo')
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecPreflightApply,
+      args: ['add-demo']
+    })
+    const acceptanceInput = {
+      change: 'add-demo',
+      path: 'openspec/changes/add-demo/proposal.md',
+      accepted: true,
+      baseHash: 'abc'
+    }
+    await api.openspec.setDocumentAcceptance(acceptanceInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecSetDocumentAcceptance,
+      args: [acceptanceInput]
+    })
   })
 
   it('never rejects when the IPC transport fails or responds with garbage', async () => {
@@ -149,6 +258,60 @@ describe('createMiaBridge', () => {
     api.devtools.onStateChanged(good)
     for (const fn of listeners.get(IPC.devtoolsStateChanged) ?? []) fn({ open: true })
     expect(good).toHaveBeenCalledWith({ open: true })
+  })
+
+  it('exposes a fixed eegStream API without URLs, ports, tokens, tickets, paths or generic invoke', () => {
+    const { deps } = makeDeps()
+    const api = createMiaBridge(deps)
+    expect(Object.isFrozen(api.eegStream)).toBe(true)
+    expect(Object.keys(api.eegStream).sort()).toEqual([
+      'getStatus',
+      'onChunk',
+      'onStatus',
+      'pause',
+      'resume',
+      'setSpeed',
+      'start',
+      'stop'
+    ])
+    const serialized = Object.keys(api.eegStream).join(' ')
+    for (const forbidden of ['url', 'port', 'token', 'ticket', 'path', 'invoke', 'send', 'websocket']) {
+      expect(serialized.toLowerCase()).not.toContain(forbidden)
+    }
+    for (const forbiddenChannel of [
+      'eeg-stream:invoke',
+      'eeg-stream:url',
+      'eeg-stream:token',
+      'eeg-stream:ticket',
+      'eeg-stream:open'
+    ]) {
+      expect(isAllowedInvokeChannel(forbiddenChannel)).toBe(false)
+      expect(isAllowedEventChannel(forbiddenChannel)).toBe(false)
+    }
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamStart)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamSetSpeed)
+    expect(EVENT_CHANNELS).toContain(IPC.eegStreamChunk)
+    expect(EVENT_CHANNELS).toContain(IPC.eegStreamStatus)
+  })
+
+  it('subscribes to eegStream chunk/status events only via allowlisted channels', () => {
+    const { deps, listeners, on } = makeDeps()
+    const api = createMiaBridge(deps)
+    const chunks: unknown[] = []
+    const statuses: unknown[] = []
+    const offChunk = api.eegStream.onChunk((c) => chunks.push(c))
+    const offStatus = api.eegStream.onStatus((s) => statuses.push(s))
+    expect(on).toHaveBeenCalledWith(IPC.eegStreamChunk, expect.any(Function))
+    expect(on).toHaveBeenCalledWith(IPC.eegStreamStatus, expect.any(Function))
+    for (const fn of listeners.get(IPC.eegStreamChunk) ?? []) fn({ type: 'chunk', sequence: 0 })
+    for (const fn of listeners.get(IPC.eegStreamStatus) ?? []) fn({ connectionState: 'connected' })
+    expect(chunks).toEqual([{ type: 'chunk', sequence: 0 }])
+    expect(statuses).toEqual([{ connectionState: 'connected' }])
+    offChunk()
+    offStatus()
+    offChunk()
+    expect(listeners.get(IPC.eegStreamChunk)?.size ?? 0).toBe(0)
+    expect(listeners.get(IPC.eegStreamStatus)?.size ?? 0).toBe(0)
   })
 
   it('handles getPathForFile failures without throwing', () => {

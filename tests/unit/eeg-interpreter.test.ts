@@ -91,6 +91,32 @@ describe('resolvePython', () => {
     }
   })
 
+  it('searches additional venvRoots before PATH for packaged workspaces', () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'mia-py-resources-'))
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'mia-py-workspace-'))
+    const pathBin = mkdtempSync(join(tmpdir(), 'mia-py-bin-'))
+    const workspaceVenv = makeExe(workspaceRoot, '.venv/bin/python')
+    const pathPy = makeExe(pathBin, 'python3')
+    const res = resolvePython({
+      configuredPath: null,
+      env: { PATH: pathBin },
+      projectRoot,
+      venvRoots: [workspaceRoot, workspaceRoot],
+      platform: 'darwin'
+    })
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.path).toBe(workspaceVenv)
+      expect(res.source).toBe('.venv')
+    }
+    expect(pathPy).toContain('python3')
+    // Duplicate roots do not produce duplicate skipped/candidate entries.
+    if (res.ok) {
+      const venvCandidates = res.skipped.filter((item) => item.source === '.venv')
+      expect(venvCandidates).toHaveLength(1)
+    }
+  })
+
   it('skips missing configured/env candidates and reports them', () => {
     const root = mkdtempSync(join(tmpdir(), 'mia-py-root-'))
     const venv = makeExe(root, '.venv/bin/python')

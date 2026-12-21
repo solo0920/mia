@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "providerId": "openneuro",
+  "sourceId": "openneuro-public",
+  "name": "OpenNeuro Public",
+  "description": "OpenNeuro 公開 BIDS 資料集入口；依 snapshot 版本取得資料。",
+  "adapterId": "openneuro-public",
+  "adapterVersion": "0.1.0",
+  "baseUrl": "https://openneuro.org/",
+  "protocol": "https",
+  "apiVersion": "graphql-reference",
+  "accessMode": "public",
+  "enabled": true,
+  "disabledReason": null,
+  "credentialRef": null,
+  "capabilities": {
+    "search": true,
+    "browse": true,
+    "subsetDownload": true,
+    "recordSelection": true,
+    "runSelection": true,
+    "resumable": true,
+    "remoteChecksum": false,
+    "pagination": true
+  },
+  "policy": {
+    "rateLimitPerMinute": 30,
+    "maxConcurrency": 2,
+    "maxFileBytes": null,
+    "maxDatasetBytes": null,
+    "resumePolicy": "http-range",
+    "checksumPolicy": "record-on-download",
+    "subsetPolicy": "subject-session-file",
+    "transferPolicy": "governance-required"
+  },
+  "terms": {
+    "termsVersion": null,
+    "termsUrl": "https://openneuro.org/",
+    "contentHash": null,
+    "retrievedAt": null,
+    "effectiveAt": null,
+    "checkedAt": null,
+    "checkedBy": null,
+    "nextReviewAt": null,
+    "note": "尚未完成人工條款查核；各資料集以 snapshot 內標示之授權為準。"
+  },
+  "notes": "第一版以公開 CC0 資料集為優先；下載需鎖定 snapshot 版本。"
+}

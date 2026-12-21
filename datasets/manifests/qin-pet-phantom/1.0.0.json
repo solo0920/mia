@@ -1,0 +1,466 @@
+{
+  "attribution": "NCI Imaging Data Commons / The Cancer Imaging Archive; DOI 10.7937/K9/TCIA.2015.ZPUKHCKB; per-series CC BY 3.0/4.0 attribution required.",
+  "collection": "qin_pet_phantom",
+  "dataset_id": "qin-pet-phantom",
+  "entries": [
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan01",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.140464.20131001150949437",
+      "size_bytes": 4993027,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan07",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.232244.20131001125027031",
+      "size_bytes": 4994225,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan04",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.273063.20131001124832562",
+      "size_bytes": 4994229,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan07",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.302439.20131002141723906",
+      "size_bytes": 4993195,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan05",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.342456.20131001124909109",
+      "size_bytes": 4994219,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan09",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.369440.20131002141816640",
+      "size_bytes": 4993199,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan01",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.405294.20131001124434437",
+      "size_bytes": 4994059,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan06",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.407382.20131002141656390",
+      "size_bytes": 4993191,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan03",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.44491.20131002141448359",
+      "size_bytes": 4993189,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan05",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.555129.20131002141630265",
+      "size_bytes": 4993195,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan10",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.572983.20131001125145828",
+      "size_bytes": 4995427,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan10",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.57818.20131002141852109",
+      "size_bytes": 4993191,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan04",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.589532.20131002141556593",
+      "size_bytes": 4994388,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan02",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.605274.20131001151037296",
+      "size_bytes": 4993197,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan09",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.664132.20131001125122687",
+      "size_bytes": 4994235,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan08",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.732177.20131001125053046",
+      "size_bytes": 4994229,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan06",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.745891.20131001125001109",
+      "size_bytes": 4994237,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan02",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.796360.20131001124725031",
+      "size_bytes": 4995418,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan03",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.810389.20131001124800015",
+      "size_bytes": 4994229,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan08",
+      "series_instance_uid": "1.2.826.0.1.3417726.3.988097.20131002141748796",
+      "size_bytes": 4993187,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan08",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752744.630",
+      "size_bytes": 6741125,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan07",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752746.26",
+      "size_bytes": 6741129,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan06",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752747.366",
+      "size_bytes": 6741127,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan05",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752748.728",
+      "size_bytes": 6741121,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan04",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752750.123",
+      "size_bytes": 6741123,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan03",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752751.566",
+      "size_bytes": 6741129,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan02",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752752.934",
+      "size_bytes": 6741025,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan01",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752754.380",
+      "size_bytes": 6740827,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "HIstatistics_LOcontrast",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752758.570",
+      "size_bytes": 6744281,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan10",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752762.544",
+      "size_bytes": 6741129,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_LOcontrast_scan09",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752763.896",
+      "size_bytes": 6741228,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752728.329"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan03",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752809.266",
+      "size_bytes": 6741125,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan02",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752810.238",
+      "size_bytes": 6741022,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan01",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752812.167",
+      "size_bytes": 6740830,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan10",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752828.701",
+      "size_bytes": 6741123,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan09",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752831.738",
+      "size_bytes": 6741224,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan08",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752834.811",
+      "size_bytes": 6741125,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan07",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752837.935",
+      "size_bytes": 6741224,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan06",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752841.332",
+      "size_bytes": 6741125,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan05",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752844.405",
+      "size_bytes": 6741129,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "LOstatistics_HIcontrast_scan04",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752847.968",
+      "size_bytes": 6741125,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 47,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "HIstatistics_HIcontrast",
+      "series_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752854.328",
+      "size_bytes": 6743719,
+      "study_instance_uid": "1.2.840.113619.2.25.4.1263093.1399752806.822"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "HIstatistics_HIcontrast",
+      "series_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072513125762500009613",
+      "size_bytes": 5040993,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000021"
+    },
+    {
+      "idc_index_version": "idc-index 0.14.0 / v26",
+      "instance_count": 81,
+      "license_id": "CC-BY-3.0",
+      "modality": "PT",
+      "series_description": "HIstatistics_LOcontrast",
+      "series_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072513125762500009702",
+      "size_bytes": 5041031,
+      "study_instance_uid": "1.3.12.2.1107.5.1.4.1001.30000013072312595670300000027"
+    }
+  ],
+  "license": {
+    "captured_at": "2026-12-20T00:00:00Z",
+    "id": "CC-BY-3.0",
+    "snapshot_path": "datasets/license-snapshots/qin-pet-phantom/1.0.0.txt",
+    "snapshot_sha256": "089006603764f658ac9f10e3f4c740084b05feef142224720cb31bce6aad7fc6",
+    "url": "https://creativecommons.org/licenses/by/3.0/"
+  },
+  "license_verified": true,
+  "modality": "dicom",
+  "notes": "idc-index 0.14.0 / idc-index 0.14.0 / v26; series-level manifest，逐 series 過濾 license；已排除 0 個非 CC BY 或未知授權 series。",
+  "schema_version": 1,
+  "source": {
+    "doi": "10.7937/K9/TCIA.2015.ZPUKHCKB",
+    "name": "NCI Imaging Data Commons (IDC)",
+    "url": "https://portal.imaging.datacommons.cancer.gov/"
+  },
+  "tier": "T1",
+  "title": "IDC qin_pet_phantom (CC BY series subset)",
+  "version": "1.0.0"
+}

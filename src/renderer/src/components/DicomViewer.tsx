@@ -365,6 +365,55 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
   )
 }
 
+function WaveformMetadataOnly({ meta }: { meta: DicomInstanceMeta }): React.JSX.Element {
+  const waveform = meta.waveform
+  return (
+    <div className="viewer-stage waveform-viewer" role="region" aria-label="DICOM Waveform 中繼資料">
+      <div className="waveform-notice" role="status">
+        <h3>Routine Scalp EEG Waveform</h3>
+        <p>原生波形檢視將於後續版本提供；本階段僅顯示 Waveform 中繼資料（metadata-only）。</p>
+      </div>
+      {waveform ? (
+        <dl className="waveform-summary-list">
+          <dt>SOP Class</dt>
+          <dd className="mono small">{displayUnknown(meta.sopClassUid)}</dd>
+          <dt>Modality</dt>
+          <dd>{displayUnknown(meta.modality)}</dd>
+          <dt>Multiplex Groups</dt>
+          <dd>{waveform.multiplexGroups}</dd>
+          <dt>Channels</dt>
+          <dd>{waveform.channels.length}</dd>
+          <dt>Sampling rate</dt>
+          <dd>{waveform.samplingFrequency} Hz</dd>
+          <dt>時間長度</dt>
+          <dd>{waveform.durationSec.toFixed(2)} 秒（{waveform.sampleCount} samples）</dd>
+          <dt>Sample encoding</dt>
+          <dd>
+            {waveform.sampleInterpretation} / {waveform.bitsAllocated} allocated / {waveform.bitsStored} stored
+          </dd>
+          <dt>Annotations</dt>
+          <dd>{waveform.annotations.length}</dd>
+        </dl>
+      ) : (
+        <p className="muted">此 Waveform instance 無法解析 Waveform Sequence；仍可於側欄檢視完整 DICOM 標籤。</p>
+      )}
+      <div className="waveform-channel-preview">
+        <h4>Channels</h4>
+        <ul>
+          {(waveform?.channels ?? []).slice(0, 8).map((channel) => (
+            <li key={channel.index}>
+              {channel.label || `Channel ${channel.index}`}（{channel.unit || '—'}，sensitivity {channel.sensitivity}，baseline {channel.baseline}）
+            </li>
+          ))}
+          {(waveform?.channels.length ?? 0) > 8 ? (
+            <li className="muted">…等共 {waveform?.channels.length} 個 channels（完整清單見側欄中繼資料）</li>
+          ) : null}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 /** Shared DICOM canvas viewer used by both the DICOM and PACS modules. */
 export function DicomViewer({ meta, position, emptyTitle, emptyHint }: DicomViewerProps): React.JSX.Element {
   if (!meta) {
@@ -374,6 +423,9 @@ export function DicomViewer({ meta, position, emptyTitle, emptyHint }: DicomView
         {emptyHint ?? <p className="muted">從左側清單選取 Study / Series / Instance 後即可檢視影像。</p>}
       </div>
     )
+  }
+  if (meta.hasWaveformData || meta.waveform) {
+    return <WaveformMetadataOnly meta={meta} />
   }
   return <DicomViewerInner key={meta.instanceId} meta={meta} position={position} />
 }

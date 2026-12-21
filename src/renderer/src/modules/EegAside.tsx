@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { LibraryPickerButton } from '../components/LibraryPickerDialog'
+import { useAppLocations } from '../lib/use-app-locations'
 import { useEegStore } from '../store/eeg-store'
 
 export function EegAside(): React.JSX.Element {
@@ -9,7 +11,9 @@ export function EegAside(): React.JSX.Element {
   const openError = useEegStore((s) => s.openError)
   const opening = useEegStore((s) => s.opening)
   const openViaDialog = useEegStore((s) => s.openViaDialog)
+  const loadPath = useEegStore((s) => s.loadPath)
   const selectFile = useEegStore((s) => s.selectFile)
+  const locations = useAppLocations()
   const toggleChannel = useEegStore((s) => s.toggleChannel)
   const showAllChannels = useEegStore((s) => s.showAllChannels)
   const hideAllChannels = useEegStore((s) => s.hideAllChannels)
@@ -33,6 +37,7 @@ export function EegAside(): React.JSX.Element {
         >
           {opening ? '開啟中…' : '開啟 EEG 檔案'}
         </button>
+        <LibraryPickerButton defaultCategory="eeg" />
       </div>
 
       {openError ? (
@@ -47,7 +52,25 @@ export function EegAside(): React.JSX.Element {
       <section className="aside-section" aria-label="已載入的 EEG 檔案">
         <h3>檔案清單</h3>
         {files.length === 0 ? (
-          <p className="muted small">尚未開啟 EEG 檔案。支援 EDF、BDF、BrainVision、EEGLAB 與 FIF。</p>
+          <>
+            <p className="muted small">尚未開啟 EEG 檔案。支援 EDF、BDF、BrainVision、EEGLAB 與 FIF。</p>
+            {locations ? (
+              <div className="aside-section">
+                <h3>預設 T0 範例</h3>
+                <p className="muted small mono break-all">{locations.eegSamplePath}</p>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={opening || !locations.eegSampleExists}
+                  onClick={() => void loadPath(locations.eegSamplePath)}
+                >
+                  {locations.eegSampleExists
+                    ? '載入 T0 合成 EEG'
+                    : '尚未產生 T0 範例（請先 materialize t0-synthetic-demo）'}
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : (
           <ul className="eeg-file-list">
             {files.map((file) => {

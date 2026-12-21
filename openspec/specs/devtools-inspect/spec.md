@@ -2,25 +2,21 @@
 
 ## Purpose
 
-定義 MIA 前端的 Chrome DevTools 檢視與元素檢視（Inspect Element）能力，讓開發者與進階使用者能從工具列、右鍵內容選單、應用程式選單或快速鍵開啟開發者工具並檢視任意介面元素。
+定義 MIA 前端的 Chrome DevTools 檢視與元素檢視（Inspect Element）能力，讓開發者與進階使用者能從右鍵內容選單、應用程式選單或快速鍵開啟開發者工具並檢視任意介面元素。
 
 ## Requirements
 
-### Requirement: 工具列開發者工具控制
+### Requirement: 無工具列 Inspect 按鈕
 
-工具列 SHALL 提供「Inspect」按鈕，具可存取名稱與 `aria-pressed` 狀態。點擊按鈕 SHALL 開啟或關閉目前視窗的 Chrome DevTools（開啟時停靠於視窗右側）。無論 DevTools 因按鈕、選單、快速鍵或其自身關閉控制而改變狀態，按鈕的 `aria-pressed` SHALL 同步更新。
+應用程式 SHALL NOT 在底部狀態列、工作台工具列或其他渲染端介面提供 `Inspect` 按鈕，亦 MUST NOT 顯示「工作台工具列」`role="toolbar"` 群組。DevTools SHALL 仍可透過「檢視」選單、右鍵內容選單與快速鍵開啟或關閉。
 
-#### Scenario: 以工具列按鈕開啟 DevTools
-- **WHEN** DevTools 未開啟且使用者點擊工具列 Inspect 按鈕
-- **THEN** DevTools 以右側停靠模式開啟，按鈕 `aria-pressed` 變為 true
+#### Scenario: Inspect 按鈕已移除
+- **WHEN** 開啟應用程式並檢視工作台與底部狀態列
+- **THEN** DOM 中不存在可存取名稱為「Inspect」的按鈕，也不存在「工作台工具列」`role="toolbar"` 群組
 
-#### Scenario: 再次點擊關閉 DevTools
-- **WHEN** DevTools 已開啟且使用者再次點擊 Inspect 按鈕
-- **THEN** DevTools 關閉，按鈕 `aria-pressed` 變為 false
-
-#### Scenario: 由 DevTools 自身關閉時同步狀態
-- **WHEN** 使用者透過 DevTools 內建的關閉控制關閉 DevTools
-- **THEN** 工具列 Inspect 按鈕的 `aria-pressed` 更新為 false
+#### Scenario: 選單仍可開啟 DevTools
+- **WHEN** 使用者選擇「檢視 > 切換開發者工具」
+- **THEN** DevTools 以右側停靠模式開啟，再次選擇則關閉，不依賴渲染端按鈕
 
 ### Requirement: 右鍵內容選單的 Inspect Element
 
@@ -44,11 +40,11 @@
 
 #### Scenario: F12 切換 DevTools
 - **WHEN** 使用者在 Windows 或 Linux 上於渲染端按下 F12
-- **THEN** DevTools 狀態切換，工具列 Inspect 按鈕狀態同步更新
+- **THEN** DevTools 開啟或關閉狀態切換
 
 #### Scenario: 選單切換開發者工具
 - **WHEN** 使用者選擇「檢視 > 切換開發者工具」
-- **THEN** DevTools 狀態切換且工具列按鈕狀態同步
+- **THEN** DevTools 狀態切換
 
 #### Scenario: 快速鍵重新載入
 - **WHEN** 使用者在 Windows 或 Linux 上按下 Ctrl+R
@@ -60,7 +56,7 @@
 
 #### Scenario: 開發模式自動開啟
 - **WHEN** 應用程式以開發模式啟動且未設定 `MIA_OPEN_DEVTOOLS`
-- **THEN** 主視窗首次載入完成後 DevTools 自動開啟，工具列按鈕 `aria-pressed` 為 true
+- **THEN** 主視窗首次載入完成後 DevTools 自動開啟
 
 #### Scenario: 停用自動開啟
 - **WHEN** 應用程式以開發模式啟動且 `MIA_OPEN_DEVTOOLS=0`
@@ -68,4 +64,4 @@
 
 #### Scenario: 打包版本預設不開啟
 - **WHEN** 應用程式以正式打包版本啟動
-- **THEN** DevTools 不自動開啟，但使用者仍可透過工具列按鈕、右鍵選單或快速鍵開啟
+- **THEN** DevTools 不自動開啟，但使用者仍可透過選單、右鍵選單或快速鍵開啟

@@ -130,6 +130,61 @@ class EegService:
         except Exception:
             pass
 
+    def _open_eeglab(self, path: str) -> Any:
+        """Open an EEGLAB .set file, converting epoched files to continuous raw.
+
+        EEGLAB .set files may contain epoched data (multiple trials). MNE's
+        raw reader rejects those files and points at read_epochs_eeglab; for
+        the viewer we concatenate epochs back-to-back and mark each boundary
+        with an annotation so the file can be previewed like a continuous raw.
+        """
+        raw_reader = getattr(mne.io, "read_raw_eeglab", None)
+        if raw_reader is None:
+            raise ServiceError("UNSUPPORTED_FORMAT", "目前 MNE 版本不支援 read_raw_eeglab")
+        raw_error: Exception | None = None
+        try:
+            return raw_reader(path, preload=True, verbose="ERROR")
+        except TypeError as exc:
+            message = str(exc).lower()
+            if "verbose" in message or "unexpected keyword" in message:
+                try:
+                    return raw_reader(path, preload=True)
+                except Exception as retry_exc:
+                    raw_error = retry_exc
+            else:
+                raw_error = exc
+        except Exception as exc:
+            raw_error = exc
+
+        epochs_reader = getattr(mne.io, "read_epochs_eeglab", None)
+        if epochs_reader is None:
+            raise raw_error if raw_error is not None else RuntimeError("EEGLAB epochs reader unavailable")
+        try:
+            epochs = epochs_reader(path, verbose="ERROR")
+            data = np.asarray(epochs.get_data(copy=False), dtype=np.float64)
+            if data.ndim != 3 or min(data.shape) < 1:
+                raise RuntimeError(f"EEGLAB epochs 資料維度無效：{getattr(data, 'shape', None)}")
+            n_epochs, n_channels, n_times = data.shape
+            concatenated = data.transpose(1, 0, 2).reshape(n_channels, n_epochs * n_times)
+            info = epochs.info.copy()
+            raw = mne.io.RawArray(concatenated, info, verbose="ERROR")
+            sfreq = float(info.get("sfreq", 0.0) or 0.0)
+            if n_epochs > 1 and sfreq > 0:
+                epoch_duration = n_times / sfreq
+                raw.set_annotations(
+                    mne.Annotations(
+                        onset=[i * epoch_duration for i in range(n_epochs)],
+                        duration=[0.0] * n_epochs,
+                        description=[f"Epoch {i + 1}" for i in range(n_epochs)],
+                        orig_time=None,
+                    )
+                )
+            return raw
+        except Exception as epochs_error:
+            if raw_error is not None:
+                raise raw_error from epochs_error
+            raise
+
     def _open_raw(self, path: str, ext: str) -> Any:
         reader_name = _READER_BY_EXT.get(ext)
         if reader_name is None:
@@ -137,13 +192,12 @@ class EegService:
                 "UNSUPPORTED_FORMAT",
                 f"不支援的 EEG 檔案格式：{ext or '（無副檔名）'}（支援 EDF、BDF、BrainVision .vhdr、EEGLAB .set、FIF）",
             )
+        if ext == ".set":
+            return self._open_eeglab(path)
         reader = getattr(mne.io, reader_name, None)
         if reader is None:
             raise ServiceError("UNSUPPORTED_FORMAT", f"目前 MNE 版本不支援 {reader_name}")
         kwargs: dict[str, Any] = {"preload": False, "verbose": "ERROR"}
-        if ext == ".set":
-            # EEGLAB data is stored in MATLAB files; preload keeps reads reliable.
-            kwargs["preload"] = True
         try:
             return reader(path, **kwargs)
         except TypeError:

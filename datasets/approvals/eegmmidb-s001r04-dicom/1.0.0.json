@@ -1,0 +1,28 @@
+{
+  "approved_for": {
+    "demo": true,
+    "download": true,
+    "redistribution": false,
+    "remote_transfer": false,
+    "training": true
+  },
+  "license_snapshot_sha256": "9c699f636b992cc79b2b4089aca4bc5e40884723bf9ab6e63a63c44a72e114c2",
+  "manifest_sha256": "d6ddc26edbe146c2e02c2a7a5741c0228f7525a5bc7021d88fbf0ded232457b2",
+  "privacy_reviews": [
+    {
+      "file_sha256": "dab827751387d96b8f87bd2d9f3109880782388d706b62ad20c50858bd651067",
+      "result": "manual_review_accepted",
+      "review_note": "Waveform Privacy Inspection pass：PatientID=ANONYMOUS、PatientName 空值、PatientSex=O、無 private tags；annotations T0/T1/T2 為結構化事件代碼；Waveform 無 pixel data 故不執行 OCR。",
+      "reviewed_at": "2026-12-20T00:00:00Z"
+    },
+    {
+      "file_sha256": "6f60b02f991e743438327c9c37342275121d2bf40d8cbb2705a26041bfac3bfd",
+      "result": "manual_review_accepted",
+      "review_note": "SC preview manual review accepted：合成波形預覽無燒入文字、BurnedInAnnotation=NO、Patient 去識別；OCR 無法執行時以人工審查確認無 PHI。",
+      "reviewed_at": "2026-12-20T00:00:00Z"
+    }
+  ],
+  "review_note": "衍生 EEG-DICOM 資料集：來源 eegmmidb@1.0.0 ODC-By-1.0，保留署名／citation／provenance；核准 download/training/demo，redistribution 與 remote_transfer 未核准。",
+  "reviewed_at": "2026-12-20T00:00:00Z",
+  "schema_version": 1
+}

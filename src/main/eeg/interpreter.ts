@@ -20,6 +20,11 @@ export interface ResolvePythonOptions {
   env: Record<string, string | undefined>
   /** Project root that may contain a `.venv` directory. */
   projectRoot: string
+  /**
+   * Additional workspace roots to search for `.venv` before falling back to
+   * PATH. Used by the packaged app to reuse the workspace's dev venv.
+   */
+  venvRoots?: string[]
   platform?: NodeJS.Platform
   /** Override existence/executable check (for tests). Defaults to fs checks. */
   isExecutableFile?: (candidate: string) => boolean
@@ -113,10 +118,18 @@ export function resolvePython(options: ResolvePythonOptions): PythonResolution {
     if (hit) return { ok: true, ...hit, skipped }
   }
 
-  // 3. Project .venv
-  const venv = venvPythonPath(options.projectRoot, platform)
-  const venvHit = tryCandidate('.venv', venv, '專案 .venv 解譯器')
-  if (venvHit) return { ok: true, ...venvHit, skipped }
+  // 3. Project .venv (and additional workspace roots in packaged mode)
+  const venvRoots: string[] = [options.projectRoot]
+  for (const root of options.venvRoots ?? []) {
+    const trimmed = root.trim()
+    if (trimmed !== '' && !venvRoots.includes(trimmed)) venvRoots.push(trimmed)
+  }
+  for (const root of venvRoots) {
+    const venv = venvPythonPath(root, platform)
+    const label = root === options.projectRoot ? '專案 .venv 解譯器' : '工作區 .venv 解譯器'
+    const venvHit = tryCandidate('.venv', venv, label)
+    if (venvHit) return { ok: true, ...venvHit, skipped }
+  }
 
   // 4. PATH python3 / python
   const pathVar = options.env['PATH'] ?? options.env['Path'] ?? options.env['path'] ?? ''

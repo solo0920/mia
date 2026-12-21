@@ -1,5 +1,6 @@
 import type { PacsAuthType, PacsProtocol } from '../../../shared/types'
 import { endpointLabel } from '../lib/mia'
+import { useAppLocations } from '../lib/use-app-locations'
 import { profileToForm, usePacsStore, type QueryFormValues } from '../store/pacs-store'
 
 function ProfileForm(): React.JSX.Element {
@@ -243,7 +244,9 @@ export function PacsAside(): React.JSX.Element {
   const connectionStatuses = usePacsStore((s) => s.connectionStatuses)
   const selectProfile = usePacsStore((s) => s.selectProfile)
   const openNew = usePacsStore((s) => s.openNewProfileForm)
+  const openLocalOrthanc = usePacsStore((s) => s.openLocalOrthancForm)
   const openEdit = usePacsStore((s) => s.openEditProfileForm)
+  const locations = useAppLocations()
   const requestDelete = usePacsStore((s) => s.requestDelete)
   const cancelDelete = usePacsStore((s) => s.cancelDelete)
   const confirmDelete = usePacsStore((s) => s.confirmDelete)
@@ -266,9 +269,26 @@ export function PacsAside(): React.JSX.Element {
         <div className="aside-empty">
           <p>尚未新增 PACS 伺服器設定。</p>
           <p className="muted small">新增 DICOMweb 或 DIMSE 伺服器後即可測試連線、查詢與擷取影像。</p>
-          <button type="button" className="btn btn-primary btn-small" onClick={openNew}>
-            新增伺服器
-          </button>
+          <p className="muted small">
+            本機 Demo Orthanc 只綁定 127.0.0.1；DICOMweb：
+            <code>{locations?.orthancWebUrl ?? 'http://127.0.0.1:8042/dicom-web/'}</code>，
+            DIMSE：<code>{locations?.orthancDimseHost ?? '127.0.0.1'}:{locations?.orthancDimsePort ?? 4242}</code>
+            （AE Title：<code>{locations?.orthancAeTitle ?? 'MIA_DEMO'}</code>）。Basic Auth 帳號為
+            <code>orthanc</code>，密碼為 <code>docker-compose.demo.yml</code> 設定的{' '}
+            <code>ORTHANC_PASSWORD</code>。
+          </p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              onClick={() => openLocalOrthanc(locations?.orthancWebUrl)}
+            >
+              建立本機 Orthanc 設定
+            </button>
+            <button type="button" className="btn btn-small" onClick={openNew}>
+              新增伺服器
+            </button>
+          </div>
         </div>
       ) : (
         <>
