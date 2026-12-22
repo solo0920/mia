@@ -846,4 +846,47 @@ describe('EEG pattern result summary and candidate list', () => {
     expect(viewTabs.map((tab) => tab.textContent?.trim())).toEqual(['波形檢視', '分析工作台'])
     expect(bar.querySelectorAll('[role="tab"]')).toHaveLength(0)
   })
+
+  it('keeps search results out of original annotations, file metadata and amplitude', async () => {
+    const { controller, fns } = installSetup()
+    const meta = eegMetaFor('/data/a.edf', 'f1')
+    registerActive(meta)
+    const initialAmplitude = useEegStore.getState().amplitudeUv
+    const initialAnnotations = meta.annotations.map((annotation) => ({ ...annotation }))
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) =>
+      ok(barResult(request, meta.dataFingerprint!))
+
+    render(<EegPatternSearchBar expectedPath={meta.path} />)
+    const bar = screen.getByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'spike_sharp'))
+    await waitFor(() => expect(bar).toHaveAttribute('data-state', 'completed'))
+    const results = within(bar).getByTestId('eeg-pattern-results')
+    fireEvent.click(within(results).getByRole('button', { name: '下一個' }))
+    fireEvent.click(
+      within(within(results).getByRole('list', { name: '候選清單' })).getAllByRole('button')[1]!
+    )
+    await waitFor(() =>
+      expect(useEegStore.getState().selectedPattern?.candidateId).toBe('spike_sharp-2')
+    )
+
+    const state = useEegStore.getState()
+    const stored = state.files.find((file) => file.fileId === 'f1')
+    expect(state.amplitudeUv).toBe(initialAmplitude)
+    expect(state.analysis).toBeNull()
+    expect(meta.annotations).toEqual(initialAnnotations)
+    expect(stored?.annotations).toEqual(initialAnnotations)
+    expect(stored?.nAnnotations).toBe(initialAnnotations.length)
+    expect(stored?.channels).toEqual(meta.channels)
+    expect(stored?.path).toBe(meta.path)
+    expect(stored?.name).toBe(meta.name)
+    expect('patternResults' in (stored ?? {})).toBe(false)
+    expect(
+      (stored?.annotations ?? []).some(
+        (annotation) => annotation.description.includes('spike') || annotation.description.includes('候選')
+      )
+    ).toBe(false)
+    expect(controller.api.eeg.signal).not.toHaveBeenCalled()
+    expect('saveAnnotations' in controller.api.eeg).toBe(false)
+    expect('writeFile' in controller.api.eeg).toBe(false)
+  })
 })
