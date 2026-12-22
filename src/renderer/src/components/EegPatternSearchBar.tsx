@@ -277,6 +277,19 @@ export function EegPatternSearchBar({
   const handlePatternClick = (kind: EegPatternKind): void => {
     if (!ready) return
     setLastKind(kind)
+    const group = patternResult?.results.find((item) => item.kind === kind) ?? null
+    if (selectedPattern?.kind === kind && group && group.candidates.length > 0) {
+      const currentIndex = group.candidates.findIndex(
+        (candidate) => candidate.id === selectedPattern.candidateId
+      )
+      const nextIndex =
+        currentIndex < 0 ? 0 : (currentIndex + 1) % group.candidates.length
+      const next = group.candidates[nextIndex]
+      if (next) {
+        selectPattern(kind, next.id)
+        return
+      }
+    }
     void searchPatterns(kind)
   }
 

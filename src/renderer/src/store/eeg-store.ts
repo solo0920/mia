@@ -3,6 +3,7 @@ import type {
   BackendEegAnalysisResult,
   EegFileFingerprint,
   EegMetadata,
+  EegPatternCandidate,
   EegPatternEvent,
   EegPatternKind,
   EegPatternSearchResult,
@@ -180,6 +181,50 @@ function firstPatternCandidate(
   const group = result.results.find((item) => item.kind === kind)
   const candidate = group?.candidates[0]
   return candidate ? { kind, candidateId: candidate.id } : null
+}
+
+function focusPatternCandidateSelection(
+  kind: EegPatternKind,
+  candidateId: string,
+  result?: EegPatternSearchResult | null
+): void {
+  const state = useEegStore.getState()
+  const meta = state.activeMeta()
+  if (!meta) return
+  const source = result ?? state.patternResultForFile(meta.fileId)
+  const candidate: EegPatternCandidate | undefined = source?.results
+    .find((group) => group.kind === kind)
+    ?.candidates.find((item) => item.id === candidateId)
+  if (!candidate) return
+
+  const peakChannel = candidate.peakChannel
+  const hasPeakChannel =
+    peakChannel !== '' && meta.channels.some((channel) => channel.name === peakChannel)
+  if (hasPeakChannel) {
+    if (state.visibleChannels[peakChannel] === false) {
+      useEegStore.setState({
+        visibleChannels: { ...state.visibleChannels, [peakChannel]: true }
+      })
+    }
+    if (state.selectedChannel !== peakChannel) {
+      useEegStore.getState().selectChannel(peakChannel)
+    }
+  }
+
+  const current = useEegStore.getState()
+  const windowSec = current.windowSec
+  const start = candidate.onsetSec
+  const duration =
+    Number.isFinite(candidate.durationSec) && candidate.durationSec > 0
+      ? candidate.durationSec
+      : 0
+  const end = start + duration
+  if (start < current.t0 || end > current.t0 + windowSec) {
+    const visibleSpan = Math.min(duration, windowSec)
+    const center = start + visibleSpan / 2
+    const targetT0 = clampT0(center - windowSec / 2, windowSec, meta.durationSec)
+    current.setT0(targetT0)
+  }
 }
 
 function cachedPatternResult(
@@ -745,6 +790,7 @@ export const useEegStore = create<EegState>((set, get) => ({
         const now = nowIso()
         const cachedFingerprint =
           mergeFingerprints(metaFingerprint, cached.result.dataFingerprint) ?? metaFingerprint
+        const selectedCandidate = firstPatternCandidate(cached.result, kind)
         set({
           activeSearch: {
             searchId: cached.result.searchId || nextPatternSearchId(),
@@ -762,7 +808,7 @@ export const useEegStore = create<EegState>((set, get) => ({
             topN,
             cacheKey: cached.key
           },
-          selectedPattern: firstPatternCandidate(cached.result, kind),
+          selectedPattern: selectedCandidate,
           pendingKind: null,
           patternNotice: null,
           files: cachedFingerprint
@@ -774,6 +820,13 @@ export const useEegStore = create<EegState>((set, get) => ({
               )
             : stateAtStart.files
         })
+        if (selectedCandidate) {
+          focusPatternCandidateSelection(
+            selectedCandidate.kind,
+            selectedCandidate.candidateId,
+            cached.result
+          )
+        }
         return Promise.resolve()
       }
     }
@@ -872,6 +925,7 @@ export const useEegStore = create<EegState>((set, get) => ({
         )
         if (reused) {
           const targetKind = get().pendingKind ?? kind
+          const selectedCandidate = firstPatternCandidate(reused.result, targetKind)
           set((state) => {
             if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
             return {
@@ -882,11 +936,18 @@ export const useEegStore = create<EegState>((set, get) => ({
                 errorCode: null,
                 cacheKey: reused.key
               }),
-              selectedPattern: firstPatternCandidate(reused.result, targetKind),
+              selectedPattern: selectedCandidate,
               pendingKind: null,
               patternNotice: null
             }
           })
+          if (selectedCandidate) {
+            focusPatternCandidateSelection(
+              selectedCandidate.kind,
+              selectedCandidate.candidateId,
+              reused.result
+            )
+          }
           return
         }
 
@@ -993,6 +1054,7 @@ export const useEegStore = create<EegState>((set, get) => ({
                   : result
               const cacheKey = eegPatternCacheKeyFromResult(normalizedResult)
               const targetKind = get().pendingKind ?? kind
+              const selectedCandidate = firstPatternCandidate(normalizedResult, targetKind)
               set((state) => {
                 if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
                 return {
@@ -1004,7 +1066,7 @@ export const useEegStore = create<EegState>((set, get) => ({
                     cacheKey
                   }),
                   completedByKey: { ...state.completedByKey, [cacheKey]: normalizedResult },
-                  selectedPattern: firstPatternCandidate(normalizedResult, targetKind),
+                  selectedPattern: selectedCandidate,
                   pendingKind: null,
                   files: effectiveFingerprint
                     ? updateFileFingerprint(
@@ -1016,6 +1078,13 @@ export const useEegStore = create<EegState>((set, get) => ({
                     : state.files
                 }
               })
+              if (selectedCandidate) {
+                focusPatternCandidateSelection(
+                  selectedCandidate.kind,
+                  selectedCandidate.candidateId,
+                  normalizedResult
+                )
+              }
               return
             }
             set((state) => {
@@ -1177,6 +1246,9 @@ export const useEegStore = create<EegState>((set, get) => ({
     set({
       selectedPattern: candidateId === null ? null : { kind, candidateId }
     })
+    if (candidateId !== null) {
+      focusPatternCandidateSelection(kind, candidateId)
+    }
   },
 
   patternResultForFile(fileId) {
