@@ -1,6 +1,7 @@
 import { useAppStore } from '../store/app-store'
 import { ENGINE_STATE_LABELS, useEngineStore } from '../store/engine-store'
 import { useLayoutStore } from '../store/layout-store'
+import { activePyTorchTheme, usePyTorchStore } from '../store/pytorch-store'
 
 export function SettingsSidePane(): React.JSX.Element {
   const snapshot = useAppStore((s) => s.snapshot)
@@ -8,6 +9,7 @@ export function SettingsSidePane(): React.JSX.Element {
   const status = useEngineStore((s) => s.status)
   const asideWidth = useLayoutStore((s) => s.asideWidth)
   const sidePaneWidth = useLayoutStore((s) => s.sidePaneWidth)
+  const pytorchTheme = usePyTorchStore(activePyTorchTheme)
 
   if (!snapshot) {
     return (
@@ -39,6 +41,8 @@ export function SettingsSidePane(): React.JSX.Element {
               ? `已儲存（已遮蔽${snapshot.backend.tokenWeakStorage ? '；弱儲存' : ''}）`
               : '未儲存'}
           </dd>
+          <dt>PyTorch 語法主題</dt>
+          <dd>{pytorchTheme.name}</dd>
           <dt>模組面板寬度</dt>
           <dd>{asideWidth} px</dd>
           <dt>右側面板寬度</dt>

@@ -18,7 +18,7 @@ export interface Toast {
   explanation?: ErrorExplanation
 }
 
-export type SettingsCategory = 'general' | 'eeg' | 'backend' | 'datasets' | 'sources' | 'about'
+export type SettingsCategory = 'general' | 'eeg' | 'backend' | 'pytorchTheme' | 'datasets' | 'sources' | 'about'
 
 let toastSeq = 0
 
@@ -58,7 +58,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveModule(moduleId) {
     if (
-      !['home', 'dicom', 'pacs', 'eeg', 'downloads', 'library', 'openspec', 'acceptance', 'settings'].includes(moduleId)
+      !['home', 'dicom', 'pacs', 'eeg', 'pytorch', 'downloads', 'library', 'openspec', 'acceptance', 'settings'].includes(moduleId)
     ) {
       return
     }

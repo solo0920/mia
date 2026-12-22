@@ -3,12 +3,14 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
+import { usePyTorchStore } from '../../src/renderer/src/store/pytorch-store'
 import { clickNav, renderHydratedApp } from './helpers/app'
 import {
   createMockMia,
   defaultSnapshot,
   installMia,
   removeMia,
+  sampleImportedVsCodeTheme,
   setWindowWidth,
   type MockMiaController
 } from './helpers/mock-mia'
@@ -33,7 +35,7 @@ function summaryValue(root: HTMLElement, label: string): string | null {
   return dt?.nextElementSibling?.textContent ?? null
 }
 
-async function openSettings(category?: '一般' | 'EEG 引擎' | '遠端後端' | '資料集' | '關於') {
+async function openSettings(category?: '一般' | 'EEG 引擎' | '遠端後端' | 'PyTorch 主題' | '資料集' | '關於') {
   await renderHydratedApp()
   clickNav('設定')
   const main = document.querySelector('[data-module="settings"]') as HTMLElement
@@ -63,13 +65,14 @@ describe('Settings navigation, summary and general form', () => {
   it('shows categories, effective settings side pane and populated general fields', async () => {
     const { main, aside, sidePane } = await openSettings()
     const categories = within(aside).getAllByRole('button')
-    expect(categories).toHaveLength(6)
+    expect(categories).toHaveLength(7)
     expect(categories[0]).toHaveTextContent('一般')
     expect(categories[1]).toHaveTextContent('EEG 引擎')
     expect(categories[2]).toHaveTextContent('遠端後端')
-    expect(categories[3]).toHaveTextContent('資料集')
-    expect(categories[4]).toHaveTextContent('資料來源')
-    expect(categories[5]).toHaveTextContent('關於')
+    expect(categories[3]).toHaveTextContent('PyTorch 主題')
+    expect(categories[4]).toHaveTextContent('資料集')
+    expect(categories[5]).toHaveTextContent('資料來源')
+    expect(categories[6]).toHaveTextContent('關於')
     expect(categories[0]).toHaveAttribute('aria-current', 'page')
 
     // Backend settings summary in the side pane.
@@ -338,5 +341,56 @@ describe('About & diagnostics', () => {
     })
     fireEvent.click(within(main).getByRole('button', { name: '複製診斷資訊' }))
     expect(await within(main).findByText('複製失敗：剪貼簿無法使用')).toBeInTheDocument()
+  })
+})
+
+describe('PyTorch syntax theme settings', () => {
+  it('moves theme selection and VS Code theme import into Settings and reflects the active theme in the side pane', async () => {
+    const themeFile = sampleImportedVsCodeTheme()
+    fns.pytorchImportTheme = async () => ({ ok: true, data: themeFile })
+    const { main, aside, sidePane } = await openSettings('PyTorch 主題')
+    expect(within(main).getByRole('heading', { name: 'PyTorch 語法主題設定' })).toBeInTheDocument()
+    const select = within(main).getByRole('combobox', { name: 'PyTorch 語法高亮主題' })
+    expect(select).toHaveValue('vscode-dark-plus')
+    expect(summaryValue(sidePane, 'PyTorch 語法主題')).toBe('Dark+ (default dark)')
+    expect(within(aside).getByRole('button', { name: /^PyTorch 主題/ })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.change(select, { target: { value: 'vscode-light-plus' } })
+    expect(usePyTorchStore.getState().themeId).toBe('vscode-light-plus')
+    expect(within(main).getByRole('combobox', { name: 'PyTorch 語法高亮主題' })).toHaveValue('vscode-light-plus')
+    expect(summaryValue(sidePane, 'PyTorch 語法主題')).toBe('Light+ (default light)')
+    const preview = main.querySelector('.pytorch-theme-preview') as HTMLElement
+    expect(preview).toHaveAttribute('data-theme', 'vscode-light-plus')
+    expect(preview).toHaveStyle({ backgroundColor: '#ffffff' })
+
+    fireEvent.click(within(main).getByRole('button', { name: '匯入 VS Code 主題…' }))
+    await waitFor(() => expect(usePyTorchStore.getState().themeId).toBe('custom'))
+    expect(mia.api.pytorch.importTheme).toHaveBeenCalledTimes(1)
+    expect(within(main).getByRole('combobox', { name: 'PyTorch 語法高亮主題' })).toHaveValue('custom')
+    expect(summaryValue(sidePane, 'PyTorch 語法主題')).toBe('My VS Code Theme')
+    expect(main.querySelector('.pytorch-theme-preview')).toHaveAttribute('data-theme', 'vscode-file:/tmp/my-theme.json')
+
+    // PyTorch module no longer owns theme controls; it only renders source/analysis modes.
+    clickNav('PyTorch')
+    const pytorchMain = document.querySelector('[data-module="pytorch"]') as HTMLElement
+    await waitFor(() => expect(within(pytorchMain).getByRole('region', { name: '模型原始碼' })).toBeInTheDocument())
+    expect(within(pytorchMain).queryByRole('combobox', { name: /語法高亮主題/ })).not.toBeInTheDocument()
+    expect(within(pytorchMain).queryByRole('button', { name: '匯入 VS Code 主題…' })).not.toBeInTheDocument()
+    expect(pytorchMain.querySelector('.pytorch-context-strip')).toBeNull()
+    expect(screen.queryByText(/主題設定已移至/)).not.toBeInTheDocument()
+    const codeRegion = within(pytorchMain).getByRole('region', { name: '模型原始碼' })
+    expect(codeRegion).toHaveAttribute('data-theme', 'vscode-file:/tmp/my-theme.json')
+    expect(codeRegion).toHaveStyle({ backgroundColor: '#102030' })
+  })
+
+  it('shows a theme import error in Settings and keeps the previous theme', async () => {
+    fns.pytorchImportTheme = async () => ({
+      ok: false,
+      error: { code: 'THEME_INVALID', message: 'VS Code 主題 JSON 格式無效' }
+    })
+    const { main } = await openSettings('PyTorch 主題')
+    fireEvent.click(within(main).getByRole('button', { name: '匯入 VS Code 主題…' }))
+    await waitFor(() => expect(within(main).getByRole('alert')).toHaveTextContent('VS Code 主題 JSON 格式無效'))
+    expect(usePyTorchStore.getState().themeId).toBe('vscode-dark-plus')
   })
 })

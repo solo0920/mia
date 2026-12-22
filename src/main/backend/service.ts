@@ -81,8 +81,12 @@ function parseErrorDetail(body: Buffer): string {
   try {
     const parsed: unknown = JSON.parse(body.toString('utf8'))
     if (isRecord(parsed)) {
+      if (typeof parsed.message === 'string' && parsed.message.trim() !== '') return parsed.message.trim()
       const detail = parsed.detail
       if (typeof detail === 'string' && detail.trim() !== '') return detail.trim()
+      if (isRecord(detail) && typeof detail.message === 'string' && detail.message.trim() !== '') {
+        return detail.message.trim()
+      }
       if (Array.isArray(detail)) {
         const messages = detail
           .map((entry) => (isRecord(entry) && typeof entry.msg === 'string' ? entry.msg : ''))
@@ -148,6 +152,69 @@ export class BackendService {
 
   saveConfig(raw: unknown): SaveBackendConfigResult {
     return this.options.store.save(raw)
+  }
+
+  /** True when a remote backend URL has been configured. */
+  isConfigured(): boolean {
+    return Boolean(this.options.store.getConnection().url)
+  }
+
+  /**
+   * Generic authenticated JSON request for main-process services (PyTorch
+   * workbench runtime). Errors keep backend codes for structured UI messages.
+   */
+  async requestJson(
+    method: 'GET' | 'POST',
+    pathname: string,
+    body?: unknown,
+    timeoutMs = 30000
+  ): Promise<unknown> {
+    const { url, token } = this.options.store.getConnection()
+    if (!url) {
+      throw new BackendServiceError('BACKEND_NOT_CONFIGURED', '尚未設定遠端後端 URL，請先於設定頁設定。')
+    }
+    if (pathname !== '' && !pathname.startsWith('/')) {
+      throw new BackendServiceError('VALIDATION_ERROR', '後端路徑格式無效')
+    }
+    let response
+    try {
+      response = await httpRequest({
+        url: `${url}${pathname}`,
+        method,
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8'),
+        timeoutMs,
+        maxBytes: BACKEND_MAX_RESPONSE_BYTES,
+        ...(token ? { auth: { type: 'bearer' as const, token } } : {})
+      })
+    } catch (err) {
+      throw new BackendServiceError('NETWORK_ERROR', describeHttpError(err, timeoutMs))
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const detail = parseErrorDetail(response.body)
+      let backendCode = ''
+      try {
+        const parsed: unknown = JSON.parse(response.body.toString('utf8'))
+        if (isRecord(parsed) && typeof parsed.code === 'string') backendCode = parsed.code
+      } catch {
+        /* non-JSON error body */
+      }
+      if (response.status === 401) {
+        throw new BackendServiceError(
+          backendCode || 'BACKEND_UNAUTHORIZED',
+          detail !== '' ? `後端驗證失敗（HTTP 401）：${detail}` : '後端驗證失敗（HTTP 401）：請檢查 API Token'
+        )
+      }
+      throw new BackendServiceError(
+        backendCode || 'HTTP_ERROR',
+        detail !== '' ? `後端回應 HTTP ${response.status}：${detail}` : `後端回應 HTTP ${response.status}`
+      )
+    }
+    try {
+      return JSON.parse(response.body.toString('utf8')) as unknown
+    } catch {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端回應不是有效的 JSON')
+    }
   }
 
   async testConnection(): Promise<BackendConnectionStatus> {

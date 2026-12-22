@@ -18,6 +18,12 @@ rsync -av --delete \
   --exclude '__pycache__' --exclude '*.pyc' \
   backend/ "$TARGET:$REMOTE_DIR/backend/"
 
+if [[ -d models ]]; then
+  rsync -av --delete \
+    --exclude '__pycache__' --exclude '*.pyc' \
+    models/ "$TARGET:$REMOTE_DIR/models/"
+fi
+
 rsync -av docker-compose.yml docker-compose.dev.yml "$TARGET:$REMOTE_DIR/"
 
 ssh -t "$TARGET" "cd '$REMOTE_DIR' && if docker info >/dev/null 2>&1; then docker compose up -d --build; else sudo docker compose up -d --build; fi"

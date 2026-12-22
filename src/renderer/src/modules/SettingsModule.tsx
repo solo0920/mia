@@ -1,8 +1,10 @@
+import { BUILTIN_CODE_THEMES, fontStyleToCss } from '../../../shared/code-theme'
 import { useEffect, useMemo, useState } from 'react'
 import type { EngineStatus } from '../../../shared/types'
 import { fieldErrorsFromError } from '../../../shared/errors'
 import { diagnosticText, resolveAboutInfo } from '../lib/diagnostics'
 import { getMia } from '../lib/mia'
+import { activePyTorchTheme, usePyTorchStore } from '../store/pytorch-store'
 import { BackendSettings } from './BackendSettings'
 import { DatasetsSettings } from './DatasetsSettings'
 import { SourcesSettings } from './SourcesSettings'
@@ -360,6 +362,108 @@ function EegEngineSettings(): React.JSX.Element {
   )
 }
 
+function PyTorchThemeSettings(): React.JSX.Element {
+  const themeId = usePyTorchStore((s) => s.themeId)
+  const importedTheme = usePyTorchStore((s) => s.importedTheme)
+  const themeError = usePyTorchStore((s) => s.themeError)
+  const setTheme = usePyTorchStore((s) => s.setTheme)
+  const importVsCodeTheme = usePyTorchStore((s) => s.importVsCodeTheme)
+  const [importing, setImporting] = useState(false)
+  const theme = activePyTorchTheme({ themeId, importedTheme })
+
+  const handleImport = async (): Promise<void> => {
+    setImporting(true)
+    try {
+      await importVsCodeTheme()
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <div className="settings-page">
+      <h2>PyTorch 語法主題設定</h2>
+      <p className="muted">
+        PyTorch 模型原始碼的語法高亮主題統一在「設定」管理；切換後回到 PyTorch 模組即可看到套用結果。
+      </p>
+      <section className="settings-section" aria-label="PyTorch 語法高亮主題">
+        <h3>語法高亮主題</h3>
+        <div className="pytorch-theme-controls">
+          <label className="pytorch-theme-field">
+            <span className="muted small">主題</span>
+            <select
+              aria-label="PyTorch 語法高亮主題"
+              value={themeId}
+              onChange={(event) => setTheme(event.target.value)}
+            >
+              {BUILTIN_CODE_THEMES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+              {importedTheme ? <option value="custom">{importedTheme.name}（VS Code 主題）</option> : null}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={importing}
+            onClick={() => void handleImport()}
+          >
+            {importing ? '匯入中…' : '匯入 VS Code 主題…'}
+          </button>
+        </div>
+        <p className="muted small">
+          支援 VS Code 色彩主題 JSON／JSONC（<span className="mono">colors</span>、<span className="mono">tokenColors</span>、相對 <span className="mono">include</span>）；匯入只解析資料，不執行任何程式碼。
+        </p>
+        {themeError ? (
+          <div className="error-box" role="alert">
+            {themeError}
+          </div>
+        ) : null}
+        <dl className="summary-list">
+          <dt>目前主題</dt>
+          <dd>{theme.name}</dd>
+          <dt>類型</dt>
+          <dd>{theme.type === 'dark' ? '深色' : '淺色'}</dd>
+          <dt>來源</dt>
+          <dd>{theme.id.startsWith('vscode-file:') ? '匯入的 VS Code 主題檔' : '內建主題'}</dd>
+        </dl>
+      </section>
+      <section className="settings-section" aria-label="語法高亮預覽">
+        <h3>預覽</h3>
+        <div
+          className="pytorch-theme-preview"
+          data-theme={theme.id}
+          style={{
+            backgroundColor: theme.colors.background,
+            color: theme.colors.foreground,
+            borderColor: theme.colors.border
+          }}
+        >
+          <div>
+            <span style={{ color: theme.tokenStyles.keyword.color, ...fontStyleToCss(theme.tokenStyles.keyword.fontStyle) }}>class</span>{' '}
+            <span style={{ color: theme.tokenStyles.class.color, ...fontStyleToCss(theme.tokenStyles.class.fontStyle) }}>EEGNet</span>
+            <span style={{ color: theme.tokenStyles.punctuation.color }}>(</span>
+            <span style={{ color: theme.tokenStyles.type.color }}>nn.Module</span>
+            <span style={{ color: theme.tokenStyles.punctuation.color }}>):</span>
+          </div>
+          <div>
+            {'    '}
+            <span style={{ color: theme.tokenStyles.keyword.color }}>def</span>{' '}
+            <span style={{ color: theme.tokenStyles.function.color }}>forward</span>
+            <span style={{ color: theme.tokenStyles.punctuation.color }}>(</span>
+            <span style={{ color: theme.tokenStyles.parameter.color }}>self</span>,{' '}
+            <span style={{ color: theme.tokenStyles.parameter.color }}>x</span>
+            <span style={{ color: theme.tokenStyles.punctuation.color }}>):</span>
+          </div>
+          <div style={{ color: theme.colors.lineNumber }}># 主題預覽 · PyTorch 模型原始碼</div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
 function AboutSettings(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
   const snapshot = useAppStore((s) => s.snapshot)
@@ -426,6 +530,7 @@ export function SettingsModule(): React.JSX.Element {
       {category === 'general' ? <GeneralSettings /> : null}
       {category === 'eeg' ? <EegEngineSettings /> : null}
       {category === 'backend' ? <BackendSettings /> : null}
+      {category === 'pytorchTheme' ? <PyTorchThemeSettings /> : null}
       {category === 'datasets' ? <DatasetsSettings /> : null}
       {category === 'sources' ? <SourcesSettings /> : null}
       {category === 'about' ? <AboutSettings /> : null}
