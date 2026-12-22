@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EegService, resolveEegPaths } from '../../src/main/eeg/service'
@@ -16,6 +16,31 @@ import {
 
 const ROOT = join(__dirname, '..', '..')
 const FIXTURE_DEV = join(ROOT, 'tests', 'fixtures', 'eeg', 'fixture.edf')
+
+interface BuilderResourceEntry {
+  from: string
+  to: string
+  filter?: string[]
+}
+
+function packagedExtraResources(): BuilderResourceEntry[] {
+  const config = parseYaml(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as {
+    extraResources: BuilderResourceEntry[]
+  }
+  return config.extraResources
+}
+
+function copyPackagedResources(resources: string): void {
+  for (const entry of packagedExtraResources()) {
+    const source = join(ROOT, entry.from)
+    const target = join(resources, entry.to)
+    mkdirSync(dirname(target), { recursive: true })
+    cpSync(source, target, {
+      recursive: true,
+      filter: (src) => !src.includes('__pycache__') && !src.endsWith('.pyc')
+    })
+  }
+}
 
 class FakeStdin extends EventEmitter {
   writable = true
@@ -203,11 +228,12 @@ describe('resolveStreamPaths and packaged resources', () => {
   it('includes streaming backend and fixture in extraResources without bundling Python or .venv', () => {
     const config = parseYaml(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as {
       files: string[]
-      extraResources: Array<{ from: string; to: string }>
+      extraResources: BuilderResourceEntry[]
     }
     expect(config.files).toEqual(['out/**/*', 'package.json'])
-    const entries = config.extraResources.map((entry) => ({ from: entry.from, to: entry.to }))
+    const entries = packagedExtraResources().map((entry) => ({ from: entry.from, to: entry.to }))
     expect(entries).toContainEqual({ from: 'backend/streaming', to: 'backend/streaming' })
+    expect(entries).toContainEqual({ from: 'backend/eeg_patterns', to: 'backend/eeg_patterns' })
     expect(entries).toContainEqual({
       from: 'backend/fixtures/fixture.edf',
       to: 'backend/fixtures/fixture.edf'
@@ -227,17 +253,9 @@ describe('resolveStreamPaths and packaged resources', () => {
     const resources = join(tmp, 'resources')
     mkdirSync(join(resources, 'backend'), { recursive: true })
     // Simulate a packaged resources tree containing ONLY extraResources.
-    cpSync(join(ROOT, 'backend', 'streaming'), join(resources, 'backend', 'streaming'), {
-      recursive: true,
-      filter: (src) => !src.includes('__pycache__') && !src.endsWith('.pyc')
-    })
-    mkdirSync(join(resources, 'backend', 'fixtures'), { recursive: true })
-    cpSync(
-      join(ROOT, 'backend', 'fixtures', 'fixture.edf'),
-      join(resources, 'backend', 'fixtures', 'fixture.edf')
-    )
-    cpSync(join(ROOT, 'backend', 'eeg_service.py'), join(resources, 'backend', 'eeg_service.py'))
-    cpSync(join(ROOT, 'backend', 'requirements.txt'), join(resources, 'backend', 'requirements.txt'))
+    copyPackagedResources(resources)
+    expect(existsSync(join(resources, 'backend', 'eeg_patterns', 'contracts.py'))).toBe(true)
+    expect(existsSync(join(resources, 'backend', 'eeg_patterns', '__pycache__'))).toBe(false)
 
     const paths = resolveStreamPaths({
       isPackaged: true,
