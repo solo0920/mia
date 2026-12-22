@@ -219,3 +219,18 @@
   - 治理前提：未取得 CHB-MIT／TUH EEG Events 等授權前不得下載、納入 fixture 或產生準確度結論；S001R04 僅效能／偽影觀察。
 - 原 change 可於 Phase 1B／1C 與人工驗收完成後歸檔；Phase 1D 不再阻擋原 change 歸檔。結果維持「候選／實驗性」，不宣稱臨床診斷、敏感度、特異度或真實誤報率。
 - 後續 change 連結與驗證：`docs/eeg-pattern-research-validation-backlog.md` 已列出來源 change、移轉三項任務、資料治理前提與啟動條件；無模糊未決狀態。
+
+## 11. 2026-12-22 3.1 Phase 1B 解鎖確認與檔案修改交界
+
+- 解鎖檢查：
+  - `openspec list` 僅顯示 `add-eeg-pattern-search`；`add-dicom-waveform-viewer` 已歸檔於 `openspec/changes/archive/2026-12-22-add-dicom-waveform-viewer`，12/12 tasks 已勾選（含 4.1 人工驗收），無 active change 重疊。
+  - PyTorch 兩個 change（model workbench 15/15、runtime 24/24）同已歸檔；baseline 整合已於 `f65fa82` 完成、shared contract 2.6 已於 `118f0a1` 完成。
+  - Worktree clean；Phase 1B 開工基線：`7aa1dbe`（`docs(openspec): split Phase 1D research validation backlog`）。
+- Phase 1B（3.2–3.5）檔案修改交界：
+  - 主要修改：`src/renderer/src/store/eeg-store.ts`（搜尋狀態／API 呼叫／fingerprint 快取與切檔競爭保護）、新增共用搜尋 UI 元件（`EegPatternSearchBar` 與其必要型別／draw helper）、`src/renderer/src/modules/LibraryModule.tsx`、`src/renderer/src/components/LibraryPickerDialog.tsx`、`src/renderer/src/modules/EegViewer.tsx`（meta 區掛載搜尋列）、必要之共用 store／lib 檔案，以及對應 renderer／unit／integration 測試與 `tests/renderer/helpers/mock-mia.ts`（已有 2.6 pattern mock）。
+  - 參考但不主動修改：`src/renderer/src/components/LibraryFilePreview.tsx`、`src/renderer/src/modules/EegModule.tsx`、`src/renderer/src/modules/EegAnalysisWorkbench.tsx`、`src/renderer/src/store/eeg-analysis-store.ts`；僅在共用狀態／入口確有需要時才變更，且不得改變既有分析工作台與 Library 預覽行為。
+  - 文件：Phase 1B 操作／狀態說明更新於 README 或 `docs/`；需維持「不新增工作台根層頁籤或分析入口」。
+  - 禁止：修改 backend/eeg_patterns 或 2.6 shared contract 語意（除非發現明確 bug 並另行取得授權）；改動原始 EDF／annotations；其他 active changes（目前無）。
+  - Phase 1B 開工前關鍵檔 blob 基線：`eeg-store.ts` `676cf6c`、`EegViewer.tsx` `7bf349a`、`LibraryPickerDialog.tsx` `58cd056`、`LibraryModule.tsx` `7014bc0`、`LibraryFilePreview.tsx` `3df22b1`、`styles.css` `fe6c225`、`eeg-draw.ts` `54041b0`、`eeg-analysis-store.ts` `8e406e9`。
+- Phase 1C（4.1–4.3）後續交界：箭頭軌／canvas overlay、導覽互動、選取與 annotation 圖層分離，主要修改 `EegViewer.tsx`、`eeg-draw.ts`、`eeg-store.ts`、新增 overlay 元件／lib、`styles.css`、renderer tests 與 README；保留使用者振幅刻度、維持既有時間軸語意與不改寫原始 annotations。
+- 目前 gate 基線維持全綠：`npm run typecheck` 通過、`npm test` 724 passed／3 skipped、EEG integration 20 passed、pattern tests 36 passed；Phase 1B 實作開始於 `7aa1dbe`。

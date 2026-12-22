@@ -26,7 +26,7 @@
 
 ## 3. Phase 1B：搜尋 API、快取、Store 與共用搜尋 UI（等 `add-dicom-waveform-viewer` 收斂）
 
-- [ ] 3.1 開始 Phase 1B 前確認 `add-dicom-waveform-viewer` 已歸檔或穩定且 worktree 可安全接手；記錄基線與檔案修改交界。驗證：決策紀錄與 `openspec list` 顯示解鎖狀態，無覆蓋其他 change 的修改。
+- [x] 3.1 開始 Phase 1B 前確認 `add-dicom-waveform-viewer` 已歸檔或穩定且 worktree 可安全接手；記錄基線與檔案修改交界。驗證：`openspec list` 僅顯示本 change、`add-dicom-waveform-viewer` archive 12/12 tasks 已勾選且無 active change 重疊；worktree clean；Phase 1B 開工基線與檔案交界記錄於 `phase-0-decision-record.md` §11（基線 `7aa1dbe`）。
 - [ ] 3.2 實作 renderer 搜尋 API 與 `eeg-store` 狀態：`searchId`、`fileId`、fingerprint、版本、`parametersHash`、狀態（含 `cancelling`）與時間、同一 sidecar 最多一個 running detection（非全應用單一搜尋）、同 key 重用與 pendingKind、切檔 cancel／drop、新檔主動搜尋立即排入或啟動而不等待舊搜尋、回應核對、fingerprint 變更清除與提示；Library→EEG 工作台快取沿用。驗證：store 測試覆蓋並發回應、切檔後立即搜尋新檔、切檔不自動搜尋、重複點擊、快取重用、fingerprint 變更與 UI 通知。
 - [ ] 3.3 新增共用 `EegPatternSearchBar` 並掛載於 `LibraryModule.tsx`、`LibraryPickerDialog.tsx` 與 EEG 工作台 `EegViewer` meta 區：六個按鈕含 SVG 圖示、名稱、實驗性 badge、全部顯示數量，窄版只改 responsive 精簡呈現；載入／搜尋中／錯誤重試／0 筆狀態；Picker 等待載入或 active EEG 不符時停用。驗證：renderer 測試覆蓋三個位置的一致行為、實驗性數量、窄版呈現、停用與狀態切換。
 - [ ] 3.4 實作結果摘要與候選清單：顯示 `kind · n/N`、時間、通道、持續時間、候選分數（非機率）、品質警告、上一個／下一個、`truncated`「顯示前 N／共 M 筆」、0 筆訊息與清單點選同步；不新增工作台根層頁籤或分析入口。驗證：renderer 測試覆蓋摘要、清單選取、截斷說明、0 筆、品質警告與工作台頁籤／入口不變。
