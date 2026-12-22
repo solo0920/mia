@@ -729,3 +729,148 @@ describe('registerIpcHandlers', () => {
     if (!res.ok) expect(res.error.code).toBe('UNKNOWN_CHANNEL')
   })
 })
+
+describe('EEG Analysis IPC handlers', () => {
+  it('separates preview and formal jobs, validates requests and wraps Results', async () => {
+    const ctx = makeDeps()
+    const recipe = {
+      schema_version: 1,
+      operator_catalog_version: 'eeg-analysis-foundation-1',
+      input: { sha256: 'a'.repeat(64), format: 'EDF' },
+      excluded_channels: [],
+      steps: [
+        {
+          id: 'step-1',
+          op: 'filter',
+          op_version: '1',
+          params: { high_pass_hz: 1, low_pass_hz: 40, notch_hz: [] }
+        }
+      ]
+    }
+    const fakeService = {
+      getRuntimeStatus: vi.fn(async () => ({
+        available: true,
+        state: 'available',
+        pythonPath: '/fake/python',
+        resolvedFrom: 'setting',
+        versions: { python: '3.11', mne: '1.13.2', numpy: '2.4.6', scipy: '1.17.1', matplotlib: '3.11', platform: 'test', app_version: '1.0' },
+        code: null,
+        message: null,
+        guidance: null
+      })),
+      preview: vi.fn(async (request: unknown) => ({
+        kind: 'preview',
+        formal: false,
+        is_formal: false,
+        preview: true,
+        recipe,
+        recipe_sha256: 'b'.repeat(64),
+        input_sha256: 'a'.repeat(64),
+        target_range: { t0: 0, t1: 1 },
+        read_range: { t0: 0, t1: 1 },
+        padding_before_samples: 1,
+        padding_after_samples: 1,
+        boundary_limited: false,
+        boundary_sides: [],
+        channels: [],
+        ...(typeof request === 'object' ? {} : {})
+      })),
+      startJob: vi.fn(async () => ({ jobId: 'job-1', status: 'queued' })),
+      cancelJob: vi.fn(async () => ({ accepted: true, job: { jobId: 'job-1', status: 'cancelled' } })),
+      listJobs: vi.fn(() => []),
+      getJob: vi.fn(() => null),
+      retryJob: vi.fn(async () => ({ jobId: 'job-2', status: 'queued' })),
+      listRuns: vi.fn(() => []),
+      getRun: vi.fn(() => ({ run: { runId: 'run-1', valid: true, loadable: true }, loadable: true, manifest: null, artifacts: [] })),
+      loadResult: vi.fn(() => ({ runId: 'run-1', artifactRole: 'derived_fif', path: '/verified/derived.fif' })),
+      exportResult: vi.fn(async () => ({ runId: 'run-1', kind: 'fif', path: '/chosen/derived.fif', canceled: false }))
+    }
+    const handlers = createIpcHandlers({ ...ctx.deps, analysisService: fakeService as never })
+    const runtime = await handlers[IPC.eegAnalysisGetRuntimeStatus]()
+    expect(runtime.ok).toBe(true)
+    expect(fakeService.getRuntimeStatus).toHaveBeenCalledWith(false)
+    await expectFail(await handlers[IPC.eegAnalysisGetRuntimeStatus]('yes'))
+
+    // Preview validation happens before service invocation
+    await expectFail(await handlers[IPC.eegAnalysisPreview]({ sourcePath: '', recipe, targetRange: { t0: 0, t1: 1 } }))
+    expect(fakeService.preview).not.toHaveBeenCalled()
+    const preview = await handlers[IPC.eegAnalysisPreview]({
+      sourcePath: '/data/a.edf',
+      recipe,
+      targetRange: { t0: 0, t1: 1 }
+    })
+    expect(preview.ok).toBe(true)
+    expect(fakeService.preview).toHaveBeenCalledTimes(1)
+
+    await expectFail(await handlers[IPC.eegAnalysisStartJob]({ sourcePath: '/data/a.edf', recipe: { ...recipe, extra: true } }))
+    expect(fakeService.startJob).not.toHaveBeenCalled()
+    const started = await handlers[IPC.eegAnalysisStartJob]({ sourcePath: '/data/a.edf', recipe })
+    expect(started.ok).toBe(true)
+    expect(fakeService.startJob).toHaveBeenCalledTimes(1)
+
+    await expectFail(await handlers[IPC.eegAnalysisCancelJob](''))
+    fakeService.cancelJob.mockResolvedValueOnce({
+      accepted: false,
+      reason: 'PUBLISHING',
+      job: { jobId: 'job-1', status: 'publishing' }
+    } as never)
+    const lateCancel = await handlers[IPC.eegAnalysisCancelJob]('job-1')
+    await expectFail(lateCancel, 'JOB_NOT_CANCELLABLE')
+
+    // loadResult only accepts validated run ids and loads verified artifact path through EEG service
+    await expectFail(await handlers[IPC.eegAnalysisLoadResult]('../escape'))
+    const loadSpy = vi.spyOn(ctx.deps.eegService, 'load').mockResolvedValue({
+      fileId: 'f2',
+      path: '/verified/derived.fif',
+      name: 'derived.fif',
+      format: 'FIF',
+      sfreq: 256,
+      nChannels: 4,
+      durationSec: 2,
+      startTime: '2026-01-01T00:00:00Z',
+      highpass: 1,
+      lowpass: 40,
+      channels: [],
+      annotations: [],
+      nAnnotations: 0
+    })
+    try {
+      const loaded = await handlers[IPC.eegAnalysisLoadResult]('run-1')
+      expect(loaded.ok).toBe(true)
+      expect(fakeService.loadResult).toHaveBeenCalledWith('run-1')
+      expect(loadSpy).toHaveBeenCalledWith('/verified/derived.fif')
+    } finally {
+      loadSpy.mockRestore()
+    }
+
+    await expectFail(await handlers[IPC.eegAnalysisExportResult]('run-1', 'png'))
+    const exported = await handlers[IPC.eegAnalysisExportResult]('run-1', 'fif')
+    expect(exported.ok).toBe(true)
+    expect(fakeService.exportResult).toHaveBeenCalledWith('run-1', 'fif')
+
+    // Structured errors never leak stack or paths
+    fakeService.startJob.mockRejectedValueOnce(
+      new (class extends Error {
+        code = 'VERIFICATION_FAILED'
+        constructor() {
+          super('failed at /Users/alice/secret.edf token=SECRET')
+        }
+      })()
+    )
+    const failed = await handlers[IPC.eegAnalysisStartJob]({ sourcePath: '/data/a.edf', recipe })
+    expect(failed.ok).toBe(false)
+    if (!failed.ok) {
+      expect(failed.error.code).toBe('VERIFICATION_FAILED')
+      expect(failed.error.message).not.toContain('/Users/alice')
+      expect(failed.error.message).not.toContain('SECRET')
+      expect(JSON.stringify(failed)).not.toContain('stack')
+    }
+  })
+
+  it('returns ANALYSIS_UNAVAILABLE when the analysis service is not configured', async () => {
+    const ctx = makeDeps()
+    const handlers = createIpcHandlers(ctx.deps)
+    const result = await handlers[IPC.eegAnalysisGetRuntimeStatus]()
+    await expectFail(result, 'ANALYSIS_UNAVAILABLE')
+  })
+})

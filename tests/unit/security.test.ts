@@ -179,3 +179,37 @@ describe('local EEG streaming security boundary', () => {
     }
   })
 })
+
+describe('local EEG analysis security boundary', () => {
+  it('exposes fixed eegAnalysis bridge methods with no generic invoke, spawn, network or token surface', () => {
+    const bridge = createMiaBridge({
+      invoke: async () => ({ ok: true, data: null }),
+      on: () => () => {},
+      getPathForFile: () => ''
+    })
+    const analysis = bridge.eegAnalysis as unknown as Record<string, unknown>
+    expect(Object.keys(analysis).sort()).toEqual([
+      'cancelJob',
+      'exportResult',
+      'getJob',
+      'getRun',
+      'getRuntimeStatus',
+      'getSourceInfo',
+      'listJobs',
+      'listRuns',
+      'loadResult',
+      'onJobEvent',
+      'preview',
+      'retryJob',
+      'startJob'
+    ])
+    const names = Object.keys(analysis).join(' ').toLowerCase()
+    for (const forbidden of ['url', 'token', 'invoke', 'spawn', 'websocket', 'shell', 'exec']) {
+      expect(names).not.toContain(forbidden)
+    }
+    expect(INVOKE_CHANNELS).toContain(IPC.eegAnalysisPreview)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegAnalysisStartJob)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegAnalysisLoadResult)
+    expect(EVENT_CHANNELS).toContain(IPC.eegAnalysisJobEvent)
+  })
+})

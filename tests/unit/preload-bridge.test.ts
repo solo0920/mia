@@ -322,4 +322,83 @@ describe('createMiaBridge', () => {
     const api = createMiaBridge(deps)
     expect(api.dicom.getPathForFile(new File(['x'], 'x.dcm'))).toBe('')
   })
+
+  it('exposes the frozen eegAnalysis allowlist API and rejects non-allowlisted channels', async () => {
+    const { deps, calls, listeners, on } = makeDeps()
+    const api = createMiaBridge(deps)
+    expect(Object.isFrozen(api.eegAnalysis)).toBe(true)
+    expect(Object.keys(api.eegAnalysis).sort()).toEqual([
+      'cancelJob',
+      'exportResult',
+      'getJob',
+      'getRun',
+      'getRuntimeStatus',
+      'getSourceInfo',
+      'listJobs',
+      'listRuns',
+      'loadResult',
+      'onJobEvent',
+      'preview',
+      'retryJob',
+      'startJob'
+    ])
+    const methodNames = Object.keys(api.eegAnalysis).join(' ')
+    for (const forbidden of ['url', 'token', 'invoke', 'spawn', 'shell']) {
+      expect(methodNames.toLowerCase()).not.toContain(forbidden)
+    }
+    for (const channel of [
+      'eeg-analysis:arbitrary',
+      'eeg-analysis:read-file',
+      'eeg-analysis:spawn',
+      'eeg-analysis:network',
+      'eeg-analysis:token'
+    ]) {
+      expect(isAllowedInvokeChannel(channel)).toBe(false)
+      expect(isAllowedEventChannel(channel)).toBe(false)
+    }
+    for (const channel of [
+      IPC.eegAnalysisGetRuntimeStatus,
+      IPC.eegAnalysisPreview,
+      IPC.eegAnalysisStartJob,
+      IPC.eegAnalysisCancelJob,
+      IPC.eegAnalysisGetJobs,
+      IPC.eegAnalysisGetJob,
+      IPC.eegAnalysisRetryJob,
+      IPC.eegAnalysisListRuns,
+      IPC.eegAnalysisGetRun,
+      IPC.eegAnalysisLoadResult,
+      IPC.eegAnalysisExportResult
+    ]) {
+      expect(INVOKE_CHANNELS).toContain(channel)
+      expect(isAllowedInvokeChannel(channel)).toBe(true)
+    }
+    expect(EVENT_CHANNELS).toContain(IPC.eegAnalysisJobEvent)
+    expect(isAllowedEventChannel(IPC.eegAnalysisJobEvent)).toBe(true)
+
+    await api.eegAnalysis.getRuntimeStatus()
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisGetRuntimeStatus, args: [] })
+    await api.eegAnalysis.getRuntimeStatus(true)
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisGetRuntimeStatus, args: [true] })
+    await api.eegAnalysis.cancelJob('job-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisCancelJob, args: ['job-1'] })
+    await api.eegAnalysis.getJob('job-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisGetJob, args: ['job-1'] })
+    await api.eegAnalysis.retryJob('job-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisRetryJob, args: ['job-1'] })
+    await api.eegAnalysis.listRuns()
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisListRuns, args: [] })
+    await api.eegAnalysis.getRun('run-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisGetRun, args: ['run-1'] })
+    await api.eegAnalysis.loadResult('run-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisLoadResult, args: ['run-1'] })
+    await api.eegAnalysis.exportResult('run-1', 'fif')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisExportResult, args: ['run-1', 'fif'] })
+    const received: unknown[] = []
+    const off = api.eegAnalysis.onJobEvent((event) => received.push(event))
+    expect(on).toHaveBeenCalledWith(IPC.eegAnalysisJobEvent, expect.any(Function))
+    for (const fn of listeners.get(IPC.eegAnalysisJobEvent) ?? []) fn({ type: 'job' })
+    expect(received).toEqual([{ type: 'job' }])
+    off()
+    expect(listeners.get(IPC.eegAnalysisJobEvent)?.size ?? 0).toBe(0)
+  })
 })
