@@ -191,6 +191,15 @@ def _wait_for_child(parent_pid: int, timeout: float = 10.0) -> int:
     raise AssertionError("pattern worker process did not appear")
 
 
+def _wait_no_child(parent_pid: int, timeout: float = 2.0) -> bool:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        if not _child_pids(parent_pid):
+            return True
+        time.sleep(0.01)
+    return not _child_pids(parent_pid)
+
+
 def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -427,6 +436,8 @@ def test_sidecar_process_search_contract_and_memory() -> None:
         )
         assert isinstance(quality["artifactEvidence"], list)
         assert all("tag" in item and "note" in item for item in quality["artifactEvidence"])
+        # Completed per-job process is terminated and reaped (snapshot released).
+        assert _wait_no_child(client.proc.pid)
     finally:
         client.close()
 
@@ -454,6 +465,7 @@ def test_sidecar_busy_cancel_and_restart() -> None:
         assert cancelled.get("ok") is True, cancelled
         assert cancelled["result"]["status"] == "cancelled"
         assert cancelled["result"]["cancel"]["requested"] is True
+        assert _wait_no_child(client.proc.pid)
         restarted = client.request(
             "detect_patterns",
             {"searchId": "formal-restart-1", "fileId": meta["fileId"]},
@@ -461,6 +473,7 @@ def test_sidecar_busy_cancel_and_restart() -> None:
         )
         assert restarted.get("ok") is True, restarted
         assert restarted["result"]["status"] == "completed"
+        assert _wait_no_child(client.proc.pid)
     finally:
         client.close()
 

@@ -189,3 +189,12 @@
 - 連同既有 pattern tests：quality 3 + spike_sharp 3 + detectors 6 + ranking 6 + worker 16 = **34 passed**；`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts` **15 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。
 - worker 契約測試同步驗證六組 candidates 分數遞減、IDs 連續、`parametersHash` 與 `parameters`（含 quality／detectors／nms）一致。
 - 狀態：2.10 完成；下一個 backend 任務為 2.11 合成測試／float32 精度與效能基準報告；2.6 shared contract 仍待 shared baseline；2.12 於 Phase 1A 結束時執行。G14 既有通過紀錄維持有效。
+
+## 12. 正式 Phase 1A 2.11 合成測試／float32 精度與效能基準（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/phase1a_benchmark.py`：可重現腳本，量測環境／fixture fingerprint、每 kind 時間、parent／worker RSS、snapshot／transient、搜尋中 signal（nearest-rank p95；不足 50 會清除快取重跑）、取消 ACK／停止延遲、fingerprint／cache probe，以及六種 kind 的 float32 vs float64 精度比較。
+- 新增 `backend/eeg_patterns/PHASE_1A_2_11_BENCHMARK_REPORT.md`：完整記錄環境（Apple M1 Max／MacBookPro18,2、64 GiB、macOS 27.3 build 26C62、AC Power、Python 3.11.18、MNE 1.13.2、NumPy 2.4.6、SciPy 1.17.1）、fixture（`S001R04.edf`、2,596,896 bytes、SHA-256 `3d161f88...ac693d`、64ch、160 Hz、20,000 samples、125 s）、量測協定、所有結果與限制。
+- 新增 `backend/tests/test_eeg_pattern_precision.py` 2 passed：六種合成 fixture 的 float32 快照與 float64 參考比較，候選數量／通道／peak channel／排序 IDs／quality 狀態全一致；時間 ≤0.02 s、score ≤0.05、peak amplitude ≤5% 定義容差內（本次最大差異 0.0）；NMS duplicate merge 與 Top-N=2 截斷一致。
+- 測試合計：quality 3 + spike_sharp 3 + detectors 6 + ranking 6 + precision 2 + worker 16 = **36 passed**；既有 integration **15 passed**；`npm run typecheck` 通過；`openspec validate add-eeg-pattern-search --strict` 通過。Worker 測試補強完成搜尋／取消後 child process 已終止與回收（資源釋放）斷言。
+- 效能（S001R04，per-job-process）：client 392.587 ms、worker total 242.702 ms（snapshot 126.531 ms、workload 116.171 ms）；每 kind 中位數 spike_sharp 59.209、focal_delta 9.328、generalized_slow 8.555、low_voltage_flat 8.661、spike_wave_3hz 0.032（重用 spike 候選）、burst_suppression 7.570、quality 21.941、ranking 0.331 ms；snapshot 5,120,000 bytes（4.883 MiB）、transient 800,000 bytes（0.763 MiB）、worker peak RSS 70.812 MiB、parent 67.875 MiB；search 中 signal p95 **8.405 ms ≤200 ms**（N=50；idle p95 7.974 ms）；cancel ACK p95 0.321 ms、停止 p95 27.245 ms（5/5 cancelled）；cache probe cacheHit true 8.201 ms。
+- 狀態：2.11 完成；Phase 1A 後端實作與報告完成。2.6 shared contract 仍待 PyTorch shared files baseline；2.12 Phase 1D 拆分決策於 Phase 1A 結束時執行。
