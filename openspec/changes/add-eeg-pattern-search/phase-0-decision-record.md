@@ -309,3 +309,14 @@
   - 測試：新增 `tests/renderer/eeg-pattern-navigation.test.tsx` 3 tests，覆蓋首次搜尋選第一筆、重複按鈕循環 Top-N 且只呼叫一次 detect、上一個／下一個／清單／箭頭同步、隱藏 peak channel 自動顯示與 selectedChannel／PSD 更新、窗外左右邊界平移與 clamp、已可見事件不平移、保留 `windowSec` 與 `amplitudeUv`，以及隱藏 panel 不繪圖與顯示後重繪定位線。
 - Gate：`npm run typecheck` 通過；`eeg-pattern-navigation.test.tsx` **3 passed**；`npm test` **763 passed／3 skipped**（95 files passed、2 skipped；原 760＋新增 3）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：23/32。
 - 備註：工作樹另存在非本 change 的 PyTorch 檔案與 `styles.css` 對應 hunk 修改尚未納入本 commit。
+
+## 18. 2026-12-22 4.3 搜尋圖層分離、圖層切換與文件更新（完成）
+
+- Commit：`6f093eb` `feat(eeg): add search layer visibility and separation checks`（僅選擇性納入本任務檔案與 `styles.css` 的 `.eeg-meta-actions` hunk；未納入其他工作樹修改）。
+- 範圍：
+  - `src/renderer/src/store/eeg-store.ts`：新增 `patternOverlayVisible: boolean`（預設 true）與 `setPatternOverlayVisible(visible)`，reset 清空；切換檔案沿用既有 `cancelPatternForFileSwitch` 清除 `selectedPattern`／`pendingKind`／active search 並保留已完成快取，不寫回 annotations。
+  - `src/renderer/src/modules/EegViewer.tsx`：meta 區新增「隱藏搜尋圖層／顯示搜尋圖層」按鈕（`aria-pressed`，只於有候選 overlay 時顯示）；`visiblePatternOverlay = patternOverlayVisible ? patternOverlay : null`，關閉時不渲染 `EegPatternArrowRail`、不傳 `patternOverlay` 給 `drawEegWaveforms`，但選取／摘要／清單維持且 annotations 照常繪製；開啟時恢復箭頭、區塊與定位線；`styles.css` 新增 `.eeg-meta-actions` 及 meta line 垂直置中樣式。
+  - 文件：`README.md` 更新 Phase 1B–1C 功能摘要、快速鍵／操作表新增「EEG 候選搜尋圖層」列，並重寫「EEG 異常波形候選搜尋（Phase 1B–1C）」操作說明（按鈕首次／循環、導覽同步、auto peak channel／平移、圖層切換與分離、cache／取消／錯誤、已知限制）；`docs/eeg-pattern-search.md` 更新 Phase 1B–1C 標題與操作步驟（按鈕循環、sticky 箭頭軌、canvas 區塊／定位線、圖層切換、切檔清除選取）、`patternOverlayVisible` 狀態、資料安全與已知限制／測試清單。
+  - 測試：新增 `tests/renderer/eeg-pattern-layer.test.tsx` 2 tests：切換搜尋圖層顯示／隱藏（箭頭軌、duration 區塊、定位線消失與恢復；annotations 標籤／標記線持續繪製；`meta.annotations` 與 store annotations 不變；選取／amplitude 不變）；切換檔案（f1→f2）清除 `selectedPattern`／`activeSearch`／`pendingKind`、移除 overlay 與圖層切換按鈕、保留 f1 快取且不自動搜尋 f2、兩檔 annotations 不變、無搜尋結果寫入 annotations、無 `saveAnnotations`／`writeFile` API。
+- Gate：`npm run typecheck` 通過；`npm test` **765 passed／3 skipped**（96 files passed、2 skipped；原 763＋新增 2）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；文件檢查（README／docs 操作步驟、圖層切換與分離文案）通過；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：24/32；Phase 1C（4.1–4.3）完成。
+- 備註：工作樹另存在非本 change 的 PyTorch 修改尚未納入本 commit；Phase 1D 已拆分 backlog，Phase 2／3 任務與 6.1 人工驗收尚未完成。
