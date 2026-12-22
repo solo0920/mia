@@ -2136,6 +2136,110 @@ input.top-search-input::placeholder {
   padding: 1px 6px;
 }
 
+.eeg-pattern-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.eeg-pattern-results-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.eeg-pattern-results-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.eeg-pattern-truncated {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.eeg-pattern-results-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.eeg-pattern-results-nav .btn {
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.eeg-pattern-candidate-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.eeg-pattern-candidate-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+}
+
+.eeg-pattern-candidate-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 3px 7px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eeg-pattern-candidate-row:last-child {
+  border-bottom: 0;
+}
+
+.eeg-pattern-candidate-row:hover {
+  background: var(--bg-1);
+}
+
+.eeg-pattern-candidate-row.is-selected {
+  background: var(--accent-bg);
+  color: var(--accent-strong);
+}
+
+.eeg-pattern-candidate-index {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.eeg-pattern-results .eeg-pattern-zero-message {
+  padding: 4px 0;
+}
+
 .eeg-pattern-search-bar.is-narrow .eeg-pattern-search-buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6515,9 +6619,40 @@ input.top-search-input::placeholder {
   gap: 2px;
 }
 
+.pytorch-config-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-config-field-head > span:first-child {
+  color: var(--text-muted);
+}
+
+.pytorch-config-value {
+  min-width: 32px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-2);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+}
+
 .pytorch-config-field input,
 .pytorch-config-field select {
   width: 100%;
+}
+
+.pytorch-config-field .pytorch-config-slider {
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .pytorch-dataset-info {

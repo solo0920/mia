@@ -652,3 +652,198 @@ describe('EegPatternSearchBar shared UI', () => {
     expect(controller.api.eeg.detectPatterns).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('EEG pattern result summary and candidate list', () => {
+  it('shows the candidate summary, truncation note, list selection and previous/next navigation in sync', async () => {
+    const { fns } = installSetup()
+    const meta = eegMetaFor('/data/a.edf', 'f1')
+    registerActive(meta)
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) => {
+      const base = barResult(request, meta.dataFingerprint!)
+      const results = base.results.map((group) => {
+        if (group.kind !== 'spike_sharp') return group
+        return {
+          ...group,
+          candidates: group.candidates.map((candidate, index) =>
+            index === 0
+              ? {
+                  ...candidate,
+                  onsetSec: 1.25,
+                  durationSec: 0.3,
+                  channels: ['Fz', 'Cz'],
+                  peakChannel: 'Fz',
+                  peakTimeSec: 1.35,
+                  score: 0.82,
+                  qualityWarnings: []
+                }
+              : {
+                  ...candidate,
+                  onsetSec: 2.25,
+                  durationSec: 0.45,
+                  channels: ['Cz', 'Pz'],
+                  peakChannel: 'Cz',
+                  peakTimeSec: 2.4,
+                  score: 0.76,
+                  qualityWarnings: ['單通道陡峭波']
+                }
+          )
+        }
+      })
+      return ok({ ...base, results })
+    }
+
+    render(<EegPatternSearchBar expectedPath={meta.path} />)
+    const bar = screen.getByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'spike_sharp'))
+    await waitFor(() => expect(bar).toHaveAttribute('data-state', 'completed'))
+
+    const results = within(bar).getByTestId('eeg-pattern-results')
+    expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+      '棘波／尖波 · 1/2'
+    )
+    expect(within(results).getByTestId('eeg-pattern-truncated')).toHaveTextContent(
+      '顯示前 2／共 143 筆'
+    )
+    let summary = within(results).getByTestId('eeg-pattern-candidate-summary')
+    expect(summary).toHaveTextContent('時間：1.25 秒')
+    expect(summary).toHaveTextContent('峰值 1.35 秒')
+    expect(summary).toHaveTextContent('通道：Fz、Cz（峰值通道 Fz）')
+    expect(summary).toHaveTextContent('持續時間：0.30 秒')
+    expect(summary).toHaveTextContent('候選分數：0.82（非機率，僅供同一 pattern 排序）')
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-1'
+    })
+
+    const list = within(results).getByRole('list', { name: '候選清單' })
+    const rows = within(list).getAllByRole('button')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(rows[1]!)
+    await waitFor(() =>
+      expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+        '棘波／尖波 · 2/2'
+      )
+    )
+    summary = within(results).getByTestId('eeg-pattern-candidate-summary')
+    expect(summary).toHaveTextContent('時間：2.25 秒')
+    expect(summary).toHaveTextContent('峰值 2.40 秒')
+    expect(summary).toHaveTextContent('通道：Cz、Pz（峰值通道 Cz）')
+    expect(summary).toHaveTextContent('持續時間：0.45 秒')
+    expect(summary).toHaveTextContent('候選分數：0.76（非機率，僅供同一 pattern 排序）')
+    expect(summary).toHaveTextContent('品質警告：單通道陡峭波')
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-2'
+    })
+    expect(
+      within(within(results).getByRole('list', { name: '候選清單' })).getAllByRole('button')[1]
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(within(results).getByRole('button', { name: '下一個' }))
+    await waitFor(() =>
+      expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+        '棘波／尖波 · 1/2'
+      )
+    )
+    expect(useEegStore.getState().selectedPattern?.candidateId).toBe('spike_sharp-1')
+
+    fireEvent.click(within(results).getByRole('button', { name: '上一個' }))
+    await waitFor(() =>
+      expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+        '棘波／尖波 · 2/2'
+      )
+    )
+    expect(useEegStore.getState().selectedPattern?.candidateId).toBe('spike_sharp-2')
+
+    fireEvent.click(within(results).getByRole('button', { name: '收合候選清單' }))
+    expect(within(results).queryByRole('list', { name: '候選清單' })).not.toBeInTheDocument()
+    expect(within(results).getByTestId('eeg-pattern-candidate-summary')).toBeInTheDocument()
+    fireEvent.click(within(results).getByRole('button', { name: '展開候選清單' }))
+    expect(within(results).getByRole('list', { name: '候選清單' })).toBeInTheDocument()
+
+    fireEvent.click(buttonFor(bar, 'focal_delta'))
+    await waitFor(() =>
+      expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+        '局部 Delta 慢波 · 1/1'
+      )
+    )
+    expect(within(results).queryByTestId('eeg-pattern-truncated')).not.toBeInTheDocument()
+    expect(within(results).getByRole('list', { name: '候選清單' })).toBeInTheDocument()
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'focal_delta',
+      candidateId: 'focal_delta-1'
+    })
+  })
+
+  it('shows an explicit zero-result message, disabled navigation and result quality warnings', async () => {
+    const { controller, fns } = installSetup()
+    const meta = eegMetaFor('/data/a.edf', 'f1')
+    registerActive(meta)
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) =>
+      ok(
+        barResult(request, meta.dataFingerprint!, {
+          quality: {
+            channels: [{ channel: 'Fz', status: 'bad', reasons: ['lead-off'] }],
+            warnings: ['低取樣率：建議 128 Hz 以上']
+          }
+        })
+      )
+
+    render(<EegPatternSearchBar expectedPath={meta.path} />)
+    const bar = screen.getByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'generalized_slow'))
+    await waitFor(() => expect(bar).toHaveAttribute('data-state', 'completed'))
+
+    const results = within(bar).getByTestId('eeg-pattern-results')
+    expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+      '廣泛慢波 · 0/0'
+    )
+    expect(
+      within(results).getByText('廣泛慢波：目前沒有符合條件的候選（0 筆）。')
+    ).toBeInTheDocument()
+    expect(within(results).getByTestId('eeg-pattern-result-quality-warning')).toHaveTextContent(
+      '品質警告：低取樣率：建議 128 Hz 以上'
+    )
+    expect(within(results).getByRole('button', { name: '上一個' })).toBeDisabled()
+    expect(within(results).getByRole('button', { name: '下一個' })).toBeDisabled()
+    expect(within(results).queryByRole('list', { name: '候選清單' })).not.toBeInTheDocument()
+    expect(within(results).queryByTestId('eeg-pattern-candidate-summary')).not.toBeInTheDocument()
+    expect(countFor(bar, 'generalized_slow')).toBe('0')
+    expect(controller.api.eeg.detectPatterns).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not add workbench root tabs or analysis entries for search results', async () => {
+    const { fns } = installSetup()
+    const meta = eegMetaFor(EEG_PATH, 'viewer-file')
+    fns.eegLoad = async () => ok(meta)
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) =>
+      ok(barResult(request, meta.dataFingerprint!))
+
+    await renderHydratedApp()
+    await act(async () => {
+      await useEegStore.getState().loadPath(EEG_PATH)
+    })
+    clickNav('EEG')
+    const eegSection = document.querySelector('[data-module="eeg"]') as HTMLElement
+    const viewer = await within(eegSection).findByRole('region', { name: 'EEG 波形檢視器' })
+    const bar = await within(viewer).findByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'spike_sharp'))
+    await waitFor(() => expect(within(bar).getByTestId('eeg-pattern-results')).toBeInTheDocument())
+    expect(within(bar).getByRole('list', { name: '候選清單' })).toBeInTheDocument()
+
+    const rootTabs = Array.from(
+      eegSection.querySelectorAll<HTMLButtonElement>('.eeg-workbench-tabs [role="tab"]')
+    )
+    expect(rootTabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      '檔案檢視',
+      '即時串流'
+    ])
+    const viewTabs = Array.from(
+      eegSection.querySelectorAll<HTMLButtonElement>('.eeg-view-switch [role="tab"]')
+    )
+    expect(viewTabs.map((tab) => tab.textContent?.trim())).toEqual(['波形檢視', '分析工作台'])
+    expect(bar.querySelectorAll('[role="tab"]')).toHaveLength(0)
+  })
+})

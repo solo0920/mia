@@ -49,6 +49,14 @@ function groupCount(result: EegPatternSearchResult | null, kind: EegPatternKind)
   return typeof group.totalCount === 'number' ? group.totalCount : group.candidates.length
 }
 
+function formatSeconds(value: number): string {
+  return Number.isFinite(value) ? value.toFixed(2) : '—'
+}
+
+function formatScore(value: number): string {
+  return Number.isFinite(value) ? value.toFixed(2) : '—'
+}
+
 function errorCopy(search: EegPatternActiveSearch): { title: string; detail: string | null } {
   const detail = search.error && search.error.trim() !== '' ? search.error : null
   switch (search.errorCode) {
@@ -121,6 +129,7 @@ export function EegPatternSearchBar({
   const rootRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [lastKind, setLastKind] = useState<EegPatternKind | null>(null)
+  const [listOpen, setListOpen] = useState(true)
 
   const activeFileId = useEegStore((s) => s.activeFileId)
   const files = useEegStore((s) => s.files)
@@ -132,6 +141,7 @@ export function EegPatternSearchBar({
   const patternNotice = useEegStore((s) => s.patternNotice)
   const searchPatterns = useEegStore((s) => s.searchPatterns)
   const cancelPatternSearch = useEegStore((s) => s.cancelPatternSearch)
+  const selectPattern = useEegStore((s) => s.selectPattern)
   const dismissPatternNotice = useEegStore((s) => s.dismissPatternNotice)
   const attachPatternEvents = useEegStore((s) => s.attachPatternEvents)
   const detachPatternEvents = useEegStore((s) => s.detachPatternEvents)
@@ -207,7 +217,6 @@ export function EegPatternSearchBar({
   }, [activeMeta, completedByKey])
 
   const focusedKind = selectedPattern?.kind ?? pendingKindForFile ?? lastKind
-  const focusedCount = focusedKind ? groupCount(patternResult, focusedKind) : null
   const totalCandidates = patternResult
     ? patternResult.results.reduce(
         (sum, group) =>
@@ -215,10 +224,39 @@ export function EegPatternSearchBar({
         0
       )
     : null
-  const zeroKind =
-    patternResult && focusedKind && focusedCount === 0
-      ? patternOption(focusedKind)
+  const resultKind =
+    focusedKind ??
+    (patternResult && totalCandidates !== null && totalCandidates > 0
+      ? (patternResult.results.find(
+          (group) =>
+            (typeof group.totalCount === 'number' ? group.totalCount : group.candidates.length) > 0
+        )?.kind ?? null)
+      : null)
+  const resultOption = resultKind ? patternOption(resultKind) : null
+  const resultGroup =
+    resultKind && patternResult
+      ? (patternResult.results.find((group) => group.kind === resultKind) ?? null)
       : null
+  const resultReturnedCount = resultGroup
+    ? typeof resultGroup.returnedCount === 'number'
+      ? resultGroup.returnedCount
+      : resultGroup.candidates.length
+    : 0
+  const resultTotalCount = resultGroup
+    ? typeof resultGroup.totalCount === 'number'
+      ? resultGroup.totalCount
+      : resultGroup.candidates.length
+    : 0
+  const resultCandidates = resultGroup?.candidates ?? []
+  const selectedCandidate =
+    resultGroup && selectedPattern && selectedPattern.kind === resultKind
+      ? (resultGroup.candidates.find(
+          (candidate) => candidate.id === selectedPattern.candidateId
+        ) ?? null)
+      : null
+  const selectedPosition = selectedCandidate
+    ? resultCandidates.findIndex((candidate) => candidate.id === selectedCandidate.id) + 1
+    : 0
 
   const visualState = !ready
     ? opening || waiting
@@ -249,6 +287,21 @@ export function EegPatternSearchBar({
     void searchPatterns(kind)
   }
 
+  const moveCandidate = (delta: -1 | 1): void => {
+    if (!resultKind || resultCandidates.length === 0) return
+    const currentIndex = selectedCandidate
+      ? resultCandidates.findIndex((candidate) => candidate.id === selectedCandidate.id)
+      : -1
+    const nextIndex =
+      currentIndex < 0
+        ? delta > 0
+          ? 0
+          : resultCandidates.length - 1
+        : (currentIndex + delta + resultCandidates.length) % resultCandidates.length
+    const next = resultCandidates[nextIndex]
+    if (next) selectPattern(resultKind, next.id)
+  }
+
   const pendingOption = pendingKindForFile ? patternOption(pendingKindForFile) : null
   const activeError = searchForFile?.status === 'failed' ? errorCopy(searchForFile) : null
   const buttonDisabledFor = (kind: EegPatternKind): boolean =>
@@ -258,6 +311,12 @@ export function EegPatternSearchBar({
   const nonGoodChannels = patternResult
     ? patternResult.quality.channels.filter((channel) => channel.status !== 'good')
     : []
+  const resultQualityWarningText =
+    qualityWarnings.length > 0
+      ? qualityWarnings.join('；')
+      : nonGoodChannels.length > 0
+        ? `${nonGoodChannels.length} 個通道狀態需留意`
+        : null
 
   return (
     <div
@@ -378,32 +437,148 @@ export function EegPatternSearchBar({
         <div className="eeg-pattern-search-status" aria-live="polite">
           {searchForFile?.status === 'cancelled' ? <span>已取消搜尋。</span> : null}
           {patternResult ? (
-            <>
-              {qualityWarnings.length > 0 || nonGoodChannels.length > 0 ? (
-                <span className="eeg-pattern-quality-warning">
-                  品質警告：
-                  {qualityWarnings.length > 0
-                    ? qualityWarnings.join('；')
-                    : `${nonGoodChannels.length} 個通道狀態需留意`}
-                </span>
-              ) : null}
-              {zeroKind ? (
-                <span className="eeg-pattern-zero-message">
-                  {zeroKind.label}：目前沒有符合條件的候選（0 筆）。
-                </span>
-              ) : totalCandidates === 0 ? (
-                <span className="eeg-pattern-zero-message">
-                  目前沒有符合條件的候選（0 筆）。
-                </span>
-              ) : (
-                <span>目前結果共 {totalCandidates} 筆候選。</span>
-              )}
-            </>
+            totalCandidates !== null && totalCandidates > 0 ? (
+              <span>目前結果共 {totalCandidates} 筆候選。</span>
+            ) : null
           ) : !searchForFile ? (
             <span>尚未搜尋。</span>
           ) : null}
         </div>
       )}
+
+      {ready && patternResult && !isSearching ? (
+        <div
+          className="eeg-pattern-results"
+          data-testid="eeg-pattern-results"
+          data-kind={resultKind ?? undefined}
+        >
+          {resultKind && resultOption ? (
+            <>
+              <div className="eeg-pattern-results-head">
+                <span className="eeg-pattern-results-title" data-testid="eeg-pattern-results-title">
+                  {resultOption.label} · {selectedPosition}/{resultReturnedCount}
+                </span>
+                {resultGroup?.truncated ? (
+                  <span className="eeg-pattern-truncated" data-testid="eeg-pattern-truncated">
+                    顯示前 {resultReturnedCount}／共 {resultTotalCount} 筆
+                  </span>
+                ) : null}
+                <div className="eeg-pattern-results-nav">
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={resultCandidates.length === 0}
+                    onClick={() => moveCandidate(-1)}
+                  >
+                    上一個
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={resultCandidates.length === 0}
+                    onClick={() => moveCandidate(1)}
+                  >
+                    下一個
+                  </button>
+                  {resultCandidates.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-expanded={listOpen}
+                      onClick={() => setListOpen((open) => !open)}
+                    >
+                      {listOpen ? '收合候選清單' : '展開候選清單'}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {resultQualityWarningText ? (
+                <div
+                  className="eeg-pattern-quality-warning"
+                  data-testid="eeg-pattern-result-quality-warning"
+                >
+                  品質警告：{resultQualityWarningText}
+                </div>
+              ) : null}
+
+              {resultCandidates.length === 0 ? (
+                <div className="eeg-pattern-zero-message">
+                  {resultOption.label}：目前沒有符合條件的候選（0 筆）。
+                </div>
+              ) : (
+                <>
+                  {selectedCandidate ? (
+                    <div
+                      className="eeg-pattern-candidate-summary"
+                      data-testid="eeg-pattern-candidate-summary"
+                    >
+                      <div>
+                        時間：{formatSeconds(selectedCandidate.onsetSec)} 秒（峰值{' '}
+                        {formatSeconds(selectedCandidate.peakTimeSec)} 秒）
+                      </div>
+                      <div>
+                        通道：
+                        {selectedCandidate.channels.length > 0
+                          ? selectedCandidate.channels.join('、')
+                          : '—'}
+                        （峰值通道 {selectedCandidate.peakChannel || '—'}）
+                      </div>
+                      <div>持續時間：{formatSeconds(selectedCandidate.durationSec)} 秒</div>
+                      <div>
+                        候選分數：{formatScore(selectedCandidate.score)}（非機率，僅供同一 pattern
+                        排序）
+                      </div>
+                      {selectedCandidate.qualityWarnings.length > 0 ? (
+                        <div className="eeg-pattern-quality-warning">
+                          品質警告：{selectedCandidate.qualityWarnings.join('；')}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="eeg-pattern-candidate-summary muted small">
+                      請從候選清單選取一筆候選。
+                    </div>
+                  )}
+
+                  {listOpen ? (
+                    <ol className="eeg-pattern-candidate-list" aria-label="候選清單">
+                      {resultCandidates.map((candidate, index) => {
+                        const isSelected =
+                          selectedPattern?.kind === resultKind &&
+                          selectedPattern.candidateId === candidate.id
+                        return (
+                          <li key={candidate.id}>
+                            <button
+                              type="button"
+                              className={`eeg-pattern-candidate-row${isSelected ? ' is-selected' : ''}`}
+                              data-candidate-id={candidate.id}
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                if (resultKind) selectPattern(resultKind, candidate.id)
+                              }}
+                            >
+                              <span className="eeg-pattern-candidate-index">{index + 1}.</span>
+                              <span>{formatSeconds(candidate.onsetSec)} 秒</span>
+                              <span>{candidate.peakChannel || candidate.channels[0] || '—'}</span>
+                              <span>{formatSeconds(candidate.durationSec)} 秒</span>
+                              <span>候選分數 {formatScore(candidate.score)}</span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  ) : null}
+                </>
+              )}
+            </>
+          ) : (
+            <div className="eeg-pattern-zero-message">
+              目前沒有符合條件的候選（0 筆）。
+            </div>
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }
