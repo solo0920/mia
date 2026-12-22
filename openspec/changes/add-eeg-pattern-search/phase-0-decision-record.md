@@ -127,8 +127,10 @@
 
 ## 4. Phase 1D 資料治理狀態與閘門
 
+> **歷史紀錄（2026-12-22 初版盤點）**：以下為 Phase 0 初版狀態；最終決策見 §7（無另指派專責資料負責人，由開發者本人負責；目前僅開發者、未取得公開標註資料授權；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog）。
+
 - 目前本機已 materialize 的 EEG 資料以 `eegmmidb@1.0.0`、`t0-synthetic-demo@1.0.0` 等正常／合成資料為主；尚未取得 CHB-MIT、TUH EEG Events 等已標註異常 EEG 資料，且未完成授權審查。
-- **資料申請負責人尚未指派**（Phase 0 task 1.3 保持未完成）；需由使用者指定負責人與追蹤管道。未核准前不得下載、納入 fixture 或引用於 Phase 1D 報告。
+- **（歷史紀錄，最終決策見 §7）資料申請負責人尚未指派**（Phase 0 task 1.3 當時保持未完成）；需由使用者指定負責人與追蹤管道。未核准前不得下載、納入 fixture 或引用於 Phase 1D 報告。
 - CHB-MIT、TUH EEG Events 等需分別確認授權、使用條款、標註定義與治理流程（TUH 需申請）；不假設公開下載即可任意使用。
 - Phase 1A 結束時依 tasks 2.8 執行資料閘門決策：已核准且可排程則保留 Phase 1D；若未取得或無法在可預期時間核准，將 Phase 1D 拆分為獨立研究驗證 change／backlog，本 change 在 1B／1C 與合成驗收完成後仍可歸檔；所有結果維持候選／實驗性，不宣稱真實敏感度、誤報率或臨床準確度。
 
@@ -154,7 +156,7 @@
 
 - 正式 worker 架構改為 **per-job process 預設 → persistent 僅基準證明後升級 → thread 不採用**；上列第 4 點 thread 優先已由 `design.md` 更新取代。
 - Shared contract baseline 不阻塞 backend 2.2–2.5；但在 shared contract 任務（2.6）前必須先整理 PyTorch active changes 的未提交重疊。
-- 1.3 決策：**無專責資料負責人，目前僅開發者**；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog。
+- 1.3 決策：**無另指派專責資料負責人，由開發者本人負責；目前僅開發者、未取得公開標註資料授權**；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog。
 - 記憶體：接受 256 MiB snapshot 近上限對應約 449 MiB 程序總量的說明；正式 2.2 加入 spawn 前可用記憶體 admission check（`PATTERN_MEMORY_INSUFFICIENT`）、多檔 loaded cache 估算與 Phase 1B UI 文案；G14 第一個 detector 後重測偵測期峰值記憶體（初始 worker peak RSS 512 MiB 預算）。
 - G8 移到正式 fingerprint 任務驗收；2.2 完成不需 G8，但 detector 開始前 G1–G13 仍須全通過。G12 升級為 `npm run install:mac` 完整安裝版驗證。
 - 2026-12-22 2.5 實作補充：fingerprint／搜尋結果快取實際落在 backend sidecar（`backend/eeg_patterns/fingerprint.py` 與 `EegService`）；`load` meta 附 `dataFingerprint`／`loadGeneration`，背景 hash 升級以 `eeg_pattern_event` 通知並 re-key 快取，G8 由 backend 在搜尋前後與進行中 stat 檢查驗證；shared 型別／IPC 傳播留 2.6。
@@ -188,4 +190,4 @@
       - `npx vitest run tests/unit/eeg-stream-service.test.ts` → **11 passed**
       - `npm test` → **714 passed / 3 skipped tests**（91 files passed、2 skipped；93 files total，全綠）
       - EEG Pattern tests **36 passed**；既有 EEG integration tests **15 passed**（重跑通過）
-  - 最終 baseline gate：通過（`fd08af5`）。`scripts/install-local-mac.sh` 仍為 working tree 唯一未提交修改，待獨立處理；2.6 尚未開始，待使用者在 gate 回報後另行啟動。
+  - 最終 baseline gate：通過（`fd08af5`）。`scripts/install-local-mac.sh` 已於 2.6 開工前還原；2.6 開工基準為 `769e18d`（最新驗證 HEAD；整合基準 `f65fa82`、測試修正 `fd08af5`）。
