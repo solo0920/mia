@@ -8,6 +8,7 @@ Speaks newline-delimited JSON over stdin/stdout (JSON Lines):
           | {"id": 1, "ok": false, "error": {"code": "...", "message": "..."}}
 
 Commands: ping, load, signal, psd, unload, shutdown.
+Experimental Phase 1A 2.1 spike commands (discardable): spike_detect, spike_cancel.
 Only stdio is used; no network sockets are opened. Logs go to stderr.
 """
 
@@ -18,6 +19,7 @@ import math
 import os
 import platform
 import sys
+import threading
 import traceback
 from collections import OrderedDict
 from datetime import datetime
@@ -50,6 +52,20 @@ except Exception as _import_error:  # pragma: no cover - environment dependent
     raise SystemExit(2)
 
 mne.set_log_level("ERROR")
+
+# Phase 1A 2.1 experimental spike scaffolding (discardable; no detectors).
+# Loaded lazily so a packaged sidecar that does not ship `backend/eeg_patterns`
+# yet still starts and serves the regular commands.
+def _load_spike_api() -> tuple[Any, Any]:
+    try:
+        from eeg_patterns.spike import SpikeJobManager, dispatch_spike_message
+
+        return SpikeJobManager, dispatch_spike_message
+    except ImportError:
+        from backend.eeg_patterns.spike import SpikeJobManager, dispatch_spike_message
+
+        return SpikeJobManager, dispatch_spike_message
+
 
 SERVICE_VERSION = 1
 MAX_CACHE_ENTRIES = 4
@@ -513,6 +529,9 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+_SEND_LOCK = threading.Lock()
+
+
 def send(payload: dict) -> None:
     try:
         line = json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -525,8 +544,9 @@ def send(payload: dict) -> None:
             },
             ensure_ascii=False,
         )
-    _PROTO_OUT.write(line + "\n")
-    _PROTO_OUT.flush()
+    with _SEND_LOCK:
+        _PROTO_OUT.write(line + "\n")
+        _PROTO_OUT.flush()
 
 
 def handle_request(service: EegService, message: Any) -> tuple[dict, bool]:
@@ -568,6 +588,14 @@ def handle_request(service: EegService, message: Any) -> tuple[dict, bool]:
 
 def main() -> int:
     service = EegService()
+    spike_manager: Any | None = None
+    dispatch_spike_message: Any | None = None
+    try:
+        spike_job_manager_cls, dispatch_spike_message = _load_spike_api()
+        spike_manager = spike_job_manager_cls(send)
+    except ImportError:
+        spike_manager = None
+        dispatch_spike_message = None
     try:
         for line in sys.stdin:
             text = line.strip()
@@ -578,6 +606,18 @@ def main() -> int:
             except json.JSONDecodeError as exc:
                 send({"id": None, "ok": False, "error": {"code": "BAD_REQUEST", "message": f"無效的 JSON：{exc.msg}"}})
                 continue
+            if (
+                spike_manager is not None
+                and dispatch_spike_message is not None
+                and isinstance(message, dict)
+                and message.get("command") in ("spike_detect", "spike_cancel")
+            ):
+                response, should_exit = dispatch_spike_message(service, spike_manager, message)
+                if response is not None:
+                    send(response)
+                if should_exit:
+                    break
+                continue
             response, should_exit = handle_request(service, message)
             send(response)
             if should_exit:
@@ -585,6 +625,8 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if spike_manager is not None:
+            spike_manager.shutdown()
         service.shutdown_all()
     return 0
 
