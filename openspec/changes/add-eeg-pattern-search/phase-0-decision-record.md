@@ -158,3 +158,29 @@
 - 記憶體：接受 256 MiB snapshot 近上限對應約 449 MiB 程序總量的說明；正式 2.2 加入 spawn 前可用記憶體 admission check（`PATTERN_MEMORY_INSUFFICIENT`）、多檔 loaded cache 估算與 Phase 1B UI 文案；G14 第一個 detector 後重測偵測期峰值記憶體（初始 worker peak RSS 512 MiB 預算）。
 - G8 移到正式 fingerprint 任務驗收；2.2 完成不需 G8，但 detector 開始前 G1–G13 仍須全通過。G12 升級為 `npm run install:mac` 完整安裝版驗證。
 - 2026-12-22 2.5 實作補充：fingerprint／搜尋結果快取實際落在 backend sidecar（`backend/eeg_patterns/fingerprint.py` 與 `EegService`）；`load` meta 附 `dataFingerprint`／`loadGeneration`，背景 hash 升級以 `eeg_pattern_event` 通知並 re-key 快取，G8 由 backend 在搜尋前後與進行中 stat 檢查驗證；shared 型別／IPC 傳播留 2.6。
+
+## 8. 2026-12-22 Shared baseline coordination（A2 基礎提交）
+
+- 備份 tag：`backup/pre-baseline-2026-12-22`（指向 `2e358b8`；annotated tag object `5f74bed`）。
+- Commit 分組與 hash（依 B → A1 → A2 → D1 → D2 → D3 → C 順序）：
+  - `403660c` `feat(eeg): establish EEG analysis foundation baseline`（B；含 `add-eeg-analysis-foundation` active→archive move，8 檔 byte-identical、tasks.md 僅勾選差異）
+  - `bc27898` `feat(pytorch): establish PyTorch model workbench baseline`（A1；含 model registry、model service、model workbench shell、`models/` 含 `models/eegnet/records.json`、archive 與 specs）
+  - `c16a216` `feat(pytorch): establish PyTorch workbench runtime baseline`（A2；含 backend runtime、source analysis/edit/training/acceptance UI、theme settings migration、archive 與 specs）
+  - `7ffc891` `feat(dicom): establish DICOM waveform viewer baseline`（D1；含 DICOM waveform service/viewer、EEG viewer row-height/amplitude、tests/specs/archive）
+  - `32516f5` `feat(eeg): establish EEG workbench navigation baseline`（D2；含 file/stream tabs、navigation routing、stream indicator、tests/docs/specs/archive）
+  - `fc83ad2` `feat(openspec): refine change review UI`（D3；無對應 OpenSpec change，內容為 tooltip／waterfall 收合精簡）
+  - `f65fa82` `chore: establish shared integration baseline`（C；23 個 shared／mixed 檔案整檔納入，不做 hunk split；feature commits 均標註 intermediate，需依賴本 commit 才可獨立 build/typecheck）
+- 排除項目：`scripts/install-local-mac.sh`（移除 `killall Dock`）依裁決**不納入 baseline、不還原**，維持 working tree modified，待日後單獨處理。
+- 歷史順序：現有 `add-eeg-pattern-search` 2.2–2.11 commits 已在 baseline 之前；依決策不改寫歷史，baseline commit 訊息已註明其為共同 baseline 整合點。`add-eeg-pattern-search` 未提交新功能為 0 項、未重複納入。
+- Gate（於 shared integration baseline `f65fa82` 後執行）：
+  - `npm run typecheck`：通過。
+  - `npm run build`：通過（僅 Vite `INEFFECTIVE_DYNAMIC_IMPORT` 警告：`eeg-workbench-store.ts` 同時動態與靜態匯入）。
+  - PyTorch backend：`.venv/bin/python -m pytest -q backend/tests/test_pytorch_models.py backend/tests/test_pytorch_workbench.py backend/tests/test_server.py` → **25 passed**（1 warning）。註：直接使用 `.venv/bin/pytest` 會因 repo root 不在 sys.path 出現 `ModuleNotFoundError: No module named 'backend'`；需用 `python -m pytest`。
+  - EEG Analysis backend：`.venv/bin/python -m pytest -q backend/tests/test_eeg_analysis_integration.py ...` → **44 passed**。
+  - EEG Pattern regression：`test_eeg_pattern_*.py` → **36 passed**；`npx vitest run tests/integration/eeg-engine.test.ts tests/integration/eeg-ipc.test.ts` → **15 passed**。
+  - Dockerfile：`docker build --check -f backend/Dockerfile .` 完成，僅有既有 base image platform 警告（amd64 vs arm64）；所有 COPY 來源目錄均存在（`backend/eeg_dicom`、`backend/ai_platform`、`backend/pytorch_models`、`backend/pytorch_workbench`、`backend/training`、`models`）；未拉取完整 base image layers 執行完整 Docker build。
+  - `openspec validate add-eeg-pattern-search --strict`：通過。
+  - `npm test`：**1 failed / 713 passed / 3 skipped tests**（90 files passed、1 failed、2 skipped；93 files total）。
+    - 失敗：`tests/unit/eeg-stream-service.test.ts` > `packaged resources without Python/.venv fail clearly without spawning or opening a port, while offline EEG still works` → `EegServiceError: EEG 引擎無法啟動：ModuleNotFoundError: No module named 'backend'`。
+    - 原因研判：該測試模擬 packaged resources 時只複製 `backend/eeg_service.py`、`requirements.txt`、`streaming/`、fixtures，未複製 `backend/eeg_patterns/`；`backend/eeg_service.py` 自 `fef3cdc`／`a5d3a78` 起在頂層匯入 `eeg_patterns.contracts`／`fingerprint`，在模擬資源缺少時 fallback 至 `backend.eeg_patterns` 仍失敗。`electron-builder.yml` 實際已納入 `backend/eeg_patterns`；`backup/pre-baseline-2026-12-22..f65fa82` 未修改 `backend/eeg_service.py` 或 `tests/unit/eeg-stream-service.test.ts`，屬 baseline 前已存在的測試模擬落差，非本次 baseline commits 引入。
+  - 未解決：上述 `npm test` 1 failure 尚未修正；依指示 gate 未全綠前不開始 2.6。可能修正方向（待裁決，不在本輪授權範圍）：更新 `tests/unit/eeg-stream-service.test.ts` 的 packaged resources 模擬以複製 `backend/eeg_patterns/`（符合實際 `extraResources`），或讓 `backend/eeg_service.py` 的 pattern imports 延遲至 pattern 指令使用時才載入（會觸及 add-eeg-pattern-search 既有後端程式碼）。
