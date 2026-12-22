@@ -259,3 +259,20 @@
   - `tests/renderer/eeg-pattern-search-bar.test.tsx`：8 tests，覆蓋搜尋中 pending kind／取消確認、錯誤專屬文案與重試、記憶體錯誤文案、fingerprint notice 關閉、窄版／寬版 responsive、LibraryModule 掛載與 Library→EEG 快取沿用、LibraryPicker 等待／mismatch 停用與載入後啟用、EegViewer meta 區掛載與 0 筆訊息；三處皆以同一 helper 驗證六按鈕、SVG、名稱、實驗性 badge 數量 2、全部 count 顯示與中性文案；確認搜尋不改 amplitude／annotations。
 - Gate：`npm run typecheck` 通過；`npm test` **751 passed／3 skipped**（93 files passed、2 skipped；原 743＋新增 8）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過；worktree clean。Tasks 進度：19/32。
 - 後續：3.4 結果摘要與候選清單（沿用本元件與 store 狀態），3.5 文件與回歸。
+
+## 14. 2026-12-22 3.4 結果摘要與候選清單（完成）
+
+- Commit：`fde552f` `feat(eeg): add pattern result summary and candidate list`（單獨 commit；未納入其他不相關檔案）。
+- 範圍：
+  - `src/renderer/src/components/EegPatternSearchBar.tsx`：共用搜尋列加入結果區（`eeg-pattern-results`）：
+    - 摘要標題 `${label} · ${被選取序號}/${returnedCount}`（如「棘波／尖波 · 1/2」）；`truncated` 時另顯示「顯示前 {returnedCount}／共 {totalCount} 筆」。
+    - 所選候選摘要：時間與峰值時間、通道與峰值通道、持續時間、候選分數「非機率，僅供同一 pattern 排序」、候選 `qualityWarnings`。
+    - 結果層級品質警告（`quality.warnings` 或非 good 通道數）。
+    - `上一個`／`下一個` 在回傳候選（Top-N）內循環，無候選時停用；不存取未回傳候選。
+    - 候選清單（`ol aria-label="候選清單"`）預設展開並可「收合／展開候選清單」，列顯示序號、時間、peak channel、持續時間、候選分數；點選列更新 store `selectPattern(kind, candidateId)`，摘要與 `aria-pressed` 同步；切換 pattern 按鈕沿用快取並同步選取。
+    - 0 筆顯示明確訊息「{label}：目前沒有符合條件的候選（0 筆）。」、停用導覽、不顯示清單／候選摘要。
+    - 僅修改搜尋圖層狀態與 UI，未新增工作台根層頁籤或分析入口；不修改 `meta.annotations`／amplitude。
+  - `src/renderer/src/styles.css`：結果摘要、截斷說明、導覽按鈕、候選摘要卡片、可滾動候選清單與選取列樣式。
+  - `tests/renderer/eeg-pattern-search-bar.test.tsx`：新增 3 tests（該檔共 11 tests），覆蓋摘要欄位與非機率文案、清單點選與 store 選取同步、上一個／下一個循環與清單收合／展開、截斷說明與切換 kind 快取、0 筆訊息與停用導覽、結果品質警告、以及 EEG 工作台 root tabs／view switch／analysis entry 不變。
+- Gate：`npm run typecheck` 通過；`npm test` **754 passed／3 skipped**（93 files passed、2 skipped；原 751＋新增 3）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：20/32。
+- 後續：3.5 Phase 1B 文件、操作說明與回歸測試。
