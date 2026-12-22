@@ -10,6 +10,7 @@ export const DEFAULT_NAV_ORDER: ModuleId[] = [
   'downloads',
   'library',
   'eeg',
+  'pytorch',
   'settings'
 ]
 

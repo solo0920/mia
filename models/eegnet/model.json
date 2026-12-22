@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "eegnet",
+  "name": "EEGNet",
+  "version": "0.1.0",
+  "framework": "pytorch",
+  "task": "EEG 運動想像分類（baseline）",
+  "summary": "緊湊型 EEGNet baseline：以時間卷積、深度可分離空間卷積與分類頭處理 EEG epochs，用於 EEGMMIDB 運動想像分類研究；非臨床診斷用途。",
+  "description": "模型提供 EEGNet(nn.Module) 與 build_eegnet(config) 工廠函式。輸入為 [batch, 1, channels, samples] 的已前處理 EEG epochs，輸出為 [batch, n_classes] logits。",
+  "entryClass": "EEGNet",
+  "source": "backend/training/eegnet.py",
+  "language": "python",
+  "tags": ["EEG", "CNN", "EEGNet", "baseline"],
+  "inputs": [
+    {
+      "name": "x",
+      "shape": "[batch, 1, channels, samples]",
+      "dtype": "float32",
+      "description": "MNE 前處理後的 EEG epochs（預設 64 channels × 385 samples）"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "logits",
+      "shape": "[batch, n_classes]",
+      "dtype": "float32",
+      "description": "分類類別 logits（預設 2 類）"
+    }
+  ],
+  "architecture": {
+    "F1": 8,
+    "D": 2,
+    "F2": 16,
+    "kernelLength": 64,
+    "dropout": 0.25
+  },
+  "recordsFile": "records.json"
+}

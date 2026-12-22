@@ -356,3 +356,7 @@ async def analyze_eeg(
 from .ai_platform import router as ai_platform_router  # noqa: E402
 
 app.include_router(ai_platform_router, prefix="/api/v1/ai")
+
+from .pytorch_models import router as pytorch_models_router  # noqa: E402
+
+app.include_router(pytorch_models_router, prefix="/api/v1/pytorch")

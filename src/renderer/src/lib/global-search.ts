@@ -96,6 +96,14 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     action: { type: 'navigate', moduleId: 'eeg' }
   },
   {
+    id: 'page-pytorch',
+    kind: 'page',
+    title: 'PyTorch 模型',
+    subtitle: '檢視各 PyTorch 模型製作記錄、模型原始碼（VS Code 主題語法高亮）與模型概要',
+    keywords: ['pytorch', 'torch', 'model', '模型', '原始碼', 'source', '概要', '製作記錄', 'theme', '主題'],
+    action: { type: 'navigate', moduleId: 'pytorch' }
+  },
+  {
     id: 'page-openspec',
     kind: 'page',
     title: 'OpenSpec 審核',
@@ -115,7 +123,7 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     id: 'page-settings',
     kind: 'page',
     title: '設定',
-    subtitle: '一般設定、EEG 引擎、遠端後端與關於資訊',
+    subtitle: '一般設定、EEG 引擎、遠端後端、PyTorch 主題與關於資訊',
     keywords: ['settings', '設定', 'preferences', '偏好'],
     action: { type: 'settings', category: 'general' }
   },
@@ -142,6 +150,14 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     subtitle: '設定 → x570 GPU 後端網址、API Token 與連線測試',
     keywords: ['backend', 'remote', 'x570', 'gpu', 'token', 'api', '後端', '遠端'],
     action: { type: 'settings', category: 'backend' }
+  },
+  {
+    id: 'settings-pytorch-theme',
+    kind: 'setting',
+    title: 'PyTorch 語法主題',
+    subtitle: '設定 → PyTorch 語法高亮主題與 VS Code 主題匯入',
+    keywords: ['pytorch', 'theme', 'syntax', 'vscode', '主題', '語法', '高亮', '匯入'],
+    action: { type: 'settings', category: 'pytorchTheme' }
   },
   {
     id: 'settings-about',

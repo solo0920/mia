@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {
+      "id": "baseline-v1",
+      "title": "EEGMMIDB baseline-v1（5-fold）",
+      "version": "0.1.0",
+      "status": "completed",
+      "createdAt": "2026-12-20T00:42:36Z",
+      "startedAt": "2026-12-20T00:42:21Z",
+      "finishedAt": "2026-12-20T00:42:36Z",
+      "dataset": "eegmmidb@1.0.0",
+      "seed": 42,
+      "notes": "以治理閘門重驗 manifest/approval/actual SHA-256 後訓練；subject-wise 5-fold、5 epochs。非臨床診斷用途，不用於情緒辨識。",
+      "tags": ["baseline", "subject-wise", "5-fold"],
+      "metrics": [
+        { "name": "mean_validation_accuracy", "label": "平均驗證準確率", "value": 0.5375000059604644, "split": "validation" },
+        { "name": "final_train_loss", "label": "最終訓練損失", "value": 0.6256688088178635, "split": "train" },
+        { "name": "k_folds", "label": "KFold 數", "value": 5 },
+        { "name": "epochs", "label": "Epochs", "value": 5 }
+      ],
+      "environment": {
+        "python": "3.11.18",
+        "torch": "2.16.0",
+        "mne": "1.13.2",
+        "numpy": "2.4.6",
+        "device": "cpu"
+      },
+      "artifacts": [
+        { "name": "fold-0.pt", "sha256": "6c0f18f49cd3e6906dc980282d90b586290076dcd96ab24b95cce2beeac010e6" },
+        { "name": "fold-1.pt", "sha256": "02d8202bd9fcc3627d114a98430956c170fb34f61d12cea2c78c1245fabaaff1" },
+        { "name": "fold-2.pt", "sha256": "7863cd0b29e444d7c23e17cad2e35b241226b187d62bcf783731d424c6fb0c87" },
+        { "name": "fold-3.pt", "sha256": "907beff227b6a36a432817d42daf66d68b1960c28e6f586a14745c7c1e0c1a4c" },
+        { "name": "fold-4.pt", "sha256": "3bd78c3d1015849a553a21274ba67d20062a48b52eca1297a9479f08b634bf73" }
+      ]
+    },
+    {
+      "id": "smoke-real",
+      "title": "EEGMMIDB smoke-real（2-fold）",
+      "version": "0.1.0",
+      "status": "completed",
+      "createdAt": "2026-12-20T00:42:14Z",
+      "startedAt": "2026-12-20T00:42:08Z",
+      "finishedAt": "2026-12-20T00:42:14Z",
+      "dataset": "eegmmidb@1.0.0",
+      "seed": 42,
+      "notes": "小樣本 smoke 訓練：2-fold、1 epoch，用於驗證 lineage 與 checkpoint 產生流程。",
+      "tags": ["smoke", "2-fold"],
+      "metrics": [
+        { "name": "mean_validation_accuracy", "label": "平均驗證準確率", "value": 0.4999999850988388, "split": "validation" },
+        { "name": "k_folds", "label": "KFold 數", "value": 2 },
+        { "name": "epochs", "label": "Epochs", "value": 1 }
+      ],
+      "environment": {
+        "python": "3.11.18",
+        "torch": "2.16.0",
+        "mne": "1.13.2",
+        "numpy": "2.4.6",
+        "device": "cpu"
+      },
+      "artifacts": [
+        { "name": "fold-0.pt", "sha256": "e0cd9291897138e42e838270c26b3891791400b6eb91947520b9dd28e50f2d61" },
+        { "name": "fold-1.pt", "sha256": "ad162dea97c1d3d392e15b35f937c1826a0a7944c71118840a4f1e163a1de805" }
+      ]
+    }
+  ]
+}
