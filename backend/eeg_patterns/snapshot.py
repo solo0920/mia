@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import resource
 import sys
@@ -99,6 +100,57 @@ def acquire_snapshot(
             effective_scales = [
                 1.0 if ch_type == "stim" else 1e6 for ch_type in raw.get_channel_types()
             ]
+        ch_types = list(raw.get_channel_types())
+        raw_chs = raw.info.get("chs", []) if isinstance(raw.info, dict) else []
+        channel_infos: list[dict[str, Any]] = []
+        for index, name in enumerate(raw.ch_names):
+            ch_type = ch_types[index] if index < len(ch_types) else "unknown"
+            raw_ch = raw_chs[index] if index < len(raw_chs) and isinstance(raw_chs[index], dict) else {}
+            scale_value = effective_scales[index] if index < len(effective_scales) else None
+            scale_float: float | None
+            try:
+                scale_float = float(scale_value) if scale_value is not None else None
+            except (TypeError, ValueError):
+                scale_float = None
+            cal_value = raw_ch.get("cal")
+            range_value = raw_ch.get("range")
+            try:
+                cal_float = float(cal_value) if cal_value is not None else None
+            except (TypeError, ValueError):
+                cal_float = None
+            try:
+                range_float = float(range_value) if range_value is not None else None
+            except (TypeError, ValueError):
+                range_float = None
+            gain_ok = (
+                scale_float is not None
+                and math.isfinite(scale_float)
+                and scale_float > 0
+                and (cal_float is None or (math.isfinite(cal_float) and cal_float > 0))
+                and (range_float is None or (math.isfinite(range_float) and range_float > 0))
+            )
+            channel_infos.append(
+                {
+                    "name": str(name),
+                    "type": str(ch_type),
+                    "unit": "a.u." if ch_type == "stim" else "µV",
+                    "scale": scale_float,
+                    "rawUnitCode": raw_ch.get("unit"),
+                    "calibration": cal_float,
+                    "range": range_float,
+                    "gainVerified": gain_ok,
+                }
+            )
+        context = {
+            "path": path,
+            "ext": ext,
+            "sfreq": float(raw.info.get("sfreq", 0.0) or 0.0),
+            "highpassHz": float(raw.info.get("highpass", 0.0) or 0.0),
+            "lowpassHz": float(raw.info.get("lowpass", 0.0) or 0.0),
+            "notchHz": None,
+            "reference": "raw",
+            "channels": channel_infos,
+        }
         snapshot = np.empty((n_channels, n_times), dtype=np.float32)
         block = int(info["blockChannels"])
         checks = 0
@@ -124,6 +176,7 @@ def acquire_snapshot(
             "transientBudgetBytes": int(SNAPSHOT_TRANSIENT_BUDGET_BYTES),
             "snapshotChecks": checks,
             "maxRssBytes": maxrss_bytes(),
+            "context": context,
         }
     finally:
         if raw is not None:

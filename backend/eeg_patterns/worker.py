@@ -26,7 +26,12 @@ from .contracts import (
     pattern_parameters_hash,
     utc_now_iso,
 )
-from .snapshot import acquire_snapshot
+from .quality import (
+    build_channel_quality,
+    detect_artifact_evidence,
+    extract_channel_features,
+)
+from .snapshot import acquire_snapshot, maxrss_bytes
 
 
 def _watch_parent(death_conn: Any) -> None:
@@ -44,6 +49,7 @@ def build_empty_result(
     timing: dict[str, float],
     snapshot_info: dict[str, Any],
     memory: dict[str, int],
+    quality_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     parameters = pattern_parameters(spec)
     return {
@@ -61,7 +67,7 @@ def build_empty_result(
         "parametersHash": pattern_parameters_hash(parameters),
         "parameters": parameters,
         "searchedAt": utc_now_iso(),
-        "quality": {"channels": [], "warnings": []},
+        "quality": quality_report or {"channels": [], "warnings": []},
         "results": empty_groups_payload(),
         "timingMs": {
             "total": round(float(timing.get("totalMs", 0.0)), 3),
@@ -131,6 +137,11 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             stage_callback=None,
         )
         snapshot = acquired.pop("snapshot")
+        context = acquired.get("context") or {"sfreq": 0.0, "channels": []}
+        stage_callback("quality")
+        features = extract_channel_features(snapshot, context)
+        quality_report = build_channel_quality(context, features)
+        quality_report["artifactEvidence"] = detect_artifact_evidence(features, context)
         del snapshot
         acquired_ms = acquired["acquireMs"]
         stage_callback("finalize")
@@ -144,9 +155,10 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             "estimatedTransientBytes": acquired["estimatedTransientBytes"],
             "transientBudgetBytes": acquired["transientBudgetBytes"],
         }
+        worker_rss = max(int(acquired.get("maxRssBytes") or 0), maxrss_bytes())
         memory = {
-            "maxRssBytes": int(acquired.get("maxRssBytes") or 0),
-            "workerMaxRssBytes": int(acquired.get("maxRssBytes") or 0),
+            "maxRssBytes": worker_rss,
+            "workerMaxRssBytes": worker_rss,
         }
         total_ms = (time.perf_counter() - t0) * 1000.0
         result = build_empty_result(
@@ -159,6 +171,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             },
             snapshot_info=snapshot_info,
             memory=memory,
+            quality_report=quality_report,
         )
         send_message({"type": "result", "result": result})
     except PatternError as exc:

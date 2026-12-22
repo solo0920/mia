@@ -363,6 +363,17 @@ def test_sidecar_process_search_contract_and_memory() -> None:
         assert result["memory"]["workerMaxRssBytes"] > 0
         assert result["memory"]["parentMaxRssBytes"] > 0
         assert result["memory"]["admission"]["checked"] is True
+        quality = result["quality"]
+        assert quality["settings"]["sfreq"] == 160.0
+        assert quality["settings"]["reference"] == "raw"
+        assert quality["settings"]["unit"] == "µV"
+        assert len(quality["channels"]) == 64
+        assert all(
+            {"channel", "status", "reasons", "features"} <= set(channel)
+            for channel in quality["channels"]
+        )
+        assert isinstance(quality["artifactEvidence"], list)
+        assert all("tag" in item and "note" in item for item in quality["artifactEvidence"])
     finally:
         client.close()
 

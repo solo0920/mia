@@ -123,3 +123,16 @@
 - 背景 hash 升級：以 `loadGeneration` + stat 守衛原子 re-key 快取並更新 result `dataFingerprint`；卸載／關閉／重新載入／stat 改變時取消或丟棄 hash，不留孤立快取。
 - 測試：`backend/tests/test_eeg_pattern_worker.py` 16 passed（含 fingerprint 升級 re-key 不重跑、unload mid-hash、stat 變更 reload 清快取、G8 搜尋期間外部修改、fallback、cache key/失效）。
 - 狀態：G1–G13 全部通過；G14 尚待第一個 detector 後量測；shared contract（2.6）仍待 PyTorch shared baseline 協調；正式 detector 尚未開始。
+
+## 8. 正式 Phase 1A 2.7 Channel Quality／特徵抽取／Artifact Evidence（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/quality.py`；worker 在 snapshot 後執行特徵抽取與 Channel Quality，並將 `quality.channels`（含 per-channel features）、`quality.warnings`、`quality.settings`、`quality.artifactEvidence` 納入結果。
+- 特徵：mean/std/RMS/min/max/peakToPeak/absMax、maxSlopeUvPerSample、zeroFraction、extremeFraction、0.5–4 Hz 低頻比、20–100 Hz 高頻比、50/60 Hz line ratio 與頻率。
+- Channel Quality：
+  - settings 記錄 `sfreq`、highpass/lowpass、notch、reference（raw）、unit（µV）、channel 單位／scale／gain 驗證資訊。
+  - bad：non-eeg-channel、lead-off（peakToPeak ≤0.01 µV 或 zeroFraction≥0.9999）、gain-invalid（scale/cal/range 無效）、saturation-or-clipping（peakToPeak ≥5000 µV 或重複極值比例≥1% 且 peakToPeak≥500 µV）。
+  - warning：low-variance（peakToPeak <1 µV）、unit-unverified、line-noise（line ratio ≥0.25）、high-frequency-noise（high-frequency ratio ≥0.45）、low-sampling-rate（<100 Hz）。
+- Artifact Evidence：`eye_movement_like`（peakToPeak≥100 µV 且低頻比≥0.4）、`muscle_like`（高頻比≥0.45 且 rms≥5 µV）、`electrode_pop_like`（maxSlope≥50 µV/sample 且≥6× median slope）、`line_noise_like`（line ratio≥0.25）；每筆附 threshold evidence 與「僅為樣態證據，非確定偽影分類」註記，不直接成為 Quality 分類。提供 `evaluate_candidate_artifact_evidence(snapshot, context, onset_sec, duration_sec)` 供未來 candidate window 使用。
+- 低電位資格：`assess_low_voltage_eligibility(quality, low_channels, duration_sec)` 僅計 good 通道，要求至少 2 個 good EEG 且低電位 good 通道數≥max(2, ceil(good 數×0.5))、duration≥0.5s；bad/warning 排除；無 good 通道／僅單一 good 通道／duration 不足皆不合格。
+- 測試：`backend/tests/test_eeg_pattern_quality.py` 3 passed、`backend/tests/test_eeg_pattern_worker.py` 16 passed（合計 19 passed）；worker integration 斷言 quality.settings、64 channels schema、artifactEvidence 與 memory/fingerprint 仍通過。
+- 狀態：2.7 完成；2.6 shared contract 仍需 shared baseline；2.8 第一個 detector + G14 尚未開始。
