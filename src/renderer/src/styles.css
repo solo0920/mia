@@ -1957,8 +1957,16 @@ input.top-search-input::placeholder {
 .eeg-meta-line {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.eeg-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .eeg-viewer-pattern-search {

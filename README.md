@@ -5,7 +5,7 @@ MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows 
 - **本機 DICOM 檢視**：匯入單一檔案或遞迴資料夾、Study/Series/Instance 分組、灰階／彩色／多幀影像、窗寬窗位（含 DICOM 預設切換、重設、拖曳調整）、完整標籤與序列階層中繼資料。Routine Scalp EEG Waveform（`.9.7.1`）會以原生多通道波形檢視器開啟：可調列高 canvas（預設每列 56px，可拖曳任兩列之間的邊界或使用「通道列高」滑桿同步調整所有通道列高）、每 pixel min/max 包封（不傳整份原始樣本）、通道顯示／隱藏與選取、0.25–60 秒時間視窗與縮放平移、時間位置滑桿、振幅刻度、annotations 線／區塊與事件跳轉、高 DPI 繪製；無 PixelData 的 Waveform 不會誤呼叫影像 renderer，SC 預覽仍以既有影像檢視器顯示。
 - **PACS 連線**：DICOMweb（QIDO-RS 查詢、WADO-RS 擷取）與 DIMSE（C-ECHO、C-FIND、C-GET 經暫用本機 C-STORE SCP）設定檔管理、連線測試、查詢、漸進式擷取與共用檢視器。
 - **EEG 檢視**：透過 Python + MNE 子程序（JSON Lines over stdio，無網路監聽）讀取 EDF / BDF / BrainVision / EEGLAB / FIF，繪製波形（min/max 包封、高 DPI）、時間軸縮放平移、事件註記、通道可見性與 Welch PSD 頻譜。
-- **EEG 異常波形候選搜尋（Phase 1B）**：在 Library 預覽、Library 選擇對話框與 EEG 工作台 `EegViewer` meta 區共用 `EegPatternSearchBar`，提供六種候選搜尋（棘波／尖波、局部 Delta 慢波、廣泛慢波、低電位／平坦候選區段、實驗性 3 Hz 棘-慢波、實驗性爆發-抑制）；含按鈕數量、實驗性標示、搜尋中／取消、錯誤重試、0 筆與品質警告、結果摘要（`kind · n/N`、時間、通道、持續時間、非機率候選分數、truncated「顯示前 N／共 M 筆」）、候選清單與上一個／下一個同步；共用 `eeg-store` 快取、fingerprint 升級 re-key 與變更清除提示。結果僅為研究／教學候選圖層，不寫入原始檔案或 `meta.annotations`、不改振幅刻度、不新增工作台根層頁籤或分析入口；詳細操作、共用狀態與快取、錯誤狀態見 [`docs/eeg-pattern-search.md`](docs/eeg-pattern-search.md)。
+- **EEG 異常波形候選搜尋（Phase 1B–1C）**：在 Library 預覽、Library 選擇對話框與 EEG 工作台 `EegViewer` meta 區共用 `EegPatternSearchBar`，提供六種候選搜尋（棘波／尖波、局部 Delta 慢波、廣泛慢波、低電位／平坦候選區段、實驗性 3 Hz 棘-慢波、實驗性爆發-抑制）；含按鈕數量、實驗性標示、搜尋中／取消、錯誤重試、0 筆與品質警告、結果摘要（`kind · n/N`、時間、通道、持續時間、非機率候選分數、truncated「顯示前 N／共 M 筆」）、候選清單與上一個／下一個同步；波形上方 sticky 箭頭軌與 canvas 搜尋圖層（候選箭頭、持續時間半透明區塊、選取定位線、密集事件分層、DPR／時間窗同步），點擊箭頭／清單／按鈕循環 Top-N 導覽，選取時自動顯示 peak channel、設為 selected 並在事件位於窗外時平移 `t0`；「隱藏搜尋圖層／顯示搜尋圖層」可獨立切換 overlay，切換檔案清除選取且不寫回檔案或 `meta.annotations`。共用 `eeg-store` 快取、fingerprint 升級 re-key 與變更清除提示；結果僅為研究／教學候選圖層，不改振幅刻度、不新增工作台根層頁籤或分析入口。詳細操作、共用狀態與快取、錯誤狀態見 [`docs/eeg-pattern-search.md`](docs/eeg-pattern-search.md)。
 - **EEG 工作台**：左側導覽名稱維持「EEG」，主區域提供「檔案檢視」（預設，內含波形檢視／分析工作台切換）與「即時串流」（內建 fixture 重播，持續標示「模擬資料」、非裝置擷取，並顯示串流狀態點）兩個根層頁籤；頁籤狀態不持久化，重新進入一律回到檔案檢視。使用者主動開檔成功後會統一回到檔案檢視並於必要時導向 EEG 模組；資料庫預覽與分析結果載入不觸發此路由。
 - **EEG 分析工作台（Analysis Foundation）**：在 EEG 模組的檔案檢視內提供「分析工作台」內層分頁，支援可重現的 `EegAnalysisRecipe`（Filter 的 High-pass／Low-pass／Band-pass／Notch 與 Average Reference）、人工排除 EEG 通道（僅排除、不內插）、Preview（非正式、依 resolved filter 參數計算 padding、`boundary_limited` 提示）、FIFO 正式分析 Job（進度／取消／逾時／重試）、Main 唯一原子發布、衍生雙精度 FIF 與 Run Manifest、治理 provenance／分類繼承、append-only audit、結果載入至既有 Viewer、原始／衍生前後波形比較與衍生 FIF／Manifest 匯出；詳細契約與已知限制見 [`docs/eeg-analysis-foundation.md`](docs/eeg-analysis-foundation.md)。
 - **PyTorch 模型工作台**：左側 nav 新增「PyTorch」按鈕；aside 列出 `models/` 下各模型的製作記錄，main 提供四個模式：①原始碼檢視（行號＋語法高亮＋整檔解析，滑鼠移入區塊顯示設計意義／用途 tooltip，依 SHA-256 快取於 `<userData>/pytorch-analysis-cache/`；雙擊區塊進入編輯）②編輯（透明 textarea 疊層語法高亮＋主題 token、行號／高亮／輸入捲動同步、PyTorch Snippets 搜尋與縮排插入、即時程式碼解析顯示於右側 side pane、原子儲存與 SHA-256 悲觀鎖）③後端訓練（交付 FastAPI 後端以 AST 白名單＋隔離 worker 訓練，train／validation／reserved test 受試者切分與 train-only 凍結正規化）④模型驗收（以實際 EEG test 受試者重算推論，保存歷次報告、混淆矩陣、排名、跨模型研判與設計建議）；右側顯示模型概要。語法主題與 VS Code 主題匯入移至「設定 → PyTorch 主題」。細節見 [`docs/pytorch-model-workbench.md`](docs/pytorch-model-workbench.md)、[`docs/pytorch-workbench-runtime.md`](docs/pytorch-workbench-runtime.md) 與 [`models/README.md`](models/README.md)。
@@ -378,6 +378,7 @@ npx electron-builder --dir
 | DICOM 多幀切換 | 檢視器聚焦時 `←`/`→`，或工具列上一幀／下一幀／幀滑桿。 |
 | DICOM Waveform 時間軸 | 波形 viewer 聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放、`Home`/`End` 跳至開頭／結尾；波形畫布可左右拖曳平移；拖曳任兩列之間的邊界或使用「通道列高」滑桿可同步調整所有通道列高（28–180px）；工具列可調視窗長度（0.25–60 秒）、時間位置、振幅刻度與 annotation 跳轉。 |
 | EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；波形畫布可左右拖曳平移；拖曳任兩列之間的邊界或使用「通道列高」滑桿可同步調整所有通道列高（24–160px）；工具列可調視窗長度（0.25–60 秒，短錄製仍可在 0.25 秒至錄製長度間縮放）、振幅刻度與時間位置。 |
+| EEG 候選搜尋圖層 | 搜尋列六個按鈕第一次點擊搜尋並選第一筆、再次點擊同一 kind 於 Top-N 內循環下一筆；上一個／下一個、候選清單、波形上方箭頭軌互相同步；選取候選自動顯示／選取 peak channel 並在事件位於窗外時平移 `t0`（保留 `windowSec`）；`EegViewer` meta 區「隱藏搜尋圖層／顯示搜尋圖層」可獨立切換箭頭、持續時間區塊與定位線，不影響原始 annotations；切換檔案清除選取且不寫回檔案。 |
 | 開啟檔案 | 「檔案」選單（開啟 DICOM 檔案…／開啟 DICOM 資料夾…／開啟 EEG 檔案…）、空狀態按鈕、aside 按鈕或拖放；EEG 檔案選擇對話框預設開啟 T0 合成 EEG 所在目錄（不存在時退回資料根目錄）；EEG 模組的「從資料庫選擇」大型對話框以上方資料來源／種類按鈕篩選，下方左側項目清單與右側即時預覽，可開啟本機資料庫資料並切換至對應模組。使用者主動開啟 EEG 檔案成功後（含多檔部分成功）統一切回 EEG 工作台「檔案檢視」頁籤；取消或全部失敗維持原頁籤，資料庫預覽與分析結果載入不切換工作台頁籤。 |
 
 ## EEG 格式與引擎
@@ -403,16 +404,18 @@ npx electron-builder --dir
 - **IPC／封裝**：`src/shared/channels.ts` 新增凍結 `eegAnalysis*` allowlist，`window.mia.eegAnalysis` 僅暴露固定方法（runtime status、source info、preview、startJob、cancelJob、listJobs/getJob/retryJob、listRuns/getRun、loadResult、exportResult、onJobEvent），無任意 URL／Token／spawn／通用 invoke；renderer 無直接 Python／網路能力，CSP 維持 `connect-src 'self'`。`electron-builder.yml` `extraResources` 納入完整 `backend/eeg_analysis/`但不打包 Python／`.venv`；缺少 Python 或 MNE／NumPy／SciPy 時顯示錯誤與指引、不啟動 worker／埠，既有離線 EEG Viewer／PSD 仍正常。
 - **已知限制**：第一階段僅連續原始 EEG 的 offline Filter 與 Average Reference；不含壞通道偵測／內插／bipolar／montage／resample／Epochs／ERP／PSD／TFR／ICA／Connectivity／Source Localization／即時因果濾波；Preview 邊界不足以 `boundary_limited` 明示；封裝版仍依賴使用者本機 Python 環境。後續 roadmap（各自獨立 change）：`add-eeg-channel-tools`、`add-eeg-resample-export`、`add-eeg-epochs-erp`、`add-eeg-spectral-topography`、`add-eeg-ica-artifacts`、`add-eeg-advanced-analysis`、`add-eeg-source-localization`、`add-causal-eeg-preprocessing`、SNIRF/fNIRS 等。
 
-### EEG 異常波形候選搜尋（Phase 1B）
+### EEG 異常波形候選搜尋（Phase 1B–1C）
 
 詳細操作、共用狀態與快取、錯誤狀態與資料邊界見 [`docs/eeg-pattern-search.md`](docs/eeg-pattern-search.md)。
 
 - **操作位置**：Library 檔案資訊列、Library 選擇對話框預覽資訊列與 EEG 工作台 `EegViewer` meta 區共用同一 `EegPatternSearchBar`；Picker 在等待載入或 active EEG 不符合檔案時停用。窄版（<560px）為雙欄精簡呈現，仍顯示全部名稱、數量與實驗性資訊。
-- **結果與導覽**：搜尋完成選取點選 kind 第一筆；摘要顯示 `kind · n/N`、時間／峰值時間、通道／峰值通道、持續時間、非機率候選分數與品質警告；truncated 顯示「顯示前 N／共 M 筆」；上一個／下一個僅在回傳 Top-N 內循環；候選清單可收合並與選取同步；0 筆顯示明確訊息。
-- **共用狀態與快取**：`eeg-store` 集中管理 `activeSearch`／`completedByKey`／`selectedPattern`／`pendingKind`／`patternNotice`；cache key 為 `fileId|fingerprintKey|algorithmVersion|canonical(detectorVersions)|parametersHash`。同 key 進行中重用並更新 `pendingKind`；已完成快取跨檔案與 Library → EEG 工作台沿用；fingerprint 背景 SHA-256 升級只 re-key 不清快取或重跑；`file_changed` 或 fingerprint 不符時清除受影響檔案結果與提示。
+- **搜尋操作**：點選 pattern 按鈕第一次搜尋並跳到第一筆候選；同一 kind 再次點擊在回傳 Top-N 內循環下一筆（不重新 detect）；搜尋中可按「取消搜尋」或點其他 pattern 更新 pending kind；錯誤顯示專屬文案與「重試」；0 筆顯示明確訊息。
+- **結果與視覺導覽**：摘要顯示 `kind · n/N`、時間／峰值時間、通道／峰值通道、持續時間、非機率候選分數與品質警告；truncated 顯示「顯示前 N／共 M 筆」；上一個／下一個、候選清單、波形上方 sticky 箭頭軌與 canvas 圖層（半透明持續時間區塊、選取垂直定位線）同步，密集事件自動分層；DPR 與時間窗縮放／平移時重新對齊。選取候選會自動顯示並選取 hidden peak channel、在事件位於窗外時平移 `t0` 且保留 `windowSec`／限制邊界；不改振幅刻度。
+- **搜尋圖層切換與分離**：`EegViewer` meta 區提供「隱藏搜尋圖層／顯示搜尋圖層」，只切換箭頭軌、區塊與定位線；原始 `meta.annotations` 不受影響且仍會繪製。搜尋結果只存在搜尋狀態／圖層，不寫入 EDF 或 annotations；切換檔案會清除選取並取消／丟棄舊搜尋，且不自動搜尋新檔。
+- **共用狀態與快取**：`eeg-store` 集中管理 `activeSearch`／`completedByKey`／`selectedPattern`／`pendingKind`／`patternNotice`／`patternOverlayVisible`；cache key 為 `fileId|fingerprintKey|algorithmVersion|canonical(detectorVersions)|parametersHash`。同 key 進行中重用並更新 `pendingKind`；已完成快取跨檔案與 Library → EEG 工作台沿用；fingerprint 背景 SHA-256 升級只 re-key 不清快取或重跑；`file_changed` 或 fingerprint 不符時清除受影響檔案結果與提示。
 - **取消與競爭**：切檔只取消／丟棄舊搜尋並保留已完成快取，不自動搜尋新檔；新檔主動搜尋立即啟動，`PATTERN_SEARCH_BUSY` 時保持 `queued` 重試；`cancel` 先 `cancelling`，收到 worker 停止回應才 `cancelled`；舊 `searchId`／`fileId`／fingerprint 回應一律丟棄。
 - **錯誤狀態**：`PATTERN_INPUT_TOO_LARGE` 顯示 256 MiB 搜尋上限與長檔分段後續版本文案；`PATTERN_MEMORY_INSUFFICIENT`、`PATTERN_WORKER_CRASHED`、`TIMEOUT` 等有專屬文案與重試；0 筆不是錯誤。
-- **資料邊界**：結果為獨立搜尋圖層，僅供研究／教學參考；不寫入 EDF／原始檔案、不改 `meta.annotations`、不改振幅刻度、不新增工作台根層頁籤或分析入口；波形箭頭與自動定位屬 Phase 1C。
+- **已知限制**：Phase 1C 視覺導覽僅 overlay 目前選取的 pattern group（不同 pattern 不同時疊加）；搜尋結果仍僅供研究／教學候選參考，尚無跨 pattern 疊加、敏感度 profile、提高 Top-N／分頁、經確認的 Annotation 轉換或 JSON 匯出（Phase 2 backlog）；公開標註資料驗證已拆分至 [`docs/eeg-pattern-research-validation-backlog.md`](docs/eeg-pattern-research-validation-backlog.md)，在取得授權前不納入未授權資料。
 
 ## PACS 設定與限制
 

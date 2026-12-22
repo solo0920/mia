@@ -75,6 +75,8 @@ export function EegViewer({
   const selectedPattern = useEegStore((s) => s.selectedPattern)
   const selectPattern = useEegStore((s) => s.selectPattern)
   const patternResult = useEegStore((s) => s.patternResultForFile(meta.fileId))
+  const patternOverlayVisible = useEegStore((s) => s.patternOverlayVisible)
+  const setPatternOverlayVisible = useEegStore((s) => s.setPatternOverlayVisible)
 
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -112,6 +114,7 @@ export function EegViewer({
       selectedCandidateId: selectedPattern?.candidateId ?? null
     }
   }, [activePatternGroup, selectedPattern?.candidateId])
+  const visiblePatternOverlay = patternOverlayVisible ? patternOverlay : null
   const visibleKey = visibleNames.join('\u0001')
   const t1 = Math.min(meta.durationSec, t0 + windowSec)
   const maxWindow = Math.max(0.01, Math.min(EEG_MAX_WINDOW_SEC, meta.durationSec))
@@ -208,7 +211,7 @@ export function EegViewer({
       amplitudeUv,
       annotations: meta.annotations,
       rowHeight,
-      ...(patternOverlay ? { patternOverlay } : {})
+      ...(visiblePatternOverlay ? { patternOverlay: visiblePatternOverlay } : {})
     })
   }, [
     active,
@@ -220,7 +223,7 @@ export function EegViewer({
     rowHeight,
     widthPx,
     canvasHeight,
-    patternOverlay
+    visiblePatternOverlay
   ])
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
@@ -428,8 +431,20 @@ export function EegViewer({
           <span className="muted small">
             振幅刻度：{amplitudeUv} µV · 取樣率 {meta.sfreq} Hz · 每列 {rowHeight}px
           </span>
-          <span className="muted small">
-            {signalLoading ? '訊號載入中…' : ''} 鍵盤：←/→ 平移、+/- 縮放
+          <span className="eeg-meta-actions">
+            {patternOverlay ? (
+              <button
+                type="button"
+                className="btn btn-small eeg-pattern-layer-toggle"
+                aria-pressed={patternOverlayVisible}
+                onClick={() => setPatternOverlayVisible(!patternOverlayVisible)}
+              >
+                {patternOverlayVisible ? '隱藏搜尋圖層' : '顯示搜尋圖層'}
+              </button>
+            ) : null}
+            <span className="muted small">
+              {signalLoading ? '訊號載入中…' : ''} 鍵盤：←/→ 平移、+/- 縮放
+            </span>
           </span>
         </div>
 
@@ -446,13 +461,13 @@ export function EegViewer({
         ) : null}
 
         <div ref={wrapperRef} className="eeg-canvas-wrap">
-          {patternOverlay ? (
+          {visiblePatternOverlay ? (
             <EegPatternArrowRail
               width={widthPx}
               t0={t0}
               t1={Math.max(t0 + 0.001, t1)}
-              candidates={patternOverlay.candidates}
-              selectedCandidateId={patternOverlay.selectedCandidateId ?? null}
+              candidates={visiblePatternOverlay.candidates}
+              selectedCandidateId={visiblePatternOverlay.selectedCandidateId ?? null}
               onSelect={(candidateId) => {
                 if (activePatternKind) selectPattern(activePatternKind, candidateId)
               }}

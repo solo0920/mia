@@ -387,6 +387,7 @@ export interface EegState {
   pendingKind: EegPatternKind | null
   patternNotice: string | null
   patternEventsAttached: boolean
+  patternOverlayVisible: boolean
 
   openError: string | null
   opening: boolean
@@ -418,6 +419,7 @@ export interface EegState {
   cancelPatternSearch(searchId?: string): Promise<void>
   selectPattern(kind: EegPatternKind, candidateId: string | null): void
   patternResultForFile(fileId?: string | null): EegPatternSearchResult | null
+  setPatternOverlayVisible(visible: boolean): void
   dismissPatternNotice(): void
   attachPatternEvents(): void
   detachPatternEvents(): void
@@ -473,6 +475,7 @@ export const useEegStore = create<EegState>((set, get) => ({
   pendingKind: null,
   patternNotice: null,
   patternEventsAttached: false,
+  patternOverlayVisible: true,
   openError: null,
   opening: false,
 
@@ -1272,6 +1275,10 @@ export const useEegStore = create<EegState>((set, get) => ({
     return entries[entries.length - 1] ?? null
   },
 
+  setPatternOverlayVisible(visible) {
+    set({ patternOverlayVisible: visible })
+  },
+
   dismissPatternNotice() {
     set({ patternNotice: null })
   },
@@ -1509,6 +1516,7 @@ export function resetEegStoreForTests(): void {
     pendingKind: null,
     patternNotice: null,
     patternEventsAttached: false,
+    patternOverlayVisible: true,
     openError: null,
     opening: false
   })

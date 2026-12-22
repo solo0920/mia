@@ -1,6 +1,6 @@
-# EEG 異常波形候選搜尋（add-eeg-pattern-search Phase 1B）
+# EEG 異常波形候選搜尋（add-eeg-pattern-search Phase 1B–1C）
 
-本文件說明 MIA EEG 工作台的「異常波形候選搜尋」Phase 1B：候選搜尋、共用狀態與快取、錯誤狀態、結果摘要與操作方式。此功能僅供研究／教學參考，輸出為候選事件與候選分數，不是疾病診斷或臨床警示；所有候選仍需人工判讀確認。
+本文件說明 MIA EEG 工作台的「異常波形候選搜尋」Phase 1B–1C：候選搜尋、共用狀態與快取、錯誤狀態、結果摘要與操作方式，以及 Phase 1C 的波形箭頭軌、Canvas 搜尋圖層與視覺導覽。此功能僅供研究／教學參考，輸出為候選事件與候選分數，不是疾病診斷或臨床警示；所有候選仍需人工判讀確認。
 
 ## 1. 能力範圍與非診斷邊界
 
@@ -24,7 +24,7 @@
 ### 搜尋列狀態與操作
 
 - **六個按鈕**：皆有 waveform SVG、名稱、實驗性 badge（若有）與候選數量。數量使用去重後 `totalCount`（truncated 時仍顯示總數）；未搜尋顯示 `—`，0 筆顯示 `0`。窄版（容器寬度 < 560px）切換為雙欄精簡 layout，仍保留全部名稱、數量與實驗性資訊，不隱藏數量。
-- **點選按鈕**：先搜尋六種 pattern（要求 `kinds` 預設全部六種、`topN` 預設 50），完成後選取該按鈕對應 kind 的第一筆候選；同一搜尋進行中再點其他按鈕不啟動第二個搜尋，只更新最後點選的 `pendingKind` 並在完成後跳到該 kind 第一筆。完成後再次點選其他 kind 直接沿用相同 key 的快取，不重新搜尋。
+- **點選按鈕**：第一次點擊搜尋六種 pattern（要求 `kinds` 預設全部六種、`topN` 預設 50），完成後選取該按鈕對應 kind 的第一筆候選；同一搜尋進行中再點其他按鈕不啟動第二個搜尋，只更新最後點選的 `pendingKind` 並在完成後跳到該 kind 第一筆。完成後再次點擊同一 kind 時，在回傳的 Top-N 候選內循環下一筆（尾端回繞），不重新搜尋；點選其他 kind 直接沿用相同 key 的快取或重新搜尋，並選取該 kind 第一筆。
 - **載入中**：active EEG 尚未載入或 `expectedPath` 與 active EEG 不符時，狀態顯示載入／等待文字、所有按鈕 disabled；檔案資訊列顯示「已載入」或「等待載入」。
 - **搜尋中**：狀態顯示「搜尋中…（最後點選項目）」與「取消搜尋」；目前 pending kind 按鈕 disabled／`aria-busy`，其他按鈕可點選以更新 `pendingKind`。按「取消搜尋」先進入 `cancelling`，待後端 worker 確認停止的回應到達才轉 `cancelled`；取消結果不快取、不選取。
 - **錯誤與重試**：顯示錯誤專屬文案與錯誤細節，提供「重試」按鈕重試最後點選的項目；見下方錯誤狀態段落。
@@ -36,7 +36,14 @@
   - 候選清單預設展開，可「收合候選清單」／「展開候選清單」；清單點選會同步 `selectedPattern`、摘要與選取樣式。
   - 0 筆時顯示「`{kind 名稱}`：目前沒有符合條件的候選（0 筆）。」，導覽停用且不顯示空清單。
 - **檔案變更通知**：指紋升級不影響已完成快取；指紋／檔案內容變更時清除該檔搜尋結果與選取，並顯示提示（可由「關閉提示」關閉）。
-- **導覽定位**：Phase 1B 僅提供摘要、清單與上一個／下一個選取同步；波形箭頭軌、持續時間區塊、自動平移與自動顯示 peak channel 等視覺導覽屬於 Phase 1C。
+- **導覽定位與搜尋圖層（Phase 1C）**：
+  - 波形上方 sticky DOM 箭頭軌與 canvas overlay 使用同一時間→plot x 換算，與時間軸、DPR 與目前時間窗同步；每個候選顯示箭頭，近距離密集事件自動分層排列避免重疊。
+  - 候選持續時間以 plot 內半透明區塊表示（短事件為窄帶），目前選取候選顯示垂直定位線；預設不改動振幅刻度。
+  - 點擊箭頭、候選清單、上一個／下一個或重複點選 pattern 按鈕（Top-N 循環）皆同步 `selectedPattern`、摘要 `n/N`、清單與箭頭選取樣式。
+  - 選取候選時若 `peakChannel` 被隱藏會自動顯示，設為 `selectedChannel` 並更新 PSD；事件未完整位於目前時間窗內時自動平移 `t0` 將事件納入視窗，保留 `windowSec` 並依錄製長度限制邊界。
+  - `EegViewer` meta 區提供「隱藏搜尋圖層／顯示搜尋圖層」切換：只顯示或隱藏箭頭軌、持續時間區塊與定位線，不影響原始 `meta.annotations`、波形與搜尋結果摘要／清單。
+  - 切換檔案時取消／丟棄 old 搜尋、清除 `selectedPattern` 與搜尋圖層；不自動搜尋新檔，不把搜尋結果寫回任何檔案的 annotations 或原始檔案。
+  - 隱藏中的 EEG 工作台檔案 panel 不量測、不要求 signal、不重繪 canvas；顯示後以目前選取與時間窗重繪。
 
 ## 3. 共用狀態與快取（`eeg-store`）
 
@@ -46,6 +53,7 @@
   - `selectedPattern`：`{ kind, candidateId }`。
   - `pendingKind`：搜尋進行中最後點選的 kind。
   - `patternNotice`：fingerprint／檔案變更提示文字。
+  - `patternOverlayVisible`：搜尋圖層（箭頭軌／持續時間區塊／定位線）顯示狀態，預設顯示；與 `meta.annotations` 獨立。
 - **Cache key**：`fileId | fingerprintKey | algorithmVersion | canonical(detectorVersions) | parametersHash`，其中 `fingerprintKey` 為 `sha256:<sha>`、`stat:<sizeBytes>:<mtimeMs>` 或 `missing`；`canonical(detectorVersions)` 依 key 排序序列化。
 - **重用語意**：
   - 同檔案、fingerprint、kinds、Top-N 且進行中：重用原搜尋並更新 `pendingKind`。
@@ -79,19 +87,22 @@
 
 ## 5. 資料安全與回歸邊界
 
-- 搜尋只呼叫 `load`／`signal`／`psd`／`detectPatterns`／`cancelPatternSearch`／`getFileFingerprint` 等唯讀或記憶體內搜尋 API；不寫入原始 EDF／BDF／BrainVision／EEGLAB／FIF，也不修改 `meta.annotations`、`nAnnotations`、通道清單、檔案路徑或 `amplitudeUv`。
+- 搜尋只呼叫 `load`／`signal`／`psd`／`detectPatterns`／`cancelPatternSearch`／`getFileFingerprint` 等唯讀或記憶體內搜尋 API；不寫入原始 EDF／BDF／BrainVision／EEGLAB／FIF，也不修改 `meta.annotations`、`nAnnotations`、通道清單、檔案路徑或 `amplitudeUv`。搜尋圖層顯示／隱藏、候選選取、清單／箭頭同步與切換檔案均不改變原始 annotations；renderer 沒有 `saveAnnotations`／`writeFile` 類 API。
 - 搜尋結果不在畫面重繪時自動轉為 annotations；Phase 2 才會提供經使用者明確確認的「轉為 Annotation」與搜尋結果 JSON 匯出。
 - 不新增工作台根層頁籤或分析入口：EEG 工作台根層頁籤維持「檔案檢視」與「即時串流」，檢視模式維持「波形檢視」與「分析工作台」。
 - `PATTERN_INPUT_TOO_LARGE` 與 `PATTERN_MEMORY_INSUFFICIENT` 專屬文案、`truncated` 顯示「顯示前 N／共 M 筆」、品質警告、0 筆訊息與非機率候選分數均有 renderer 測試覆蓋。
 
 ## 6. 已知限制與後續
 
-- Phase 1B 不繪製波形上的候選箭頭／持續時間區塊，也不在使用者選取候選時自動捲動時間窗或改選 peak channel；這些視覺導覽與互動屬於 Phase 1C。
-- 參數 profile／敏感度設定、提高 Top-N／分頁、Annotation 轉換與 JSON 匯出、長檔重疊分段搜尋屬於 Phase 2 backlog。
-- 公開標註資料驗證已拆分至 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md)；在取得授權前不下載或納入未授權資料，結果維持候選／實驗性定位。
+- Phase 1C 的箭頭軌、持續時間區塊、定位線、候選循環與自動平移已完成；搜尋結果仍只是記憶體中的候選圖層，不會自動轉為 annotations、不匯出檔案，也不提供跨 pattern 同時疊加所有候選（目前以目前選取的 pattern group 顯示）。
+- 參數 profile／敏感度設定、提高 Top-N／分頁、經使用者明確確認的 Annotation 轉換與 JSON 匯出、長檔重疊分段搜尋，以及未來 PyTorch detector／ranker 屬於 Phase 2／3 backlog。
+- 公開標註資料驗證已拆分至 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md)；在取得授權前不下載或納入未授權資料，結果維持候選／實驗性定位，不宣稱臨床診斷或準確度。
 
 ## 7. 驗證
 
 - `tests/renderer/eeg-pattern-store.test.ts`：store 狀態、快取重用、切檔競爭、busy 重試、cancelling、fingerprint 升級 re-key、`file_changed` 清除與提示、Library → EEG 快取沿用等。
 - `tests/renderer/eeg-pattern-search-bar.test.tsx`：三處掛載一致行為（Library／Picker／EEG 工作台）、六按鈕／SVG／實驗性 badge／數量、窄版 responsive、Picker 載入／不符停用、搜尋中 pending kind／取消、錯誤文案與重試、品質警告、fingerprint 通知、結果摘要／清單選取／上一個下一個／truncated／0 筆、工作台頁籤與分析入口不變，以及搜尋不改 amplitude／annotations 的回歸測試。
+- `tests/renderer/eeg-draw.test.ts` 與 `tests/renderer/eeg-pattern-overlay.test.tsx`：箭頭軌／duration 區塊／定位線位置、窗邊界裁切、密集分層、DPR 與時間窗同步、點擊箭頭選取。
+- `tests/renderer/eeg-pattern-navigation.test.tsx`：首次／循環下一筆、Top-N 限制、上下筆／清單／箭頭同步、隱藏 peak channel 自動顯示、窗外平移與邊界限制、保留振幅與隱藏 panel 不繪圖。
+- `tests/renderer/eeg-pattern-layer.test.tsx`：搜尋圖層獨立顯示／隱藏、原始 `meta.annotations` 不變且 overlay 隱藏時仍繪製、切換檔案清除選取與 overlay、不寫回 annotations／檔案。
 - 相關後端與整合測試：`backend/tests/test_eeg_pattern_*.py`、`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts`、`npm run typecheck`、`npm test`。
