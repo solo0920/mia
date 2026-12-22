@@ -176,3 +176,16 @@
   - worker total 5,620.281 ms（snapshotAcquire 907.474 ms、workload 4,712.806 ms）；client elapsed 5,760.212 ms
   - 六個 detector totalCount 皆為 0（未對純 8/12 Hz 正弦誤報）；G14 維持通過。
 - 狀態：2.9 完成；下一個 backend 任務為 2.10 Candidate Ranking & Dedupe（NMS 尚未實作）；2.6 shared contract 仍待 PyTorch shared baseline 協調。
+
+## 11. 正式 Phase 1A 2.10 Candidate Ranking & Dedupe（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/ranking.py`：
+  - 同 kind NMS、不同 kind 絕不合併；`spike_sharp` 為 point-like（`|onset1-onset2| ≤ 0.10 s` 且 channel overlap ratio ≥0.5 或 `peakChannel` 相同）；其餘五種 kind 為 interval-like（time overlap ratio ≥0.5 且 channel overlap ratio ≥0.5）。
+  - 合併結果：`onset=min`、`end=max`、`duration=end-onset`、`channels` 聯集排序、`score` 維持最高分候選；peak 欄位與 `features` 取最高分候選；`qualityWarnings`／`artifactEvidence` 取聯集排序；不修改輸入候選物件。
+  - 排序：`score` 降冪 → `onsetSec` 升冪 → kind → `peakChannel` → 原始候選順序（穩定識別）；Top-N 預設 50，`totalCount` 為去重後全部候選數，`returnedCount=min(totalCount,topN)`、`truncated=totalCount>returnedCount`；最終候選重新編號 `<kind>-1..N`。
+  - NMS 參數：`pointLikeMaxOnsetDiffSec=0.10`、`timeOverlapRatio=0.5`、`channelOverlapRatio=0.5`、point/interval kind 清單；`nms_parameters()` 納入 `pattern_parameters()` 的 `nms` 子樹與 `parametersHash`。
+- Detector／worker 整合：六個 detector 支援 `top_n=None`（不預先截斷）以便完整去重；worker 以所有候選送入 `rank_and_dedupe_groups` 後才套 Top-N；`spike_wave_3hz` 使用完整 `spike_sharp` 候選；移除 worker 內部預先 topN 截斷邏輯。
+- 測試：新增 `backend/tests/test_eeg_pattern_ranking.py` **6 passed**，覆蓋 point-like 合併欄位／0.10 邊界／channel overlap／同 peakChannel 例外／不應合併、interval-like time/channel overlap／transitive merge、不同 kind 不合併、排序 tie-break／Top-N 截斷／重複執行穩定與輸入不變、NMS 參數曝光與 hash 變化。
+- 連同既有 pattern tests：quality 3 + spike_sharp 3 + detectors 6 + ranking 6 + worker 16 = **34 passed**；`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts` **15 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。
+- worker 契約測試同步驗證六組 candidates 分數遞減、IDs 連續、`parametersHash` 與 `parameters`（含 quality／detectors／nms）一致。
+- 狀態：2.10 完成；下一個 backend 任務為 2.11 合成測試／float32 精度與效能基準報告；2.6 shared contract 仍待 shared baseline；2.12 於 Phase 1A 結束時執行。G14 既有通過紀錄維持有效。

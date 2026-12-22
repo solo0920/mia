@@ -38,6 +38,7 @@ from .quality import (
     extract_channel_features,
     low_voltage_support_warnings,
 )
+from .ranking import rank_and_dedupe_groups
 from .snapshot import acquire_snapshot, maxrss_bytes
 from .spike_sharp import detect_spike_sharp
 
@@ -48,15 +49,6 @@ def _watch_parent(death_conn: Any) -> None:
     except BaseException:
         os._exit(1)
     os._exit(1)
-
-
-def _limit_group_result(group: dict[str, Any], top_n: int) -> dict[str, Any]:
-    candidates = list(group.get("candidates", []))[: max(0, int(top_n))]
-    limited = dict(group)
-    limited["candidates"] = candidates
-    limited["returnedCount"] = len(candidates)
-    limited["truncated"] = int(group.get("totalCount", 0)) > len(candidates)
-    return limited
 
 
 def build_empty_result(
@@ -169,7 +161,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=max(200, top_n),
+            top_n=None,
         )
         stage_callback("detect:focal_delta")
         focal_group = detect_focal_delta(
@@ -177,7 +169,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=top_n,
+            top_n=None,
         )
         stage_callback("detect:generalized_slow")
         generalized_group = detect_generalized_slow(
@@ -185,7 +177,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=top_n,
+            top_n=None,
         )
         stage_callback("detect:low_voltage_flat")
         low_voltage_group = detect_low_voltage_flat(
@@ -193,7 +185,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=top_n,
+            top_n=None,
         )
         stage_callback("detect:spike_wave_3hz")
         spike_wave_group = detect_spike_wave_3hz(
@@ -202,7 +194,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             spike_group=spike_detection,
-            top_n=top_n,
+            top_n=None,
         )
         stage_callback("detect:burst_suppression")
         burst_group = detect_burst_suppression(
@@ -210,19 +202,21 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=top_n,
+            top_n=None,
         )
         groups = {
-            "spike_sharp": _limit_group_result(spike_detection, top_n),
+            "spike_sharp": spike_detection,
             "focal_delta": focal_group,
             "generalized_slow": generalized_group,
             "low_voltage_flat": low_voltage_group,
             "spike_wave_3hz": spike_wave_group,
             "burst_suppression": burst_group,
         }
-        results_payload = [
+        stage_callback("ranking")
+        ordered_groups = [
             groups[group["kind"]] for group in empty_groups_payload()
         ]
+        results_payload = rank_and_dedupe_groups(ordered_groups, top_n=top_n)
         del snapshot
         acquired_ms = acquired["acquireMs"]
         stage_callback("finalize")

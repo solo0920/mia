@@ -356,6 +356,12 @@ def detector_parameters() -> dict[str, Any]:
     }
 
 
+def nms_parameters() -> dict[str, Any]:
+    from . import ranking
+
+    return ranking.nms_parameters()
+
+
 def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
     return {
         "topN": int(spec.get("topN", DEFAULT_TOP_N)),
@@ -365,6 +371,7 @@ def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
         ),
         "quality": quality_parameters(),
         "detectors": detector_parameters(),
+        "nms": nms_parameters(),
     }
 
 

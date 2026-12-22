@@ -109,11 +109,14 @@ def _finalize_group(
     kind: str,
     maturity: str,
     candidates: list[dict[str, Any]],
-    top_n: int,
+    top_n: int | None,
 ) -> dict[str, Any]:
     candidates.sort(key=lambda item: (-item["score"], item["onsetSec"], item["peakChannel"]))
     total = len(candidates)
-    limited = candidates[: max(0, int(top_n))]
+    if top_n is None:
+        limited = list(candidates)
+    else:
+        limited = candidates[: max(0, int(top_n))]
     for index, candidate in enumerate(limited):
         candidate["id"] = f"{kind}-{index + 1}"
         candidate["kind"] = kind
@@ -189,7 +192,7 @@ def detect_focal_delta(
     quality_report: dict[str, Any],
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     kind, maturity = "focal_delta", "priority"
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
@@ -308,7 +311,7 @@ def detect_generalized_slow(
     quality_report: dict[str, Any],
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     kind, maturity = "generalized_slow", "priority"
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
@@ -423,7 +426,7 @@ def detect_low_voltage_flat(
     quality_report: dict[str, Any],
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     kind, maturity = "low_voltage_flat", "priority"
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
@@ -606,7 +609,7 @@ def detect_spike_wave_3hz(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     spike_group: dict[str, Any] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     kind, maturity = "spike_wave_3hz", "experimental"
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
@@ -618,7 +621,7 @@ def detect_spike_wave_3hz(
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=200,
+            top_n=None,
         )
     usable = _usable_channels(context, quality_report)
     name_to_index = {item[0]: item[1] for item in usable}
@@ -720,7 +723,7 @@ def detect_burst_suppression(
     quality_report: dict[str, Any],
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     kind, maturity = "burst_suppression", "experimental"
     sfreq = float(context.get("sfreq", 0.0) or 0.0)

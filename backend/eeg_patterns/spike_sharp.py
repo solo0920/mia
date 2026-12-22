@@ -137,7 +137,7 @@ def detect_spike_sharp(
     quality_report: dict[str, Any],
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
-    top_n: int = 50,
+    top_n: int | None = 50,
 ) -> dict[str, Any]:
     """Detect candidate spikes (20–70 ms) and sharp waves (70–200 ms)."""
 
@@ -263,7 +263,10 @@ def detect_spike_sharp(
 
     candidates.sort(key=lambda item: (-item["score"], item["onsetSec"], item["peakChannel"]))
     total_count = len(candidates)
-    limited = candidates[: max(0, int(top_n))]
+    if top_n is None:
+        limited = list(candidates)
+    else:
+        limited = candidates[: max(0, int(top_n))]
     for index, candidate in enumerate(limited):
         candidate["id"] = f"spike_sharp-{index + 1}"
     return {

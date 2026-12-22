@@ -365,6 +365,9 @@ def test_sidecar_process_search_contract_and_memory() -> None:
             70.0,
         ]
         assert result["parameters"]["quality"]["lowVoltageMinGoodChannels"] == 2
+        assert result["parameters"]["nms"]["pointLikeMaxOnsetDiffSec"] == 0.1
+        assert result["parameters"]["nms"]["timeOverlapRatio"] == 0.5
+        assert result["parameters"]["nms"]["channelOverlapRatio"] == 0.5
         assert result["parametersHash"] == pattern_parameters_hash(result["parameters"])
         assert result["timingMs"]["workload"] > 0
         assert len(result["results"]) == 6
@@ -379,7 +382,10 @@ def test_sidecar_process_search_contract_and_memory() -> None:
                 group["totalCount"] > group["returnedCount"]
             )
             assert group["returnedCount"] <= 50
-            for candidate in group["candidates"]:
+            scores = [candidate["score"] for candidate in group["candidates"]]
+            assert scores == sorted(scores, reverse=True)
+            for index, candidate in enumerate(group["candidates"]):
+                assert candidate["id"] == f"{kind}-{index + 1}"
                 assert {
                     "id",
                     "kind",

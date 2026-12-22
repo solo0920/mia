@@ -2,11 +2,11 @@
 
 Phase 1A implements the formal per-job process worker architecture:
 contracts, bounded snapshot acquisition, channel quality/features, six
-candidate detectors (four priority, two experimental), fingerprint/cache,
-and the process controller. Candidate ranking/NMS and shared contracts are
-handled by remaining Phase 1A tasks. Historical spike validation evidence is
-retained in the two PHASE_1A_2_*.md reports; the experimental spike scripts
-have been retired.
+candidate detectors (four priority, two experimental), same-kind NMS/ranking,
+fingerprint/cache, and the process controller. Shared contracts and final
+Phase 1A benchmarking/reporting remain for later tasks. Historical spike
+validation evidence is retained in the two PHASE_1A_2_*.md reports; the
+experimental spike scripts have been retired.
 """
 
 from __future__ import annotations
