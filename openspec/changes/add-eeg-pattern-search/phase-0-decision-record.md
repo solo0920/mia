@@ -298,3 +298,14 @@
   - 測試：`tests/renderer/eeg-draw.test.ts` 新增 3 tests，覆蓋 duration 區塊與窗邊界裁切、選取定位線、密集分層（lane 0/1/2 與遠端事件重用 lane 0）、窗位移與 DPR 座標；`tests/renderer/eeg-pattern-overlay.test.tsx` 新增 renderer test，覆蓋 EegViewer 箭頭 rail 位置對齊 plot、lane、點擊箭頭選取與定位線移動、DPR backing store、時間窗／t0 改變後箭頭重算及 amplitude／annotations 不變。
 - Gate：`npm run typecheck` 通過；`eeg-draw.test.ts` **10 passed**；`eeg-pattern-overlay.test.tsx` **1 passed**；`npm test` **760 passed／3 skipped**（94 files passed、2 skipped）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：22/32。
 - 備註：工作樹另存在非本 change 的 PyTorch 檔案修改尚未納入本 commit。
+
+## 17. 2026-12-22 4.2 導覽互動與候選聚焦（完成）
+
+- Commit：`43fbf67` `feat(eeg): add pattern navigation and candidate focus behavior`（僅納入本任務檔案，未納入其他工作樹修改）。
+- 範圍：
+  - `src/renderer/src/components/EegPatternSearchBar.tsx`：按鈕第一次觸發搜尋由 store 完成後選第一筆；同一 kind 已有選取且結果群組有回傳候選時，再次點擊在 `group.candidates`（Top-N）內循環下一筆並回繞，不重新 detect；其他 kind 仍走快取重用或搜尋並選第一筆。摘要、上一個／下一個、候選清單與箭頭 rail 都以 `selectedPattern` 為同步來源。
+  - `src/renderer/src/store/eeg-store.ts`：新增 `focusPatternCandidateSelection`，於搜尋首次完成／快取重用及 `selectPattern`（清單、箭頭、上下筆、按鈕循環）後執行：若 `peakChannel` 存在且目前隱藏則自動顯示；設為 `selectedChannel`（沿用既有 `selectChannel`／PSD 行為）；事件不完全落在 `[t0, t0 + windowSec]` 時以事件可見中心計算目標 `t0`（`visibleSpan = min(duration, windowSec)`）、以 `clampT0` 限制 `[0, duration - windowSec]`、保留 `windowSec` 且不改 `amplitudeUv`；已完整可見的事件不移動時間窗。
+  - 隱藏工作台 panel：沿用 `EegViewer` `active` guard，隱藏時不量測、不申請 signal、不重繪 canvas；顯示後以目前 `selectedPattern`／`t0`／`windowSec` 重繪箭頭與定位線。
+  - 測試：新增 `tests/renderer/eeg-pattern-navigation.test.tsx` 3 tests，覆蓋首次搜尋選第一筆、重複按鈕循環 Top-N 且只呼叫一次 detect、上一個／下一個／清單／箭頭同步、隱藏 peak channel 自動顯示與 selectedChannel／PSD 更新、窗外左右邊界平移與 clamp、已可見事件不平移、保留 `windowSec` 與 `amplitudeUv`，以及隱藏 panel 不繪圖與顯示後重繪定位線。
+- Gate：`npm run typecheck` 通過；`eeg-pattern-navigation.test.tsx` **3 passed**；`npm test` **763 passed／3 skipped**（95 files passed、2 skipped；原 760＋新增 3）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：23/32。
+- 備註：工作樹另存在非本 change 的 PyTorch 檔案與 `styles.css` 對應 hunk 修改尚未納入本 commit。
