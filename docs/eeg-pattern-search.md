@@ -1,6 +1,6 @@
-# EEG 異常波形候選搜尋（add-eeg-pattern-search Phase 1B–1C）
+# EEG 異常波形候選搜尋（add-eeg-pattern-search Phase 1B–1C／2 5.4）
 
-本文件說明 MIA EEG 工作台的「異常波形候選搜尋」Phase 1B–1C：候選搜尋、共用狀態與快取、錯誤狀態、結果摘要與操作方式，以及 Phase 1C 的波形箭頭軌、Canvas 搜尋圖層與視覺導覽。此功能僅供研究／教學參考，輸出為候選事件與候選分數，不是疾病診斷或臨床警示；所有候選仍需人工判讀確認。
+本文件說明 MIA EEG 工作台的「異常波形候選搜尋」Phase 1B–1C 與 Phase 2 5.4：候選搜尋、共用狀態與快取、錯誤狀態、結果摘要與操作方式、Phase 1C 的波形箭頭軌／Canvas 搜尋圖層／視覺導覽，以及敏感度參數 profile 與可追溯的 `parameters`／`parametersHash`。此功能僅供研究／教學參考，輸出為候選事件與候選分數，不是疾病診斷或臨床警示；所有候選仍需人工判讀確認。
 
 ## 1. 能力範圍與非診斷邊界
 
@@ -24,6 +24,7 @@
 ### 搜尋列狀態與操作
 
 - **六個按鈕**：皆有 waveform SVG、名稱、實驗性 badge（若有）與候選數量。數量使用去重後 `totalCount`（truncated 時仍顯示總數）；未搜尋顯示 `—`，0 筆顯示 `0`。窄版（容器寬度 < 560px）切換為雙欄精簡 layout，仍保留全部名稱、數量與實驗性資訊，不隱藏數量。
+- **參數 profile 與敏感度設定**：搜尋列提供「參數 profile」選單（高特異度 `high_specificity`／平衡 `balanced`／高敏感度 `high_sensitivity`）與「敏感度」滑桿（0.5–1.5，預設 1.0；步進 0.05），三處入口共用同一 `eeg-store` 設定。Profile 決定偵測門檻基準與 NMS 合併策略，敏感度再調整有效門檻與 NMS：高特異度使用較嚴格門檻與較積極同類合併，高敏感度使用較寬鬆門檻與較保守合併；有效門檻、NMS 數值、profile id、sensitivity、profileVersion、thresholdScale 全部寫入結果 `parameters`，並由 canonical JSON 計算 `parametersHash`。切換設定會取消／丟棄目前搜尋並清除選取，下一次搜尋以新設定送出請求；不同設定對應不同 `parametersHash` 快取 key（新設定快取失效並重建，切回舊設定可重用其 keyed 快取）。
 - **點選按鈕**：第一次點擊搜尋六種 pattern（要求 `kinds` 預設全部六種、`topN` 預設 50），完成後選取該按鈕對應 kind 的第一筆候選；同一搜尋進行中再點其他按鈕不啟動第二個搜尋，只更新最後點選的 `pendingKind` 並在完成後跳到該 kind 第一筆。完成後再次點擊同一 kind 時，在回傳的 Top-N 候選內循環下一筆（尾端回繞），不重新搜尋；點選其他 kind 直接沿用相同 key 的快取或重新搜尋，並選取該 kind 第一筆。
 - **載入中**：active EEG 尚未載入或 `expectedPath` 與 active EEG 不符時，狀態顯示載入／等待文字、所有按鈕 disabled；檔案資訊列顯示「已載入」或「等待載入」。
 - **搜尋中**：狀態顯示「搜尋中…（最後點選項目）」與「取消搜尋」；目前 pending kind 按鈕 disabled／`aria-busy`，其他按鈕可點選以更新 `pendingKind`。按「取消搜尋」先進入 `cancelling`，待後端 worker 確認停止的回應到達才轉 `cancelled`；取消結果不快取、不選取。
@@ -54,7 +55,8 @@
   - `pendingKind`：搜尋進行中最後點選的 kind。
   - `patternNotice`：fingerprint／檔案變更提示文字。
   - `patternOverlayVisible`：搜尋圖層（箭頭軌／持續時間區塊／定位線）顯示狀態，預設顯示；與 `meta.annotations` 獨立。
-- **Cache key**：`fileId | fingerprintKey | algorithmVersion | canonical(detectorVersions) | parametersHash`，其中 `fingerprintKey` 為 `sha256:<sha>`、`stat:<sizeBytes>:<mtimeMs>` 或 `missing`；`canonical(detectorVersions)` 依 key 排序序列化。
+  - `patternProfile`／`patternSensitivity`：目前參數 profile（預設 `balanced`）與敏感度（預設 `1.0`）；變更時取消 active search、清除 `selectedPattern`／`pendingKind`，保留各 `parametersHash` 的已完成快取。
+- **Cache key**：`fileId | fingerprintKey | algorithmVersion | canonical(detectorVersions) | parametersHash`，其中 `fingerprintKey` 為 `sha256:<sha>`、`stat:<sizeBytes>:<mtimeMs>` 或 `missing`；`canonical(detectorVersions)` 依 key 排序序列化。`parametersHash` 包含 `topN`、`profile`、`sensitivity`、`profileVersion`、`thresholdScale`、完整品質／detector 有效門檻與 NMS 有效值，因此切換 profile／敏感度會使快取 key 失效並重建，切回相同設定可重用既有 key 的快取。
 - **重用語意**：
   - 同檔案、fingerprint、kinds、Top-N 且進行中：重用原搜尋並更新 `pendingKind`。
   - 已完成且 key 相符：直接使用快取結果，更新 `activeSearch`／`selectedPattern`，不呼叫後端。
@@ -94,9 +96,10 @@
 
 ## 6. 已知限制與後續
 
-- Phase 1C 的箭頭軌、持續時間區塊、定位線、候選循環與自動平移已完成；搜尋結果仍只是記憶體中的候選圖層，不會自動轉為 annotations、不匯出檔案，也不提供跨 pattern 同時疊加所有候選（目前以目前選取的 pattern group 顯示）。
-- 參數 profile／敏感度設定、提高 Top-N／分頁、經使用者明確確認的 Annotation 轉換與 JSON 匯出、長檔重疊分段搜尋，以及未來 PyTorch detector／ranker 屬於 Phase 2／3 backlog。
-- 公開標註資料驗證已拆分至 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md)；在取得授權前不下載或納入未授權資料，結果維持候選／實驗性定位，不宣稱臨床診斷或準確度。
+- Phase 1C 的箭頭軌、持續時間區塊、定位線、候選循環與自動平移已完成；Phase 2 5.4 已提供參數 profile／敏感度設定與 `parameters`／`parametersHash` 可追溯性。搜尋結果仍只是記憶體中的候選圖層，不會自動轉為 annotations、不匯出檔案，也不提供跨 pattern 同時疊加所有候選（目前以目前選取的 pattern group 顯示）。
+- Phase 1D 公開標註資料 baseline 尚未取得授權，因此 5.4 的 profile 門檻與 NMS 係依 Phase 1A／1B 合成精度與效能 fixture 校準，待 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md) 的獨立研究驗證取得授權資料後再校準；在此之前不宣稱臨床敏感度／特異度或準確度。
+- 提高 Top-N／分頁、經使用者明確確認的 Annotation 轉換與 JSON 匯出、長檔重疊分段搜尋，以及未來 PyTorch detector／ranker 屬於 Phase 2／3 backlog。
+- 公開標註資料驗證與未授權資料隔離持續有效；結果維持候選／實驗性定位，不宣稱臨床診斷。
 
 ## 7. 驗證
 
@@ -105,4 +108,6 @@
 - `tests/renderer/eeg-draw.test.ts` 與 `tests/renderer/eeg-pattern-overlay.test.tsx`：箭頭軌／duration 區塊／定位線位置、窗邊界裁切、密集分層、DPR 與時間窗同步、點擊箭頭選取。
 - `tests/renderer/eeg-pattern-navigation.test.tsx`：首次／循環下一筆、Top-N 限制、上下筆／清單／箭頭同步、隱藏 peak channel 自動顯示、窗外平移與邊界限制、保留振幅與隱藏 panel 不繪圖。
 - `tests/renderer/eeg-pattern-layer.test.tsx`：搜尋圖層獨立顯示／隱藏、原始 `meta.annotations` 不變且 overlay 隱藏時仍繪製、切換檔案清除選取與 overlay、不寫回 annotations／檔案。
+- `tests/renderer/eeg-pattern-profiles.test.tsx`：參數 profile／敏感度控制、request 攜帶設定、`parametersHash` 與快取 key 切換失效／重建、切回舊設定重用快取、結果區溯源資料屬性。
+- `backend/tests/test_eeg_pattern_profiles.py` 與 `test_eeg_pattern_worker.py`：profile／敏感度正規化、有效門檻與 NMS 寫入 `parameters`／`parametersHash`、profiles 改變 detector 候選數與 NMS 合併行為、sidecar 快取以 `parametersHash` 分離與重建（含 cacheHit／cachedSearchId 與非法設定錯誤）。
 - 相關後端與整合測試：`backend/tests/test_eeg_pattern_*.py`、`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts`、`npm run typecheck`、`npm test`。

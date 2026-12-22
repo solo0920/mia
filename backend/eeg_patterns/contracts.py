@@ -289,13 +289,29 @@ def quality_parameters() -> dict[str, Any]:
     }
 
 
-def detector_parameters() -> dict[str, Any]:
-    from . import detectors, quality, spike_sharp
+def detector_parameters(
+    profile: Any = None, sensitivity: Any = None
+) -> dict[str, Any]:
+    from . import detectors, profiles, quality, spike_sharp
+
+    resolved = profiles.resolve_profile(profile, sensitivity)
+    scale = float(resolved["thresholdScale"])
+
+    def scaled(value: float) -> float:
+        return round(float(value) * scale, 6)
+
+    burst_min_rms = max(1.0, scaled(detectors.BURST_MIN_RMS_UV))
+    suppression_max_rms = round(float(detectors.SUPPRESSION_MAX_RMS_UV) / scale, 6)
+    suppression_max_rms = max(
+        0.1, min(suppression_max_rms, round(burst_min_rms * 0.9, 6))
+    )
 
     return {
         "spike_sharp": {
-            "minAmplitudeUv": spike_sharp.SPIKE_MIN_AMPLITUDE_UV,
-            "kSigma": spike_sharp.SPIKE_K_SIGMA,
+            "minAmplitudeUv": max(
+                1.0, scaled(spike_sharp.SPIKE_MIN_AMPLITUDE_UV)
+            ),
+            "kSigma": max(1.0, scaled(spike_sharp.SPIKE_K_SIGMA)),
             "spikeDurationMs": [
                 spike_sharp.SPIKE_MIN_DURATION_MS,
                 spike_sharp.SPIKE_MAX_DURATION_MS,
@@ -305,7 +321,9 @@ def detector_parameters() -> dict[str, Any]:
                 spike_sharp.SHARP_MAX_DURATION_MS,
             ],
             "waveformEdgeFraction": spike_sharp.WAVEFORM_EDGE_FRACTION,
-            "minSlopeSigmaFactor": spike_sharp.MIN_SLOPE_SIGMA_FACTOR,
+            "minSlopeSigmaFactor": max(
+                0.25, scaled(spike_sharp.MIN_SLOPE_SIGMA_FACTOR)
+            ),
             "channelGroupToleranceSec": spike_sharp.CHANNEL_GROUP_TOLERANCE_SEC,
             "singleChannelPenalty": spike_sharp.SINGLE_CHANNEL_PENALTY,
             "warningChannelPenalty": spike_sharp.WARNING_CHANNEL_PENALTY,
@@ -313,19 +331,30 @@ def detector_parameters() -> dict[str, Any]:
         "focal_delta": {
             "epochSeconds": detectors.SLOW_EPOCH_SEC,
             "minDurationSeconds": detectors.FOCAL_DELTA_MIN_DURATION_SEC,
-            "deltaRatioThreshold": detectors.FOCAL_DELTA_RATIO_THRESHOLD,
-            "peerAsymmetryMargin": detectors.FOCAL_DELTA_ASYMMETRY_MARGIN,
+            "deltaRatioThreshold": min(
+                0.95,
+                max(0.05, scaled(detectors.FOCAL_DELTA_RATIO_THRESHOLD)),
+            ),
+            "peerAsymmetryMargin": min(
+                0.9,
+                max(0.05, scaled(detectors.FOCAL_DELTA_ASYMMETRY_MARGIN)),
+            ),
             "bandHz": list(detectors.SLOW_BAND_HZ),
         },
         "generalized_slow": {
             "epochSeconds": detectors.SLOW_EPOCH_SEC,
-            "deltaRatioThreshold": detectors.GENERALIZED_SLOW_RATIO_THRESHOLD,
+            "deltaRatioThreshold": min(
+                0.95,
+                max(0.05, scaled(detectors.GENERALIZED_SLOW_RATIO_THRESHOLD)),
+            ),
             "channelFractionThreshold": detectors.GENERALIZED_SLOW_CHANNEL_FRACTION,
             "bandHz": list(detectors.SLOW_BAND_HZ),
         },
         "low_voltage_flat": {
             "windowSeconds": detectors.LOW_VOLTAGE_WINDOW_SEC,
-            "rmsThresholdUv": detectors.LOW_VOLTAGE_RMS_THRESHOLD_UV,
+            "rmsThresholdUv": max(
+                0.5, scaled(detectors.LOW_VOLTAGE_RMS_THRESHOLD_UV)
+            ),
             "minDurationSeconds": quality.LOW_VOLTAGE_MIN_DURATION_SEC,
             "minGoodChannels": quality.LOW_VOLTAGE_MIN_GOOD_CHANNELS,
             "minGoodFraction": quality.LOW_VOLTAGE_MIN_GOOD_FRACTION,
@@ -340,7 +369,9 @@ def detector_parameters() -> dict[str, Any]:
                 detectors.SPIKE_WAVE_MIN_HZ,
                 detectors.SPIKE_WAVE_MAX_HZ,
             ],
-            "slowWaveMinUv": detectors.SPIKE_WAVE_SLOW_MIN_UV,
+            "slowWaveMinUv": max(
+                1.0, scaled(detectors.SPIKE_WAVE_SLOW_MIN_UV)
+            ),
             "slowWaveWindowSeconds": [
                 detectors.SPIKE_WAVE_SLOW_WINDOW_START_SEC,
                 detectors.SPIKE_WAVE_SLOW_WINDOW_END_SEC,
@@ -348,30 +379,39 @@ def detector_parameters() -> dict[str, Any]:
         },
         "burst_suppression": {
             "frameSeconds": detectors.BURST_SUPPRESSION_FRAME_SEC,
-            "burstMinRmsUv": detectors.BURST_MIN_RMS_UV,
-            "suppressionMaxRmsUv": detectors.SUPPRESSION_MAX_RMS_UV,
+            "burstMinRmsUv": burst_min_rms,
+            "suppressionMaxRmsUv": suppression_max_rms,
             "minBursts": detectors.BURST_SUPPRESSION_MIN_BURSTS,
             "minSuppressions": detectors.BURST_SUPPRESSION_MIN_SUPPRESSIONS,
         },
     }
 
 
-def nms_parameters() -> dict[str, Any]:
-    from . import ranking
+def nms_parameters(
+    profile: Any = None, sensitivity: Any = None
+) -> dict[str, Any]:
+    from . import profiles
 
-    return ranking.nms_parameters()
+    return profiles.effective_nms_parameters(profile, sensitivity)
 
 
 def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
+    from . import profiles
+
+    resolved = profiles.resolve_profile(spec.get("profile"), spec.get("sensitivity"))
     return {
         "topN": int(spec.get("topN", DEFAULT_TOP_N)),
         "blockChannels": int(spec.get("blockChannels", SNAPSHOT_BLOCK_CHANNELS)),
         "transientBudgetBytes": int(
             spec.get("transientBudgetBytes", SNAPSHOT_TRANSIENT_BUDGET_BYTES)
         ),
+        "profile": resolved["profile"],
+        "sensitivity": resolved["sensitivity"],
+        "profileVersion": resolved["profileVersion"],
+        "thresholdScale": resolved["thresholdScale"],
         "quality": quality_parameters(),
-        "detectors": detector_parameters(),
-        "nms": nms_parameters(),
+        "detectors": detector_parameters(resolved["profile"], resolved["sensitivity"]),
+        "nms": nms_parameters(resolved["profile"], resolved["sensitivity"]),
     }
 
 

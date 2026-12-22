@@ -25,6 +25,7 @@ from .contracts import (
     pattern_parameters,
     pattern_parameters_hash,
 )
+from . import profiles
 from .snapshot import ext_of_path, maxrss_bytes
 from .worker import worker_entry
 
@@ -359,6 +360,11 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
     block_requested = _parse_int(
         params.get("blockChannels"), "blockChannels", 1, MAX_BLOCK_CHANNELS, 2
     )
+    try:
+        profile = profiles.normalize_profile(params.get("profile"))
+        sensitivity = profiles.normalize_sensitivity(params.get("sensitivity"))
+    except ValueError as exc:
+        raise PatternError("BAD_REQUEST", str(exc)) from exc
     loaded = (
         service.get_loaded_file(file_id)
         if hasattr(service, "get_loaded_file")
@@ -385,6 +391,8 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         "topN": top_n,
         "blockChannels": fit["blockChannels"],
         "transientBudgetBytes": fit["transientBudgetBytes"],
+        "profile": profile,
+        "sensitivity": sensitivity,
     }
     parameters = pattern_parameters(spec_base)
     fingerprint = dict(getattr(loaded, "fingerprint", {}) or {})
@@ -398,6 +406,8 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         "nChannels": n_channels,
         "nTimes": n_times,
         "topN": top_n,
+        "profile": profile,
+        "sensitivity": sensitivity,
         "blockChannels": fit["blockChannels"],
         "blockChannelsRequested": fit["blockChannelsRequested"],
         "snapshotBytes": fit["snapshotBytes"],

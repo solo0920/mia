@@ -2021,6 +2021,28 @@ input.top-search-input::placeholder {
   min-width: 0;
 }
 
+.eeg-pattern-search-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.eeg-pattern-setting {
+  gap: 4px;
+}
+
+.eeg-pattern-setting select {
+  padding: 1px 4px;
+  font-size: 11px;
+}
+
+.eeg-pattern-setting input[type='range'] {
+  width: 80px;
+}
+
 .eeg-pattern-button {
   display: inline-flex;
   align-items: center;

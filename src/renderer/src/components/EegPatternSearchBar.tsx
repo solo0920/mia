@@ -3,11 +3,17 @@ import type {
   EegFileFingerprint,
   EegPatternGroup,
   EegPatternKind,
+  EegPatternProfileId,
   EegPatternSearchResult
 } from '../../../shared/types'
 import {
   EEG_PATTERN_OPTIONS,
+  EEG_PATTERN_PROFILES,
+  EEG_PATTERN_SENSITIVITY_MAX,
+  EEG_PATTERN_SENSITIVITY_MIN,
+  EEG_PATTERN_SENSITIVITY_STEP,
   eegPatternFingerprintKey,
+  eegPatternResultMatchesSettings,
   type EegPatternOption
 } from '../lib/eeg-pattern'
 import { useEegStore, type EegPatternActiveSearch } from '../store/eeg-store'
@@ -145,6 +151,10 @@ export function EegPatternSearchBar({
   const dismissPatternNotice = useEegStore((s) => s.dismissPatternNotice)
   const attachPatternEvents = useEegStore((s) => s.attachPatternEvents)
   const detachPatternEvents = useEegStore((s) => s.detachPatternEvents)
+  const patternProfile = useEegStore((s) => s.patternProfile)
+  const patternSensitivity = useEegStore((s) => s.patternSensitivity)
+  const setPatternProfile = useEegStore((s) => s.setPatternProfile)
+  const setPatternSensitivity = useEegStore((s) => s.setPatternSensitivity)
 
   useEffect(() => {
     attachPatternEvents()
@@ -208,13 +218,18 @@ export function EegPatternSearchBar({
     )
     if (entries.length === 0) return null
     if (activeMeta.dataFingerprint) {
-      const matching = entries.filter((result) =>
-        fingerprintMatchesResult(activeMeta.dataFingerprint, result)
+      const matching = entries.filter(
+        (result) =>
+          fingerprintMatchesResult(activeMeta.dataFingerprint, result) &&
+          eegPatternResultMatchesSettings(result, patternProfile, patternSensitivity)
       )
       return matching[matching.length - 1] ?? null
     }
-    return entries[entries.length - 1] ?? null
-  }, [activeMeta, completedByKey])
+    const matching = entries.filter((result) =>
+      eegPatternResultMatchesSettings(result, patternProfile, patternSensitivity)
+    )
+    return matching[matching.length - 1] ?? null
+  }, [activeMeta, completedByKey, patternProfile, patternSensitivity])
 
   const focusedKind = selectedPattern?.kind ?? pendingKindForFile ?? lastKind
   const totalCandidates = patternResult
@@ -387,6 +402,40 @@ export function EegPatternSearchBar({
         })}
       </div>
 
+      <div className="eeg-pattern-search-settings">
+        <label className="field-inline eeg-pattern-setting">
+          <span>參數 profile</span>
+          <select
+            aria-label="參數 profile"
+            value={patternProfile}
+            disabled={!ready}
+            onChange={(event) => setPatternProfile(event.target.value as EegPatternProfileId)}
+          >
+            {EEG_PATTERN_PROFILES.map((option) => (
+              <option key={option.id} value={option.id} title={option.description}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-inline eeg-pattern-setting">
+          <span>敏感度</span>
+          <input
+            type="range"
+            aria-label="搜尋敏感度"
+            min={EEG_PATTERN_SENSITIVITY_MIN}
+            max={EEG_PATTERN_SENSITIVITY_MAX}
+            step={EEG_PATTERN_SENSITIVITY_STEP}
+            value={patternSensitivity}
+            disabled={!ready}
+            onChange={(event) => setPatternSensitivity(Number(event.target.value))}
+          />
+          <span className="range-label" aria-label="目前搜尋敏感度">
+            {patternSensitivity.toFixed(2)}×
+          </span>
+        </label>
+      </div>
+
       {patternNotice ? (
         <div className="eeg-pattern-notice" aria-live="polite">
           <span>{patternNotice}</span>
@@ -464,6 +513,9 @@ export function EegPatternSearchBar({
           className="eeg-pattern-results"
           data-testid="eeg-pattern-results"
           data-kind={resultKind ?? undefined}
+          data-profile={patternProfile}
+          data-sensitivity={patternSensitivity}
+          data-parameters-hash={patternResult.parametersHash}
         >
           {resultKind && resultOption ? (
             <>

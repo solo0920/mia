@@ -772,3 +772,141 @@ def test_sidecar_signal_responsive_during_detection() -> None:
         assert response["result"]["status"] == "completed"
     finally:
         client.close()
+
+
+def test_sidecar_profiles_sensitivity_cache_and_traceability() -> None:
+    client, meta = _start_client_and_load(FIXTURE_EDF)
+    try:
+        balanced = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-balanced-1",
+                "fileId": meta["fileId"],
+                "profile": "balanced",
+                "sensitivity": 1.0,
+            },
+            timeout=30.0,
+        )
+        assert balanced.get("ok") is True, balanced
+        balanced_result = balanced["result"]
+        assert balanced_result["cacheHit"] is False
+        assert balanced_result["parameters"]["profile"] == "balanced"
+        assert balanced_result["parameters"]["sensitivity"] == 1.0
+        assert balanced_result["parameters"]["detectors"]["spike_sharp"][
+            "minAmplitudeUv"
+        ] == 20.0
+        assert balanced_result["parameters"]["nms"]["timeOverlapRatio"] == 0.5
+        balanced_hash = balanced_result["parametersHash"]
+        assert balanced_hash == pattern_parameters_hash(
+            balanced_result["parameters"]
+        )
+
+        sensitive = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-sensitive-1",
+                "fileId": meta["fileId"],
+                "profile": "high_sensitivity",
+                "sensitivity": 1.0,
+            },
+            timeout=30.0,
+        )
+        assert sensitive.get("ok") is True, sensitive
+        sensitive_result = sensitive["result"]
+        assert sensitive_result["cacheHit"] is False
+        assert sensitive_result["parameters"]["profile"] == "high_sensitivity"
+        assert sensitive_result["parameters"]["detectors"]["spike_sharp"][
+            "minAmplitudeUv"
+        ] == 16.0
+        assert sensitive_result["parameters"]["nms"]["timeOverlapRatio"] == 0.55
+        sensitive_hash = sensitive_result["parametersHash"]
+        assert sensitive_hash != balanced_hash
+        assert sensitive_hash == pattern_parameters_hash(
+            sensitive_result["parameters"]
+        )
+
+        cached_sensitive = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-sensitive-2",
+                "fileId": meta["fileId"],
+                "profile": "high_sensitivity",
+                "sensitivity": 1.0,
+            },
+            timeout=30.0,
+        )
+        assert cached_sensitive.get("ok") is True, cached_sensitive
+        cached_sensitive_result = cached_sensitive["result"]
+        assert cached_sensitive_result["cacheHit"] is True
+        assert cached_sensitive_result["searchId"] == "profile-sensitive-2"
+        assert cached_sensitive_result["cachedSearchId"] == "profile-sensitive-1"
+        assert cached_sensitive_result["parametersHash"] == sensitive_hash
+
+        cached_balanced = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-balanced-2",
+                "fileId": meta["fileId"],
+                "profile": "balanced",
+                "sensitivity": 1.0,
+            },
+            timeout=30.0,
+        )
+        assert cached_balanced.get("ok") is True, cached_balanced
+        assert cached_balanced["result"]["cacheHit"] is True
+        assert cached_balanced["result"]["cachedSearchId"] == "profile-balanced-1"
+        assert cached_balanced["result"]["parametersHash"] == balanced_hash
+
+        tuned = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-tuned-1",
+                "fileId": meta["fileId"],
+                "profile": "balanced",
+                "sensitivity": 1.25,
+            },
+            timeout=30.0,
+        )
+        assert tuned.get("ok") is True, tuned
+        tuned_result = tuned["result"]
+        assert tuned_result["cacheHit"] is False
+        assert tuned_result["parameters"]["profile"] == "balanced"
+        assert tuned_result["parameters"]["sensitivity"] == 1.25
+        assert tuned_result["parameters"]["thresholdScale"] == 0.8
+        assert tuned_result["parameters"]["detectors"]["spike_sharp"][
+            "minAmplitudeUv"
+        ] == 16.0
+        assert tuned_result["parameters"]["nms"]["timeOverlapRatio"] == 0.525
+        assert tuned_result["parametersHash"] not in {
+            balanced_hash,
+            sensitive_hash,
+        }
+        assert tuned_result["parametersHash"] == pattern_parameters_hash(
+            tuned_result["parameters"]
+        )
+
+        invalid_profile = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-invalid-1",
+                "fileId": meta["fileId"],
+                "profile": "ultra",
+            },
+            timeout=30.0,
+        )
+        assert invalid_profile.get("ok") is False
+        assert invalid_profile["error"]["code"] == "BAD_REQUEST"
+        invalid_sensitivity = client.request(
+            "detect_patterns",
+            {
+                "searchId": "profile-invalid-2",
+                "fileId": meta["fileId"],
+                "sensitivity": 1.6,
+            },
+            timeout=30.0,
+        )
+        assert invalid_sensitivity.get("ok") is False
+        assert invalid_sensitivity["error"]["code"] == "BAD_REQUEST"
+        assert _wait_no_child(client.proc.pid)
+    finally:
+        client.close()

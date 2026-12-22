@@ -151,7 +151,18 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
         stage_callback("quality")
         features = extract_channel_features(snapshot, context)
         quality_report = build_channel_quality(context, features)
-        quality_report["warnings"].extend(low_voltage_support_warnings(quality_report))
+        parameters = pattern_parameters(spec)
+        detector_thresholds = parameters["detectors"]
+        nms_params = parameters["nms"]
+        low_voltage_thresholds = detector_thresholds["low_voltage_flat"]
+        quality_report["warnings"].extend(
+            low_voltage_support_warnings(
+                quality_report,
+                min_good_channels=int(
+                    low_voltage_thresholds.get("minGoodChannels", 2)
+                ),
+            )
+        )
         artifact_evidence = detect_artifact_evidence(features, context)
         quality_report["artifactEvidence"] = artifact_evidence
         top_n = int(spec.get("topN", 50))
@@ -162,6 +173,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=detector_thresholds["spike_sharp"],
         )
         stage_callback("detect:focal_delta")
         focal_group = detect_focal_delta(
@@ -170,6 +182,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=detector_thresholds["focal_delta"],
         )
         stage_callback("detect:generalized_slow")
         generalized_group = detect_generalized_slow(
@@ -178,6 +191,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=detector_thresholds["generalized_slow"],
         )
         stage_callback("detect:low_voltage_flat")
         low_voltage_group = detect_low_voltage_flat(
@@ -186,6 +200,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=low_voltage_thresholds,
         )
         stage_callback("detect:spike_wave_3hz")
         spike_wave_group = detect_spike_wave_3hz(
@@ -195,6 +210,8 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             artifact_evidence=artifact_evidence,
             spike_group=spike_detection,
             top_n=None,
+            thresholds=detector_thresholds["spike_wave_3hz"],
+            spike_thresholds=detector_thresholds["spike_sharp"],
         )
         stage_callback("detect:burst_suppression")
         burst_group = detect_burst_suppression(
@@ -203,6 +220,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=detector_thresholds["burst_suppression"],
         )
         groups = {
             "spike_sharp": spike_detection,
@@ -216,7 +234,9 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
         ordered_groups = [
             groups[group["kind"]] for group in empty_groups_payload()
         ]
-        results_payload = rank_and_dedupe_groups(ordered_groups, top_n=top_n)
+        results_payload = rank_and_dedupe_groups(
+            ordered_groups, top_n=top_n, nms_params=nms_params
+        )
         del snapshot
         acquired_ms = acquired["acquireMs"]
         stage_callback("finalize")

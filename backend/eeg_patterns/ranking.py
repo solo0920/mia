@@ -9,30 +9,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import profiles
+
 NMS_POINT_MAX_ONSET_DIFF_SEC = 0.10
 NMS_TIME_OVERLAP_RATIO = 0.5
 NMS_CHANNEL_OVERLAP_RATIO = 0.5
-POINT_LIKE_KINDS = ("spike_sharp",)
-INTERVAL_LIKE_KINDS = (
-    "focal_delta",
-    "generalized_slow",
-    "low_voltage_flat",
-    "spike_wave_3hz",
-    "burst_suppression",
-)
+POINT_LIKE_KINDS = profiles.POINT_LIKE_KINDS
+INTERVAL_LIKE_KINDS = profiles.INTERVAL_LIKE_KINDS
 DEFAULT_TOP_N = 50
 
 _EPS = 1e-9
 
 
-def nms_parameters() -> dict[str, Any]:
-    return {
-        "pointLikeMaxOnsetDiffSec": NMS_POINT_MAX_ONSET_DIFF_SEC,
-        "timeOverlapRatio": NMS_TIME_OVERLAP_RATIO,
-        "channelOverlapRatio": NMS_CHANNEL_OVERLAP_RATIO,
-        "pointLikeKinds": list(POINT_LIKE_KINDS),
-        "intervalLikeKinds": list(INTERVAL_LIKE_KINDS),
-    }
+def nms_parameters(
+    profile: Any = None, sensitivity: Any = None
+) -> dict[str, Any]:
+    return profiles.effective_nms_parameters(profile, sensitivity)
 
 
 def _channel_overlap_ratio(
@@ -82,9 +74,21 @@ def dedupe_and_rank_group(
     group: dict[str, Any],
     *,
     top_n: int | None = DEFAULT_TOP_N,
+    nms_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Apply same-kind NMS, deterministic ranking and Top-N truncation."""
 
+    point_max_onset_diff_sec = float(
+        (nms_params or {}).get(
+            "pointLikeMaxOnsetDiffSec", NMS_POINT_MAX_ONSET_DIFF_SEC
+        )
+    )
+    time_overlap_ratio = float(
+        (nms_params or {}).get("timeOverlapRatio", NMS_TIME_OVERLAP_RATIO)
+    )
+    channel_overlap_ratio = float(
+        (nms_params or {}).get("channelOverlapRatio", NMS_CHANNEL_OVERLAP_RATIO)
+    )
     kind = str(group.get("kind", ""))
     maturity = str(group.get("maturity", ""))
     raw_candidates = group.get("candidates", []) or []
@@ -118,11 +122,11 @@ def dedupe_and_rank_group(
             if point_like:
                 time_ok = (
                     abs(onset - cluster["onset"])
-                    <= NMS_POINT_MAX_ONSET_DIFF_SEC + _EPS
+                    <= point_max_onset_diff_sec + _EPS
                 )
                 channel_ok = (
                     _channel_overlap_ratio(channels, cluster["channels"])
-                    >= NMS_CHANNEL_OVERLAP_RATIO - _EPS
+                    >= channel_overlap_ratio - _EPS
                 )
                 same_peak = bool(peak_channel) and peak_channel == cluster["peak_channel"]
                 compatible = time_ok and (channel_ok or same_peak)
@@ -131,11 +135,11 @@ def dedupe_and_rank_group(
                     _interval_overlap_ratio(
                         onset, end, cluster["onset"], cluster["end"]
                     )
-                    >= NMS_TIME_OVERLAP_RATIO - _EPS
+                    >= time_overlap_ratio - _EPS
                 )
                 channel_ok = (
                     _channel_overlap_ratio(channels, cluster["channels"])
-                    >= NMS_CHANNEL_OVERLAP_RATIO - _EPS
+                    >= channel_overlap_ratio - _EPS
                 )
                 compatible = time_ok and channel_ok
             if compatible:
@@ -215,11 +219,12 @@ def rank_and_dedupe_groups(
     groups: list[dict[str, Any]],
     *,
     top_n: int | None = DEFAULT_TOP_N,
+    nms_params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Rank/dedupe each kind independently, preserving input group order."""
 
     return [
-        dedupe_and_rank_group(group, top_n=top_n)
+        dedupe_and_rank_group(group, top_n=top_n, nms_params=nms_params)
         for group in groups
         if isinstance(group, dict)
     ]

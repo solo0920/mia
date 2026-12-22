@@ -213,7 +213,30 @@ describe('request validators', () => {
     const ok = validateEegPatternSearchRequest(request)
     expect(ok.ok).toBe(true)
     if (ok.ok) expect(ok.value).toEqual(request)
+    const profiled = {
+      ...request,
+      profile: 'high_sensitivity' as const,
+      sensitivity: 1.25
+    }
+    const okProfiled = validateEegPatternSearchRequest(profiled)
+    expect(okProfiled.ok).toBe(true)
+    if (okProfiled.ok) expect(okProfiled.value).toEqual(profiled)
     expect(validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1' }).ok).toBe(true)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', profile: 'ultra' }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', profile: 1 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', sensitivity: 0.49 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', sensitivity: 1.51 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', sensitivity: '1' }).ok
+    ).toBe(false)
     expect(validateEegPatternSearchId('s1').ok).toBe(true)
     expect(validateEegPatternSearchId('').ok).toBe(false)
     expect(validateEegPatternSearchId('a'.repeat(129)).ok).toBe(false)

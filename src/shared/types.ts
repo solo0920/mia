@@ -1350,6 +1350,8 @@ export interface EegFileFingerprintResult {
   pendingHash: boolean
 }
 
+export type EegPatternProfileId = 'high_specificity' | 'balanced' | 'high_sensitivity'
+
 export type EegPatternKind =
   | 'spike_sharp'
   | 'focal_delta'
@@ -1373,6 +1375,8 @@ export interface EegPatternSearchRequest {
   fileId: string
   kinds?: EegPatternKind[]
   topN?: number
+  profile?: EegPatternProfileId
+  sensitivity?: number
 }
 
 export interface EegPatternCancelRequest {

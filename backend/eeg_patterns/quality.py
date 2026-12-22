@@ -400,6 +400,10 @@ def assess_low_voltage_eligibility(
     quality: dict[str, Any],
     low_channels: list[str],
     duration_sec: float,
+    *,
+    min_good_channels: int = LOW_VOLTAGE_MIN_GOOD_CHANNELS,
+    min_good_fraction: float = LOW_VOLTAGE_MIN_GOOD_FRACTION,
+    min_duration_sec: float = LOW_VOLTAGE_MIN_DURATION_SEC,
 ) -> dict[str, Any]:
     """Strict multi-channel quality gate for low-voltage/flat candidates."""
 
@@ -416,15 +420,15 @@ def assess_low_voltage_eligibility(
     reasons: list[str] = []
     if not good_eeg:
         reasons.append("no-good-channels")
-    elif len(good_eeg) < LOW_VOLTAGE_MIN_GOOD_CHANNELS:
+    elif len(good_eeg) < min_good_channels:
         reasons.append("insufficient-good-channels")
     required = max(
-        LOW_VOLTAGE_MIN_GOOD_CHANNELS,
-        int(math.ceil(len(good_eeg) * LOW_VOLTAGE_MIN_GOOD_FRACTION)),
+        int(min_good_channels),
+        int(math.ceil(len(good_eeg) * float(min_good_fraction))),
     )
     if len(low_good) < required:
         reasons.append("insufficient-low-voltage-channels")
-    if float(duration_sec) < LOW_VOLTAGE_MIN_DURATION_SEC:
+    if float(duration_sec) < float(min_duration_sec):
         reasons.append("insufficient-duration")
     if excluded:
         reasons.append("non-good-channels-excluded")
@@ -444,7 +448,11 @@ def assess_low_voltage_eligibility(
     }
 
 
-def low_voltage_support_warnings(quality: dict[str, Any]) -> list[str]:
+def low_voltage_support_warnings(
+    quality: dict[str, Any],
+    *,
+    min_good_channels: int = LOW_VOLTAGE_MIN_GOOD_CHANNELS,
+) -> list[str]:
     """Report result-level quality warnings when low-voltage cannot be evaluated."""
 
     good_count = sum(
@@ -454,9 +462,9 @@ def low_voltage_support_warnings(quality: dict[str, Any]) -> list[str]:
     )
     if good_count == 0:
         return ["low-voltage-flat: no good EEG channels"]
-    if good_count < LOW_VOLTAGE_MIN_GOOD_CHANNELS:
+    if good_count < int(min_good_channels):
         return [
             f"low-voltage-flat: only {good_count} good EEG channel "
-            f"(need at least {LOW_VOLTAGE_MIN_GOOD_CHANNELS})"
+            f"(need at least {int(min_good_channels)})"
         ]
     return []

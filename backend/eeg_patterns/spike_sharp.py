@@ -47,12 +47,46 @@ def _moving_average(values: np.ndarray, window: int) -> np.ndarray:
     return (cs[win:] - cs[:-win]) / float(win)
 
 
+def _resolve_thresholds(thresholds: dict[str, Any] | None) -> dict[str, float]:
+    values = thresholds or {}
+    spike_duration = values.get(
+        "spikeDurationMs", [SPIKE_MIN_DURATION_MS, SPIKE_MAX_DURATION_MS]
+    )
+    sharp_duration = values.get(
+        "sharpDurationMs", [SPIKE_MAX_DURATION_MS, SHARP_MAX_DURATION_MS]
+    )
+    return {
+        "min_amplitude": float(values.get("minAmplitudeUv", SPIKE_MIN_AMPLITUDE_UV)),
+        "k_sigma": float(values.get("kSigma", SPIKE_K_SIGMA)),
+        "spike_min_ms": float(spike_duration[0]),
+        "spike_max_ms": float(spike_duration[1]),
+        "sharp_max_ms": float(sharp_duration[1]),
+        "edge_fraction": float(
+            values.get("waveformEdgeFraction", WAVEFORM_EDGE_FRACTION)
+        ),
+        "slope_factor": float(
+            values.get("minSlopeSigmaFactor", MIN_SLOPE_SIGMA_FACTOR)
+        ),
+        "group_tolerance": float(
+            values.get("channelGroupToleranceSec", CHANNEL_GROUP_TOLERANCE_SEC)
+        ),
+        "single_penalty": float(
+            values.get("singleChannelPenalty", SINGLE_CHANNEL_PENALTY)
+        ),
+        "warning_penalty": float(
+            values.get("warningChannelPenalty", WARNING_CHANNEL_PENALTY)
+        ),
+    }
+
+
 def _detect_channel(
     channel: str,
     data: np.ndarray,
     sfreq: float,
     quality_entry: dict[str, Any],
+    config: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
+    cfg = config or _resolve_thresholds(None)
     n = int(data.size)
     if n < 4 or sfreq <= 0 or not math.isfinite(sfreq):
         return []
@@ -64,8 +98,8 @@ def _detect_channel(
         sigma = max(float(np.std(residual)), 1e-6)
     diffs = np.abs(np.diff(x)) if n > 1 else np.zeros(0, dtype=np.float64)
     slope_sigma = _robust_sigma(diffs) if diffs.size > 0 else 0.0
-    min_slope = max(0.5, MIN_SLOPE_SIGMA_FACTOR * slope_sigma)
-    threshold = max(SPIKE_MIN_AMPLITUDE_UV, SPIKE_K_SIGMA * sigma)
+    min_slope = max(0.5, cfg["slope_factor"] * slope_sigma)
+    threshold = max(cfg["min_amplitude"], cfg["k_sigma"] * sigma)
 
     abs_res = np.abs(residual)
     if n < 3:
@@ -85,7 +119,7 @@ def _detect_channel(
         peak_amp = float(abs_res[idx])
         if peak_amp < threshold:
             continue
-        partial = peak_amp * WAVEFORM_EDGE_FRACTION
+        partial = peak_amp * cfg["edge_fraction"]
         left = idx
         while left > 0 and abs_res[left - 1] >= partial:
             left -= 1
@@ -95,9 +129,9 @@ def _detect_channel(
         if any(not (right < a or left > b) for a, b in accepted_ranges):
             continue
         duration_ms = ((right - left + 1) / sfreq) * 1000.0
-        if duration_ms < SPIKE_MIN_DURATION_MS or duration_ms > SHARP_MAX_DURATION_MS:
+        if duration_ms < cfg["spike_min_ms"] or duration_ms > cfg["sharp_max_ms"]:
             continue
-        subtype = "spike" if duration_ms <= SPIKE_MAX_DURATION_MS else "sharp_wave"
+        subtype = "spike" if duration_ms <= cfg["spike_max_ms"] else "sharp_wave"
         if right > left:
             segment_slope = float(np.max(diffs[left:right])) if right <= diffs.size else 0.0
         else:
@@ -138,9 +172,11 @@ def detect_spike_sharp(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Detect candidate spikes (20–70 ms) and sharp waves (70–200 ms)."""
 
+    config = _resolve_thresholds(thresholds)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     quality_by_channel = {
         str(item.get("channel")): item
@@ -173,6 +209,7 @@ def detect_spike_sharp(
             snapshot[idx],
             sfreq,
             quality_by_channel[name],
+            config,
         )
         all_detections.extend(detections)
 
@@ -182,7 +219,7 @@ def detect_spike_sharp(
     for detection in all_detections:
         if grouped and abs(
             detection["peak_time_sec"] - grouped[-1][-1]["peak_time_sec"]
-        ) <= CHANNEL_GROUP_TOLERANCE_SEC:
+        ) <= config["group_tolerance"]:
             grouped[-1].append(detection)
         else:
             grouped.append([detection])
@@ -230,8 +267,8 @@ def detect_spike_sharp(
             + 0.30 * slope_score
             + 0.15 * duration_score
             + support_bonus
-            - (SINGLE_CHANNEL_PENALTY if single_channel else 0.0)
-            - (WARNING_CHANNEL_PENALTY if has_warning else 0.0)
+            - (config["single_penalty"] if single_channel else 0.0)
+            - (config["warning_penalty"] if has_warning else 0.0)
         )
         score = round(max(0.0, min(1.0, score)), 4)
         candidates.append(

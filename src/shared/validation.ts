@@ -5,6 +5,7 @@ import type {
   EegFileFingerprint,
   EegPatternEvent,
   EegPatternKind,
+  EegPatternProfileId,
   EegPatternSearchRequest,
   GoogleAuthConfigInput,
   EegSignalRequest,
@@ -57,6 +58,13 @@ const EEG_PATTERN_KINDS: readonly EegPatternKind[] = [
   'spike_wave_3hz',
   'burst_suppression'
 ]
+export const EEG_PATTERN_PROFILES: readonly EegPatternProfileId[] = [
+  'high_specificity',
+  'balanced',
+  'high_sensitivity'
+]
+export const EEG_PATTERN_SENSITIVITY_MIN = 0.5
+export const EEG_PATTERN_SENSITIVITY_MAX = 1.5
 const EEG_PATTERN_SEARCH_ID_PATTERN = /^[A-Za-z0-9._:-]+$/
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
 export const MODULES: ModuleId[] = [
@@ -484,7 +492,7 @@ export function validateEegPatternSearchRequest(
   }
   const errors: FieldError[] = []
   for (const key of Object.keys(raw)) {
-    if (!['searchId', 'fileId', 'kinds', 'topN'].includes(key)) {
+    if (!['searchId', 'fileId', 'kinds', 'topN', 'profile', 'sensitivity'].includes(key)) {
       errors.push({ field: key, message: `不支援的搜尋欄位：${key}` })
     }
   }
@@ -529,6 +537,35 @@ export function validateEegPatternSearchRequest(
       topN = raw.topN
     }
   }
+  let profile: EegPatternProfileId | undefined
+  if (raw.profile !== undefined) {
+    if (
+      typeof raw.profile !== 'string' ||
+      !EEG_PATTERN_PROFILES.includes(raw.profile as EegPatternProfileId)
+    ) {
+      errors.push({
+        field: 'profile',
+        message: `profile 必須是 ${EEG_PATTERN_PROFILES.join('、')} 之一`
+      })
+    } else {
+      profile = raw.profile as EegPatternProfileId
+    }
+  }
+  let sensitivity: number | undefined
+  if (raw.sensitivity !== undefined) {
+    if (
+      !isFiniteNumber(raw.sensitivity) ||
+      raw.sensitivity < EEG_PATTERN_SENSITIVITY_MIN ||
+      raw.sensitivity > EEG_PATTERN_SENSITIVITY_MAX
+    ) {
+      errors.push({
+        field: 'sensitivity',
+        message: `sensitivity 必須介於 ${EEG_PATTERN_SENSITIVITY_MIN}–${EEG_PATTERN_SENSITIVITY_MAX}`
+      })
+    } else {
+      sensitivity = raw.sensitivity
+    }
+  }
   if (errors.length > 0 || !searchIdCheck.ok || !fileIdCheck.ok) {
     return { ok: false, errors }
   }
@@ -538,7 +575,9 @@ export function validateEegPatternSearchRequest(
       searchId: searchIdCheck.value,
       fileId: fileIdCheck.value,
       ...(kinds !== undefined ? { kinds } : {}),
-      ...(topN !== undefined ? { topN } : {})
+      ...(topN !== undefined ? { topN } : {}),
+      ...(profile !== undefined ? { profile } : {}),
+      ...(sensitivity !== undefined ? { sensitivity } : {})
     }
   }
 }

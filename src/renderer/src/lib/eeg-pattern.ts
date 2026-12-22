@@ -2,8 +2,77 @@ import type {
   EegFileFingerprint,
   EegPatternKind,
   EegPatternMaturity,
+  EegPatternProfileId,
   EegPatternSearchResult
 } from '../../../shared/types'
+
+export interface EegPatternProfileOption {
+  id: EegPatternProfileId
+  label: string
+  description: string
+}
+
+export const EEG_PATTERN_PROFILES: readonly EegPatternProfileOption[] = [
+  {
+    id: 'high_specificity',
+    label: '高特異度',
+    description: '較嚴格門檻與較積極同類合併，候選較少'
+  },
+  {
+    id: 'balanced',
+    label: '平衡',
+    description: '預設門檻與 NMS 設定'
+  },
+  {
+    id: 'high_sensitivity',
+    label: '高敏感度',
+    description: '較寬鬆門檻與較少合併，保留較多候選'
+  }
+]
+
+export const EEG_PATTERN_DEFAULT_PROFILE: EegPatternProfileId = 'balanced'
+export const EEG_PATTERN_SENSITIVITY_MIN = 0.5
+export const EEG_PATTERN_SENSITIVITY_MAX = 1.5
+export const EEG_PATTERN_SENSITIVITY_DEFAULT = 1.0
+export const EEG_PATTERN_SENSITIVITY_STEP = 0.05
+
+export function normalizePatternProfile(value: unknown): EegPatternProfileId {
+  if (typeof value === 'string' && EEG_PATTERN_PROFILES.some((item) => item.id === value)) {
+    return value as EegPatternProfileId
+  }
+  return EEG_PATTERN_DEFAULT_PROFILE
+}
+
+export function normalizePatternSensitivity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return EEG_PATTERN_SENSITIVITY_DEFAULT
+  }
+  const clamped = Math.min(
+    EEG_PATTERN_SENSITIVITY_MAX,
+    Math.max(EEG_PATTERN_SENSITIVITY_MIN, value)
+  )
+  return Math.round(clamped * 10000) / 10000
+}
+
+export function eegPatternResultMatchesSettings(
+  result: EegPatternSearchResult,
+  profile: EegPatternProfileId,
+  sensitivity: number
+): boolean {
+  const parameters = result.parameters ?? {}
+  const rawProfile = parameters.profile
+  const resultProfile =
+    rawProfile === undefined ? profile : normalizePatternProfile(rawProfile)
+  const rawSensitivity = parameters.sensitivity
+  const resultSensitivity =
+    typeof rawSensitivity === 'number' && Number.isFinite(rawSensitivity)
+      ? normalizePatternSensitivity(rawSensitivity)
+      : sensitivity
+  return (
+    resultProfile === normalizePatternProfile(profile) &&
+    Math.abs(resultSensitivity - normalizePatternSensitivity(sensitivity)) < 1e-6
+  )
+}
 
 export interface EegPatternOption {
   kind: EegPatternKind

@@ -148,6 +148,7 @@ def _epoch_band_features(
     start: int,
     stop: int,
     sfreq: float,
+    band_hz: tuple[float, float] | list[float] = SLOW_BAND_HZ,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return delta band ratios, peak abs amplitude (µV) and sample index."""
 
@@ -170,7 +171,7 @@ def _epoch_band_features(
     freqs = np.fft.rfftfreq(chunk.shape[1], d=1.0 / sfreq)
     positive = freqs > 0
     total = np.sum(power[:, positive], axis=1)
-    low, high = SLOW_BAND_HZ
+    low, high = float(band_hz[0]), float(band_hz[1])
     delta_mask = (freqs >= low) & (freqs < high)
     delta_power = (
         np.sum(power[:, delta_mask], axis=1)
@@ -193,8 +194,21 @@ def detect_focal_delta(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     kind, maturity = "focal_delta", "priority"
+    values = thresholds or {}
+    epoch_sec = float(values.get("epochSeconds", SLOW_EPOCH_SEC))
+    min_duration = float(
+        values.get("minDurationSeconds", FOCAL_DELTA_MIN_DURATION_SEC)
+    )
+    ratio_threshold = float(
+        values.get("deltaRatioThreshold", FOCAL_DELTA_RATIO_THRESHOLD)
+    )
+    asymmetry_margin = float(
+        values.get("peerAsymmetryMargin", FOCAL_DELTA_ASYMMETRY_MARGIN)
+    )
+    band_hz = values.get("bandHz", list(SLOW_BAND_HZ))
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
@@ -202,7 +216,7 @@ def detect_focal_delta(
     names = [item[0] for item in usable]
     indices = [item[1] for item in usable]
     channel_entries = {item[0]: item[2] for item in usable}
-    epoch_samples = max(8, int(round(SLOW_EPOCH_SEC * sfreq)))
+    epoch_samples = max(8, int(round(epoch_sec * sfreq)))
     n_times = int(snapshot.shape[1])
     candidates: list[dict[str, Any]] = []
     active: dict[str, Any] | None = None
@@ -212,7 +226,7 @@ def detect_focal_delta(
         if active is None:
             return
         duration = active["end_sec"] - active["onsetSec"]
-        if duration >= FOCAL_DELTA_MIN_DURATION_SEC:
+        if duration >= min_duration:
             channels = sorted(active["channels"])
             ratio = active["ratio_sum"] / max(1, active["epoch_count"])
             asymmetry = active["asymmetry_sum"] / max(1, active["epoch_count"])
@@ -239,10 +253,10 @@ def detect_focal_delta(
                         "deltaRatio": round(ratio, 6),
                         "peerAsymmetry": round(asymmetry, 6),
                         "epochCount": active["epoch_count"],
-                        "epochSeconds": SLOW_EPOCH_SEC,
-                        "bandHz": [SLOW_BAND_HZ[0], SLOW_BAND_HZ[1]],
-                        "threshold": FOCAL_DELTA_RATIO_THRESHOLD,
-                        "asymmetryThreshold": FOCAL_DELTA_ASYMMETRY_MARGIN,
+                        "epochSeconds": epoch_sec,
+                        "bandHz": [float(band_hz[0]), float(band_hz[1])],
+                        "threshold": ratio_threshold,
+                        "asymmetryThreshold": asymmetry_margin,
                     },
                     "qualityWarnings": warnings,
                     "artifactEvidence": _artifact_tags(artifact_evidence, channels),
@@ -255,7 +269,7 @@ def detect_focal_delta(
         if stop > n_times:
             break
         ratios, peak_abs, peak_index = _epoch_band_features(
-            snapshot, indices, start, stop, sfreq
+            snapshot, indices, start, stop, sfreq, band_hz
         )
         if ratios.size == 0:
             continue
@@ -263,8 +277,8 @@ def detect_focal_delta(
         flagged = [
             i
             for i in range(len(names))
-            if ratios[i] >= FOCAL_DELTA_RATIO_THRESHOLD
-            and float(ratios[i] - peer_median) >= FOCAL_DELTA_ASYMMETRY_MARGIN
+            if ratios[i] >= ratio_threshold
+            and float(ratios[i] - peer_median) >= asymmetry_margin
         ]
         if not flagged:
             close_active()
@@ -312,8 +326,18 @@ def detect_generalized_slow(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     kind, maturity = "generalized_slow", "priority"
+    values = thresholds or {}
+    epoch_sec = float(values.get("epochSeconds", SLOW_EPOCH_SEC))
+    ratio_threshold = float(
+        values.get("deltaRatioThreshold", GENERALIZED_SLOW_RATIO_THRESHOLD)
+    )
+    channel_fraction = float(
+        values.get("channelFractionThreshold", GENERALIZED_SLOW_CHANNEL_FRACTION)
+    )
+    band_hz = values.get("bandHz", list(SLOW_BAND_HZ))
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
@@ -321,7 +345,7 @@ def detect_generalized_slow(
     names = [item[0] for item in usable]
     indices = [item[1] for item in usable]
     channel_entries = {item[0]: item[2] for item in usable}
-    epoch_samples = max(8, int(round(SLOW_EPOCH_SEC * sfreq)))
+    epoch_samples = max(8, int(round(epoch_sec * sfreq)))
     n_times = int(snapshot.shape[1])
     candidates: list[dict[str, Any]] = []
     active: dict[str, Any] | None = None
@@ -331,7 +355,7 @@ def detect_generalized_slow(
         if active is None:
             return
         duration = active["end_sec"] - active["onsetSec"]
-        if duration >= SLOW_EPOCH_SEC:
+        if duration >= epoch_sec:
             channels = sorted(active["channels"])
             ratio = active["ratio_sum"] / max(1, active["epoch_count"])
             coverage = active["coverage_sum"] / max(1, active["epoch_count"])
@@ -358,10 +382,10 @@ def detect_generalized_slow(
                         "medianDeltaRatio": round(ratio, 6),
                         "channelCoverage": round(coverage, 6),
                         "epochCount": active["epoch_count"],
-                        "epochSeconds": SLOW_EPOCH_SEC,
-                        "bandHz": [SLOW_BAND_HZ[0], SLOW_BAND_HZ[1]],
-                        "threshold": GENERALIZED_SLOW_RATIO_THRESHOLD,
-                        "channelFractionThreshold": GENERALIZED_SLOW_CHANNEL_FRACTION,
+                        "epochSeconds": epoch_sec,
+                        "bandHz": [float(band_hz[0]), float(band_hz[1])],
+                        "threshold": ratio_threshold,
+                        "channelFractionThreshold": channel_fraction,
                     },
                     "qualityWarnings": warnings,
                     "artifactEvidence": _artifact_tags(artifact_evidence, channels),
@@ -374,15 +398,13 @@ def detect_generalized_slow(
         if stop > n_times:
             break
         ratios, peak_abs, peak_index = _epoch_band_features(
-            snapshot, indices, start, stop, sfreq
+            snapshot, indices, start, stop, sfreq, band_hz
         )
         if ratios.size == 0:
             continue
-        flagged = [
-            i for i in range(len(names)) if ratios[i] >= GENERALIZED_SLOW_RATIO_THRESHOLD
-        ]
+        flagged = [i for i in range(len(names)) if ratios[i] >= ratio_threshold]
         coverage = len(flagged) / max(1, len(names))
-        if coverage < GENERALIZED_SLOW_CHANNEL_FRACTION:
+        if coverage < channel_fraction:
             close_active()
             continue
         onset_sec = start / sfreq
@@ -427,13 +449,28 @@ def detect_low_voltage_flat(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     kind, maturity = "low_voltage_flat", "priority"
+    values = thresholds or {}
+    window_config = float(values.get("windowSeconds", LOW_VOLTAGE_WINDOW_SEC))
+    rms_threshold = float(
+        values.get("rmsThresholdUv", LOW_VOLTAGE_RMS_THRESHOLD_UV)
+    )
+    min_duration = float(
+        values.get("minDurationSeconds", LOW_VOLTAGE_MIN_DURATION_SEC)
+    )
+    min_good_channels = int(
+        values.get("minGoodChannels", LOW_VOLTAGE_MIN_GOOD_CHANNELS)
+    )
+    min_good_fraction = float(
+        values.get("minGoodFraction", LOW_VOLTAGE_MIN_GOOD_FRACTION)
+    )
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report, good_only=True)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
         return _empty_group(kind, maturity)
-    window_samples = max(4, int(round(LOW_VOLTAGE_WINDOW_SEC * sfreq)))
+    window_samples = max(4, int(round(window_config * sfreq)))
     window_sec = window_samples / sfreq
     n_times = int(snapshot.shape[1])
     names = [item[0] for item in usable]
@@ -441,9 +478,14 @@ def detect_low_voltage_flat(
     index_by_name = {name: i for i, name in enumerate(names)}
     channel_entries = {item[0]: item[2] for item in usable}
     required_channels = max(
-        int(np.ceil(len(names) * LOW_VOLTAGE_MIN_GOOD_FRACTION)),
-        LOW_VOLTAGE_MIN_GOOD_CHANNELS,
+        int(np.ceil(len(names) * min_good_fraction)),
+        min_good_channels,
     )
+    eligibility_options = {
+        "min_good_channels": min_good_channels,
+        "min_good_fraction": min_good_fraction,
+        "min_duration_sec": min_duration,
+    }
     candidates: list[dict[str, Any]] = []
     active: dict[str, Any] | None = None
 
@@ -453,13 +495,16 @@ def detect_low_voltage_flat(
             return
         duration = active["end_sec"] - active["onsetSec"]
         channels = sorted(active["channels"])
-        if duration >= LOW_VOLTAGE_MIN_DURATION_SEC and channels:
+        if duration >= min_duration and channels:
             eligibility = assess_low_voltage_eligibility(
-                quality_report, channels, duration
+                quality_report,
+                channels,
+                duration,
+                **eligibility_options,
             )
             if eligibility["eligible"]:
                 rms = active["rms_sum"] / max(1, active["window_count"])
-                score = max(0.0, min(1.0, 1.0 - rms / LOW_VOLTAGE_RMS_THRESHOLD_UV))
+                score = max(0.0, min(1.0, 1.0 - rms / max(rms_threshold, 1e-6)))
                 candidates.append(
                     {
                         "id": "",
@@ -475,9 +520,9 @@ def detect_low_voltage_flat(
                         "features": {
                             "meanRmsUv": round(rms, 6),
                             "minWindowRmsUv": round(active["min_rms"], 6),
-                            "rmsThresholdUv": LOW_VOLTAGE_RMS_THRESHOLD_UV,
+                            "rmsThresholdUv": rms_threshold,
                             "windowSeconds": window_sec,
-                            "minDurationSeconds": LOW_VOLTAGE_MIN_DURATION_SEC,
+                            "minDurationSeconds": min_duration,
                             "goodChannelCount": len(names),
                             "lowChannelCount": len(channels),
                             "requiredChannelCount": eligibility["requiredChannelCount"],
@@ -528,10 +573,10 @@ def detect_low_voltage_flat(
         low_names = [
             names[i]
             for i in range(len(names))
-            if float(rms_by_channel[i]) < LOW_VOLTAGE_RMS_THRESHOLD_UV
+            if float(rms_by_channel[i]) < rms_threshold
         ]
         eligibility = assess_low_voltage_eligibility(
-            quality_report, low_names, window_sec
+            quality_report, low_names, window_sec, **eligibility_options
         )
         if not eligibility["eligible"]:
             close_active()
@@ -571,10 +616,14 @@ def _has_slow_wave_after(
     channel_index: int,
     peak_sec: float,
     sfreq: float,
+    *,
+    slow_min_uv: float = SPIKE_WAVE_SLOW_MIN_UV,
+    window_start_sec: float = SPIKE_WAVE_SLOW_WINDOW_START_SEC,
+    window_end_sec: float = SPIKE_WAVE_SLOW_WINDOW_END_SEC,
 ) -> bool:
     n_times = int(snapshot.shape[1])
-    start = max(0, int(round((peak_sec + SPIKE_WAVE_SLOW_WINDOW_START_SEC) * sfreq)))
-    stop = min(n_times, int(round((peak_sec + SPIKE_WAVE_SLOW_WINDOW_END_SEC) * sfreq)))
+    start = max(0, int(round((peak_sec + window_start_sec) * sfreq)))
+    stop = min(n_times, int(round((peak_sec + window_end_sec) * sfreq)))
     if stop - start < 3:
         return False
     segment = np.asarray(snapshot[channel_index, start:stop], dtype=np.float64)
@@ -585,7 +634,7 @@ def _has_slow_wave_after(
         smooth = np.convolve(segment, kernel, mode="same")
     else:
         smooth = segment
-    return float(np.max(np.abs(smooth))) >= SPIKE_WAVE_SLOW_MIN_UV
+    return float(np.max(np.abs(smooth))) >= slow_min_uv
 
 
 def _bilateral_from_names(channels: list[str]) -> bool:
@@ -610,8 +659,34 @@ def detect_spike_wave_3hz(
     artifact_evidence: list[dict[str, Any]] | None = None,
     spike_group: dict[str, Any] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
+    spike_thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     kind, maturity = "spike_wave_3hz", "experimental"
+    values = thresholds or {}
+    min_complexes = int(values.get("minComplexes", SPIKE_WAVE_MIN_COMPLEXES))
+    gap_range = values.get(
+        "gapSeconds", [SPIKE_WAVE_MIN_GAP_SEC, SPIKE_WAVE_MAX_GAP_SEC]
+    )
+    min_gap = float(gap_range[0])
+    max_gap = float(gap_range[1])
+    freq_range = values.get(
+        "frequencyRangeHz", [SPIKE_WAVE_MIN_HZ, SPIKE_WAVE_MAX_HZ]
+    )
+    min_hz = float(freq_range[0])
+    max_hz = float(freq_range[1])
+    slow_min_uv = float(
+        values.get("slowWaveMinUv", SPIKE_WAVE_SLOW_MIN_UV)
+    )
+    slow_window = values.get(
+        "slowWaveWindowSeconds",
+        [
+            SPIKE_WAVE_SLOW_WINDOW_START_SEC,
+            SPIKE_WAVE_SLOW_WINDOW_END_SEC,
+        ],
+    )
+    slow_window_start = float(slow_window[0])
+    slow_window_end = float(slow_window[1])
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     if sfreq <= 0 or snapshot.ndim != 2:
         return _empty_group(kind, maturity)
@@ -622,6 +697,7 @@ def detect_spike_wave_3hz(
             quality_report,
             artifact_evidence=artifact_evidence,
             top_n=None,
+            thresholds=spike_thresholds,
         )
     usable = _usable_channels(context, quality_report)
     name_to_index = {item[0]: item[1] for item in usable}
@@ -640,7 +716,7 @@ def detect_spike_wave_3hz(
             last = runs[-1][-1]
             gap = float(spike["peakTimeSec"]) - float(last["peakTimeSec"])
             if (
-                SPIKE_WAVE_MIN_GAP_SEC <= gap <= SPIKE_WAVE_MAX_GAP_SEC
+                min_gap <= gap <= max_gap
                 and set(spike.get("channels", [])) & set(last.get("channels", []))
             ):
                 runs[-1].append(spike)
@@ -649,7 +725,7 @@ def detect_spike_wave_3hz(
 
     candidates: list[dict[str, Any]] = []
     for run in runs:
-        if len(run) < SPIKE_WAVE_MIN_COMPLEXES:
+        if len(run) < min_complexes:
             continue
         periods = [
             float(run[i]["peakTimeSec"]) - float(run[i - 1]["peakTimeSec"])
@@ -659,7 +735,7 @@ def detect_spike_wave_3hz(
             continue
         avg_period = float(np.mean(periods))
         frequency = 1.0 / avg_period if avg_period > 0 else 0.0
-        if not (SPIKE_WAVE_MIN_HZ <= frequency <= SPIKE_WAVE_MAX_HZ):
+        if not (min_hz <= frequency <= max_hz):
             continue
         channels = sorted({c for spike in run for c in spike.get("channels", [])})
         slow_wave_support = 0
@@ -667,7 +743,13 @@ def detect_spike_wave_3hz(
             for channel in spike.get("channels", []):
                 index = name_to_index.get(channel)
                 if index is not None and _has_slow_wave_after(
-                    snapshot, index, float(spike["peakTimeSec"]), sfreq
+                    snapshot,
+                    index,
+                    float(spike["peakTimeSec"]),
+                    sfreq,
+                    slow_min_uv=slow_min_uv,
+                    window_start_sec=slow_window_start,
+                    window_end_sec=slow_window_end,
                 ):
                     slow_wave_support += 1
                     break
@@ -705,10 +787,10 @@ def detect_spike_wave_3hz(
                     "slowWaveSupportComplexes": slow_wave_support,
                     "bilateralCandidate": bilateral,
                     "channelSupport": len(channels),
-                    "frequencyRangeHz": [SPIKE_WAVE_MIN_HZ, SPIKE_WAVE_MAX_HZ],
-                    "minGapSeconds": SPIKE_WAVE_MIN_GAP_SEC,
-                    "maxGapSeconds": SPIKE_WAVE_MAX_GAP_SEC,
-                    "slowWaveMinUv": SPIKE_WAVE_SLOW_MIN_UV,
+                    "frequencyRangeHz": [min_hz, max_hz],
+                    "minGapSeconds": min_gap,
+                    "maxGapSeconds": max_gap,
+                    "slowWaveMinUv": slow_min_uv,
                 },
                 "qualityWarnings": warnings,
                 "artifactEvidence": _artifact_tags(artifact_evidence, channels),
@@ -724,13 +806,26 @@ def detect_burst_suppression(
     *,
     artifact_evidence: list[dict[str, Any]] | None = None,
     top_n: int | None = 50,
+    thresholds: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     kind, maturity = "burst_suppression", "experimental"
+    values = thresholds or {}
+    frame_config = float(
+        values.get("frameSeconds", BURST_SUPPRESSION_FRAME_SEC)
+    )
+    burst_min_rms = float(values.get("burstMinRmsUv", BURST_MIN_RMS_UV))
+    suppression_max_rms = float(
+        values.get("suppressionMaxRmsUv", SUPPRESSION_MAX_RMS_UV)
+    )
+    min_bursts = int(values.get("minBursts", BURST_SUPPRESSION_MIN_BURSTS))
+    min_suppressions = int(
+        values.get("minSuppressions", BURST_SUPPRESSION_MIN_SUPPRESSIONS)
+    )
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
         return _empty_group(kind, maturity)
-    frame_samples = max(4, int(round(BURST_SUPPRESSION_FRAME_SEC * sfreq)))
+    frame_samples = max(4, int(round(frame_config * sfreq)))
     frame_sec = frame_samples / sfreq
     n_times = int(snapshot.shape[1])
     indices = [item[1] for item in usable]
@@ -748,9 +843,9 @@ def detect_burst_suppression(
             chunk = chunk[None, :]
         rms = np.sqrt(np.mean(np.nan_to_num(chunk) ** 2, axis=1))
         global_rms = float(np.median(rms)) if rms.size else 0.0
-        if global_rms >= BURST_MIN_RMS_UV:
+        if global_rms >= burst_min_rms:
             state = "burst"
-        elif global_rms <= SUPPRESSION_MAX_RMS_UV:
+        elif global_rms <= suppression_max_rms:
             state = "suppression"
         else:
             state = "indeterminate"
@@ -802,8 +897,8 @@ def detect_burst_suppression(
         bursts = [item for item in episode if item["state"] == "burst"]
         suppressions = [item for item in episode if item["state"] == "suppression"]
         if (
-            len(bursts) >= BURST_SUPPRESSION_MIN_BURSTS
-            and len(suppressions) >= BURST_SUPPRESSION_MIN_SUPPRESSIONS
+            len(bursts) >= min_bursts
+            and len(suppressions) >= min_suppressions
         ):
             episodes.append(episode)
             index = j
@@ -839,7 +934,7 @@ def detect_burst_suppression(
             min(
                 1.0,
                 0.5 * min(1.0, suppression_ratio * 2.0)
-                + 0.5 * min(1.0, burst_peak_rms / max(BURST_MIN_RMS_UV, 1e-6) / 5.0),
+                + 0.5 * min(1.0, burst_peak_rms / max(burst_min_rms, 1e-6) / 5.0),
             ),
         )
         if any(channel_entries[c].get("status") == "warning" for c in channels):
@@ -863,11 +958,11 @@ def detect_burst_suppression(
                     "suppressionDurationSec": round(suppression_duration, 6),
                     "burstPeakRmsUv": round(burst_peak_rms, 4),
                     "suppressionMeanRmsUv": round(suppression_mean_rms, 4),
-                    "burstThresholdRmsUv": BURST_MIN_RMS_UV,
-                    "suppressionThresholdRmsUv": SUPPRESSION_MAX_RMS_UV,
+                    "burstThresholdRmsUv": burst_min_rms,
+                    "suppressionThresholdRmsUv": suppression_max_rms,
                     "frameSeconds": frame_sec,
-                    "minBursts": BURST_SUPPRESSION_MIN_BURSTS,
-                    "minSuppressions": BURST_SUPPRESSION_MIN_SUPPRESSIONS,
+                    "minBursts": min_bursts,
+                    "minSuppressions": min_suppressions,
                 },
                 "qualityWarnings": warnings,
                 "artifactEvidence": _artifact_tags(artifact_evidence, channels),
