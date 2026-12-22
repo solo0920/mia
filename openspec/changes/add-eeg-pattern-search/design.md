@@ -87,7 +87,7 @@
 - 搜尋快取 key：`fileId | fingerprintKey | algorithmVersion | canonical(detectorVersions) | parametersHash`，其中 `fingerprintKey = sha256 ? "sha256:"+sha256 : "stat:"+sizeBytes+":"+mtimeMs`。`parametersHash` 以 canonical JSON（key 排序）計算。
 - **升級不失效且不得錯誤合併**：背景 SHA-256 完成時，必須同時比對 `{ path, fileId, loadGeneration, sizeBytes, mtimeMs }` 與 hash 開始／結束時的 stat：只有檔案仍處於同一載入世代、stat 未變、且快取 entry 仍以原 stat key 存在時，才可原子地 re-key 為 sha256 key、更新 `dataFingerprint`，不重新偵測、不清除選取狀態。若檔案在計算期間或完成前已被卸載、切檔、關閉、重新載入或 stat 改變，MUST 丟棄該 hash 結果並移除暫存項目，不得寫入或留下孤立快取；若目前 stat 與已載入 raw 不同，則走 fingerprint 變更流程（重新載入、清除結果與通知）。
 - **載入快取失效**：sidecar `cmd_load()` 重用同路徑前 MUST 比對 stat fingerprint；不同時 evict 舊 `LoadedFile`、重新載入 raw，並通知 renderer `{ fileId, path, reason: 'fingerprint-changed' }`。搜尋啟動前也檢查 stat；renderer 清除該檔搜尋結果／快取與選取狀態，畫面顯示「檔案已變更，已重新載入，原搜尋結果已清除」，不靜默替換。舊 `fileId` 若已換新，結果不得對應到新檔。hash 工作以 `loadGeneration` 綁定；卸載或關閉檔案時取消／丟棄進行中的 hash 工作並清除 pending 記錄。
-- 主程序或 sidecar 實作背景雜湊皆可，Phase 0 依現有 `src/main/eeg/service.ts` 與 sidecar 邊界定案；注意現有 `EegMetadata.sha256` optional，需擴充共用型別並確保 IPC 序列化。
+- **實作落點（2026-12-22 更新）**：Phase 1A 2.5 先在 backend sidecar 實作 fingerprint／搜尋快取（`backend/eeg_patterns/fingerprint.py` + `EegService`），提供 `dataFingerprint`（附於 `load` meta）、`loadGeneration`、背景 hash 執行緒與 `eeg_pattern_event` 事件（`fingerprint_upgraded`、`fingerprint_hash_failed`、`file_changed`）、`get_file_fingerprint` 後端查詢、搜尋結果快取與 re-key。Main／renderer 的 shared 型別、IPC 事件傳播與 UI 提示留待 2.6 shared contract 接入（現有 Node `EegEngine` 會忽略 sidecar 無 id 事件，不影響舊流程）。Phase 0 原先「main 計算 hash」方案改由 backend 先做，較符合後端可獨立驗證順序。
 
 ### 6. 非同步 sidecar、worker process、取消與生命週期
 

@@ -157,3 +157,4 @@
 - 1.3 決策：**無專責資料負責人，目前僅開發者**；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog。
 - 記憶體：接受 256 MiB snapshot 近上限對應約 449 MiB 程序總量的說明；正式 2.2 加入 spawn 前可用記憶體 admission check（`PATTERN_MEMORY_INSUFFICIENT`）、多檔 loaded cache 估算與 Phase 1B UI 文案；G14 第一個 detector 後重測偵測期峰值記憶體（初始 worker peak RSS 512 MiB 預算）。
 - G8 移到正式 fingerprint 任務驗收；2.2 完成不需 G8，但 detector 開始前 G1–G13 仍須全通過。G12 升級為 `npm run install:mac` 完整安裝版驗證。
+- 2026-12-22 2.5 實作補充：fingerprint／搜尋結果快取實際落在 backend sidecar（`backend/eeg_patterns/fingerprint.py` 與 `EegService`）；`load` meta 附 `dataFingerprint`／`loadGeneration`，背景 hash 升級以 `eeg_pattern_event` 通知並 re-key 快取，G8 由 backend 在搜尋前後與進行中 stat 檢查驗證；shared 型別／IPC 傳播留 2.6。
