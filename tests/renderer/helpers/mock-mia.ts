@@ -1,7 +1,19 @@
 import { vi } from 'vitest'
 import { DEFAULT_LAYOUT } from '../../../src/shared/layout'
 import { DEFAULT_NAV_ORDER } from '../../../src/shared/nav-order'
+import { analyzePyTorchSource } from '../../../src/shared/pytorch-analysis'
 import type {
+  AnalysisCancelJobResult,
+  AnalysisExportResult,
+  AnalysisJob,
+  AnalysisJobEvent,
+  AnalysisLoadedResult,
+  AnalysisPreviewRequest,
+  AnalysisPreviewResult,
+  AnalysisRunDetail,
+  AnalysisRunSummary,
+  AnalysisRuntimeStatus,
+  AnalysisStartJobRequest,
   AccountState,
   AccountUser,
   AppInfo,
@@ -17,6 +29,8 @@ import type {
   DicomInstanceMeta,
   DicomRenderRequest,
   DicomRenderResult,
+  DicomWaveformEnvelopeRequest,
+  DicomWaveformEnvelopeResult,
   EegMetadata,
   EegPsdResult,
   EegSignalRequest,
@@ -24,6 +38,7 @@ import type {
   EegStreamChunkEvent,
   EegStreamStatus,
   EngineStatus,
+  ImportedCodeTheme,
   MenuAction,
   MiaApi,
   PacsConnectionStatus,
@@ -38,6 +53,21 @@ import type {
   PacsSeries,
   PacsStudy,
   PacsTransferProgress,
+  PyTorchAcceptanceDataset,
+  PyTorchComparisonReport,
+  PyTorchEvaluationReport,
+  PyTorchEvaluationRequest,
+  PyTorchModelOverview,
+  PyTorchModelRecord,
+  PyTorchModelSource,
+  PyTorchModelSummary,
+  PyTorchSaveSourceInput,
+  PyTorchSaveSourceResult,
+  PyTorchSourceAnalysis,
+  PyTorchTrainingJob,
+  PyTorchTrainingSubmitInput,
+  PyTorchWorkbenchConfig,
+  PyTorchWorkbenchContext,
   RecentItem,
   Result,
   SettingsSnapshot,
@@ -47,6 +77,19 @@ import type {
 } from '../../../src/shared/types'
 
 type Listener<T> = (payload: T) => void
+
+function mockSha256(text: string): string {
+  let a = 0x811c9dc5
+  let b = 0x9e3779b9
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    a = Math.imul(a ^ code, 0x01000193) >>> 0
+    b = Math.imul(b ^ (code + index), 0x85ebca6b) >>> 0
+  }
+  const partA = a.toString(16).padStart(8, '0')
+  const partB = b.toString(16).padStart(8, '0')
+  return `${partA}${partB}`.repeat(4).slice(0, 64)
+}
 
 class Emitter<T> {
   private listeners = new Set<Listener<T>>()
@@ -157,6 +200,21 @@ export function sampleDicomMeta(overrides: Partial<DicomInstanceMeta> = {}): Dic
   }
 }
 
+export function sampleDicomWaveformEnvelope(
+  overrides: Partial<DicomWaveformEnvelopeResult> = {}
+): DicomWaveformEnvelopeResult {
+  return {
+    instanceId: 'wf-1',
+    t0: 0,
+    t1: 1,
+    widthPx: 704,
+    samplingFrequency: 160,
+    durationSec: 125,
+    channels: [],
+    ...overrides
+  }
+}
+
 export function sampleDicomRender(overrides: Partial<DicomRenderResult> = {}): DicomRenderResult {
   return {
     instanceId: 'inst-1',
@@ -225,6 +283,321 @@ export function sampleUpdateState(overrides: Partial<UpdateState> = {}): UpdateS
     platform: 'linux',
     arch: 'x64',
     feed: { feedUrl: null, source: 'none' },
+    ...overrides
+  }
+}
+
+export function samplePyTorchRecord(overrides: Partial<PyTorchModelRecord> = {}): PyTorchModelRecord {
+  return {
+    id: 'baseline-v1',
+    title: 'baseline-v1',
+    version: '0.1.0',
+    status: 'completed',
+    createdAt: '2026-12-20T00:42:36Z',
+    startedAt: '2026-12-20T00:42:21Z',
+    finishedAt: '2026-12-20T00:42:36Z',
+    dataset: 'eegmmidb@1.0.0',
+    seed: 42,
+    notes: '5-fold EEGNet baseline',
+    tags: ['baseline'],
+    metrics: [
+      { name: 'mean_validation_accuracy', label: '平均驗證準確率', value: 0.5375, split: 'validation' }
+    ],
+    environment: { torch: '2.16.0', mne: '1.13.2', device: 'cpu' },
+    artifacts: [{ name: 'fold-0.pt', sha256: 'a'.repeat(64) }],
+    ...overrides
+  }
+}
+
+export function samplePyTorchSource(overrides: Partial<PyTorchModelSource> = {}): PyTorchModelSource {
+  const content =
+    overrides.content ??
+    `"""EEGNet model."""\n\nimport torch\nimport torch.nn as nn\n\n\nclass EEGNet(nn.Module):\n    def __init__(self, n_classes: int = 2) -> None:\n        super().__init__()\n        self.classifier = nn.Linear(16, n_classes)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # Flatten features before classification\n        return self.classifier(x.flatten(start_dim=1))\n`
+  return {
+    modelId: 'eegnet',
+    path: 'backend/training/eegnet.py',
+    name: 'eegnet.py',
+    language: 'python',
+    content,
+    lineCount: content.split('\n').length,
+    sizeBytes: new TextEncoder().encode(content).length,
+    sha256: 'b'.repeat(64),
+    truncated: false,
+    ...overrides
+  }
+}
+
+export function samplePyTorchModel(overrides: Partial<PyTorchModelSummary> = {}): PyTorchModelSummary {
+  const records = overrides.records ?? [
+    samplePyTorchRecord(),
+    samplePyTorchRecord({
+      id: 'smoke-real',
+      title: 'smoke-real',
+      createdAt: '2026-12-20T00:42:14Z',
+      tags: ['smoke'],
+      metrics: [{ name: 'k_folds', label: 'KFold 數', value: 2 }]
+    })
+  ]
+  return {
+    id: 'eegnet',
+    name: 'EEGNet',
+    version: '0.1.0',
+    framework: 'pytorch',
+    task: 'EEG 運動想像分類',
+    summary: '緊湊型 EEGNet baseline。',
+    description: '以時間卷積與深度可分離卷積處理 EEG epochs。',
+    entryClass: 'EEGNet',
+    sourcePath: 'backend/training/eegnet.py',
+    sourceName: 'eegnet.py',
+    language: 'python',
+    tags: ['EEG', 'baseline'],
+    parameterCount: null,
+    inputs: [{ name: 'x', shape: '[batch, 1, channels, samples]', dtype: 'float32' }],
+    outputs: [{ name: 'logits', shape: '[batch, n_classes]', dtype: 'float32' }],
+    architecture: { F1: 8, D: 2 },
+    metrics: [],
+    records,
+    latestRecordId: records[0]?.id ?? null,
+    updatedAt: records[0]?.createdAt ?? null,
+    warnings: [],
+    ...overrides
+  }
+}
+
+export function samplePyTorchOverview(overrides: Partial<PyTorchModelOverview> = {}): PyTorchModelOverview {
+  return {
+    modelsRoot: '/workspace/mia/models',
+    models: [samplePyTorchModel()],
+    generatedAt: '2026-12-20T01:00:00.000Z',
+    warnings: [],
+    ...overrides
+  }
+}
+
+export function samplePyTorchAnalysis(
+  source: PyTorchModelSource = samplePyTorchSource(),
+  overrides: Partial<PyTorchSourceAnalysis> = {}
+): PyTorchSourceAnalysis {
+  const analyzed = analyzePyTorchSource(source.content)
+  return {
+    schemaVersion: 1,
+    analyzerVersion: analyzed.analyzerVersion,
+    sourceSha256: source.sha256,
+    modelId: source.modelId,
+    path: source.path,
+    language: source.language,
+    lineCount: analyzed.lineCount,
+    blockCount: analyzed.blocks.length,
+    blocks: analyzed.blocks,
+    lineToBlockId: analyzed.lineToBlockId,
+    apiUsage: analyzed.apiUsage,
+    warnings: analyzed.warnings,
+    generatedAt: '2026-12-22T01:00:00.000Z',
+    cacheHit: false,
+    ...overrides
+  }
+}
+
+export function sampleWorkbenchConfig(overrides: Partial<PyTorchWorkbenchConfig> = {}): PyTorchWorkbenchConfig {
+  return {
+    datasetId: 'eegmmidb',
+    version: '1.0.0',
+    epochs: 2,
+    batchSize: 16,
+    learningRate: 0.001,
+    seed: 42,
+    maxFilesPerSubject: 6,
+    maxEpochsPerRecording: 8,
+    f1: 8,
+    d: 2,
+    f2: 16,
+    kernelLength: 64,
+    dropout: 0.25,
+    ...overrides
+  }
+}
+
+export function sampleAcceptanceDataset(
+  overrides: Partial<PyTorchAcceptanceDataset> = {}
+): PyTorchAcceptanceDataset {
+  return {
+    id: 'eegmmidb',
+    version: '1.0.0',
+    name: 'EEGMMIDB 運動想像 EEG',
+    sourceLabel: 'raw/eegmmidb/1.0.0',
+    fileCount: 60,
+    subjects: ['S001', 'S002', 'S003', 'S004', 'S005', 'S006', 'S007', 'S008', 'S009', 'S010'],
+    testSubjects: ['S009', 'S010'],
+    formats: ['EDF'],
+    notes: '使用後端資料根目錄內的實際 EEG 檔案；依受試者切分。',
+    ...overrides
+  }
+}
+
+export function sampleTrainingJob(overrides: Partial<PyTorchTrainingJob> = {}): PyTorchTrainingJob {
+  const config = overrides.config ?? sampleWorkbenchConfig()
+  return {
+    id: 'PTJOB-0001',
+    modelId: 'eegnet',
+    modelName: 'EEGNet',
+    version: '0.1.0',
+    status: 'completed',
+    sourceSha256: 'b'.repeat(64),
+    entryClass: 'EEGNet',
+    config,
+    notes: 'test training',
+    createdAt: '2026-12-22T01:00:00Z',
+    startedAt: '2026-12-22T01:00:01Z',
+    finishedAt: '2026-12-22T01:02:00Z',
+    metrics: [
+      { name: 'validation_balanced_accuracy', label: '驗證 balanced accuracy', value: 0.625, split: 'validation' },
+      { name: 'validation_accuracy', label: '驗證準確率', value: 0.65, split: 'validation' },
+      { name: 'epochs', label: 'Epochs', value: 2 },
+      { name: 'training_seconds', label: '訓練秒數', value: 2.5 }
+    ],
+    error: null,
+    checkpointSha256: 'c'.repeat(64),
+    split: {
+      trainSubjects: ['S001', 'S002', 'S003', 'S004', 'S005', 'S006', 'S007'],
+      validationSubjects: ['S008'],
+      testSubjects: ['S009', 'S010']
+    },
+    environment: { python: '3.11.18', torch: '2.16.0', device: 'cpu' },
+    ...overrides
+  }
+}
+
+export function sampleEvaluationReport(
+  overrides: Partial<PyTorchEvaluationReport> = {}
+): PyTorchEvaluationReport {
+  const balancedAccuracy = overrides.balancedAccuracy ?? 0.75
+  return {
+    id: 'PTEVAL-0001',
+    jobId: 'PTJOB-0001',
+    modelId: 'eegnet',
+    modelName: 'EEGNet',
+    version: '0.1.0',
+    sourceSha256: 'b'.repeat(64),
+    datasetId: 'eegmmidb',
+    datasetVersion: '1.0.0',
+    split: 'test',
+    subjects: ['S009', 'S010'],
+    fileCount: 12,
+    epochCount: 48,
+    status: 'completed',
+    metrics: [
+      { name: 'balanced_accuracy', label: '平衡準確率', value: balancedAccuracy, split: 'test' },
+      { name: 'accuracy', label: '準確率', value: 0.75, split: 'test' },
+      { name: 'macro_f1', label: 'Macro F1', value: 0.74, split: 'test' },
+      { name: 'cohen_kappa', label: 'Cohen κ', value: 0.5, split: 'test' }
+    ],
+    accuracy: 0.75,
+    balancedAccuracy,
+    macroF1: 0.74,
+    cohenKappa: 0.5,
+    confusionMatrix: { labels: ['T1', 'T2'], matrix: [[18, 6], [6, 18]] },
+    perClass: [
+      { label: 'T1', precision: 0.75, recall: 0.75, f1: 0.75, support: 24 },
+      { label: 'T2', precision: 0.75, recall: 0.75, f1: 0.73, support: 24 }
+    ],
+    config: overrides.config ?? sampleWorkbenchConfig(),
+    environment: { python: '3.11.18', torch: '2.16.0', device: 'cpu' },
+    createdAt: '2026-12-22T01:05:00Z',
+    finishedAt: '2026-12-22T01:06:00Z',
+    durationMs: 60000,
+    error: null,
+    insights: ['相較前一次驗收，本次 balanced accuracy 提升。'],
+    comparedToEvaluationId: null,
+    deltaBalancedAccuracy: null,
+    isBest: true,
+    checkpointSha256: 'c'.repeat(64),
+    notes: null,
+    ...overrides
+  }
+}
+
+export function sampleComparisonReport(
+  evaluations: PyTorchEvaluationReport[] = [],
+  overrides: Partial<PyTorchComparisonReport> = {}
+): PyTorchComparisonReport {
+  const ranked = [...evaluations]
+    .filter((item) => item.status === 'completed')
+    .sort((a, b) => b.balancedAccuracy - a.balancedAccuracy)
+  const best = ranked[0] ?? null
+  return {
+    generatedAt: '2026-12-22T01:07:00Z',
+    totalEvaluations: ranked.length,
+    bestEvaluationId: best?.id ?? null,
+    bestModelName: best?.modelName ?? null,
+    bestMetric: 'balancedAccuracy',
+    bestValue: best?.balancedAccuracy ?? null,
+    evaluations: ranked,
+    ranking: ranked.map((item, index) => ({
+      rank: index + 1,
+      evaluationId: item.id,
+      jobId: item.jobId,
+      modelId: item.modelId,
+      modelName: item.modelName,
+      version: item.version,
+      dataset: `${item.datasetId}@${item.datasetVersion}`,
+      balancedAccuracy: item.balancedAccuracy,
+      accuracy: item.accuracy,
+      macroF1: item.macroF1
+    })),
+    insights:
+      ranked.length > 0
+        ? [
+            `目前最佳模型為 ${best!.modelName}：balanced accuracy ${best!.balancedAccuracy.toFixed(4)}。`,
+            ...(ranked.length >= 2
+              ? ['不同 Dropout 設定的已完成驗收平均 balanced accuracy 有差異，較高者表現較佳。']
+              : [])
+          ]
+        : [],
+    recommendations:
+      ranked.length > 0
+        ? ['保留目前最佳設定作為基準；下一次只改一個超參數並以同一 test 受試者驗收。']
+        : [],
+    ...overrides
+  }
+}
+
+export function sampleWorkbenchContext(
+  overrides: Partial<PyTorchWorkbenchContext> = {}
+): PyTorchWorkbenchContext {
+  const evaluations = overrides.evaluations ?? []
+  const comparison = overrides.comparison ?? sampleComparisonReport(evaluations.filter((item) => item.status === 'completed'))
+  return {
+    generatedAt: '2026-12-22T01:07:00Z',
+    backendConfigured: true,
+    backendError: null,
+    datasets: [sampleAcceptanceDataset()],
+    jobs: [],
+    evaluations,
+    comparison,
+    ...overrides
+  }
+}
+
+export function sampleImportedVsCodeTheme(
+  overrides: Partial<ImportedCodeTheme> = {}
+): ImportedCodeTheme {
+  return {
+    path: '/tmp/my-theme.json',
+    name: 'My VS Code Theme',
+    type: 'dark',
+    raw: {
+      name: 'My VS Code Theme',
+      type: 'dark',
+      colors: {
+        'editor.background': '#102030',
+        'editor.foreground': '#f0f0f0'
+      },
+      tokenColors: [
+        { scope: 'comment', settings: { foreground: '#ff8800', fontStyle: 'italic' } },
+        { scope: 'keyword', settings: { foreground: '#00ff99' } },
+        { scope: 'string', settings: { foreground: '#ffdd00' } }
+      ]
+    },
     ...overrides
   }
 }
@@ -358,11 +731,16 @@ export interface MockMiaController {
   pickFilesResult: DicomImportResult | null
   pickFolderResult: DicomImportResult | null
   eegPickPath: string | null
+  pytorchOverview: PyTorchModelOverview
+  pytorchSource: PyTorchModelSource
+  pytorchImportThemeResult: ImportedCodeTheme | null
+  pytorchWorkbenchContext: PyTorchWorkbenchContext
   emitDevTools(state: DevToolsState): void
   emitMenu(action: MenuAction): void
   emitEngineStatus(status: EngineStatus): void
   emitStreamStatus(status: EegStreamStatus): void
   emitStreamChunk(chunk: EegStreamChunkEvent): void
+  emitJobEvent(event: AnalysisJobEvent): void
   emitTransferProgress(progress: PacsTransferProgress): void
   emitUpdateState(state: UpdateState): void
   addRecentItem(item: Partial<RecentItem> & { path: string }): void
@@ -383,6 +761,10 @@ export interface MockMiaOptions {
   pickFilesResult?: DicomImportResult | null
   pickFolderResult?: DicomImportResult | null
   eegPickPath?: string | null
+  pytorchOverview?: PyTorchModelOverview
+  pytorchSource?: PyTorchModelSource
+  pytorchImportThemeResult?: ImportedCodeTheme | null
+  pytorchWorkbenchContext?: PyTorchWorkbenchContext
 }
 
 const ok = <T>(data: T): Promise<Result<T>> => Promise.resolve({ ok: true, data })
@@ -400,6 +782,7 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
   const streamChunkEmitter = new Emitter<EegStreamChunkEvent>()
   const progressEmitter = new Emitter<PacsTransferProgress>()
   const updateEmitter = new Emitter<UpdateState>()
+  const jobEventEmitter = new Emitter<AnalysisJobEvent>()
 
   let recentSeq = snapshot.settings.recentItems.length
   let profileSeq = 0
@@ -438,6 +821,10 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     pickFilesResult: options.pickFilesResult ?? null,
     pickFolderResult: options.pickFolderResult ?? null,
     eegPickPath: options.eegPickPath ?? null,
+    pytorchOverview: options.pytorchOverview ?? samplePyTorchOverview(),
+    pytorchSource: options.pytorchSource ?? samplePyTorchSource(),
+    pytorchImportThemeResult: options.pytorchImportThemeResult ?? null,
+    pytorchWorkbenchContext: options.pytorchWorkbenchContext ?? sampleWorkbenchContext(),
     emitDevTools(state) {
       controller.devToolsState = state
       devtoolsEmitter.emit(state)
@@ -455,6 +842,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     },
     emitStreamChunk(chunk) {
       streamChunkEmitter.emit(chunk)
+    },
+    emitJobEvent(event) {
+      jobEventEmitter.emit(event)
     },
     emitTransferProgress(progress) {
       progressEmitter.emit(progress)
@@ -490,6 +880,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     pickFiles?: () => Promise<Result<DicomImportResult | null>>
     pickFolder?: () => Promise<Result<DicomImportResult | null>>
     importPaths?: (paths: string[]) => Promise<Result<DicomImportResult>>
+    waveformEnvelope?: (
+      request: DicomWaveformEnvelopeRequest
+    ) => Promise<Result<DicomWaveformEnvelopeResult>>
     listProfiles?: () => Promise<Result<PacsProfilesState>>
     saveProfile?: (input: PacsProfileInput) => Promise<Result<PacsProfilesState>>
     deleteProfile?: (id: string) => Promise<Result<PacsProfilesState>>
@@ -524,6 +917,17 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     backendSaveConfig?: (input: BackendConfigInput) => Promise<Result<SettingsSnapshot>>
     backendTestConnection?: () => Promise<Result<BackendConnectionStatus>>
     backendAnalyzeEeg?: (path: string) => Promise<Result<BackendEegAnalysisResult>>
+    pytorchOverview?: (refresh?: boolean) => Promise<Result<PyTorchModelOverview>>
+    pytorchGetSource?: (modelId: string) => Promise<Result<PyTorchModelSource>>
+    pytorchImportTheme?: () => Promise<Result<ImportedCodeTheme | null>>
+    pytorchAnalyzeSource?: (modelId: string, sourceSha256?: string) => Promise<Result<PyTorchSourceAnalysis>>
+    pytorchSaveSource?: (input: PyTorchSaveSourceInput) => Promise<Result<PyTorchSaveSourceResult>>
+    pytorchWorkbenchContext?: () => Promise<Result<PyTorchWorkbenchContext>>
+    pytorchSubmitTraining?: (input: PyTorchTrainingSubmitInput) => Promise<Result<PyTorchTrainingJob>>
+    pytorchListTrainingJobs?: () => Promise<Result<PyTorchTrainingJob[]>>
+    pytorchEvaluateModel?: (input: PyTorchEvaluationRequest) => Promise<Result<PyTorchEvaluationReport>>
+    pytorchListEvaluations?: () => Promise<Result<PyTorchEvaluationReport[]>>
+    pytorchComparisonReport?: () => Promise<Result<PyTorchComparisonReport>>
     updateGetState?: () => Promise<Result<UpdateState>>
     updateCheck?: () => Promise<Result<UpdateState>>
     updateCheckStartup?: () => Promise<Result<UpdateState>>
@@ -672,17 +1076,23 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         if (renderFns.render) return renderFns.render(request)
         return ok(sampleDicomRender({ instanceId: request.instanceId }))
       }),
-      waveformEnvelope: vi.fn(async () =>
-        ok({
-          instanceId: 'inst-1',
-          t0: 0,
-          t1: 1,
-          widthPx: 1,
-          samplingFrequency: 1,
-          durationSec: 1,
-          channels: []
-        })
-      ),
+      waveformEnvelope: vi.fn(async (request: DicomWaveformEnvelopeRequest) => {
+        if (renderFns.waveformEnvelope) return renderFns.waveformEnvelope(request)
+        return ok(
+          sampleDicomWaveformEnvelope({
+            instanceId: request.instanceId,
+            t0: request.t0,
+            t1: request.t1,
+            widthPx: request.widthPx,
+            channels: (request.channels ?? []).map((channelIndex) => ({
+              channelIndex,
+              label: `Ch ${channelIndex}`,
+              unit: 'uV',
+              points: [{ x: 0, min: -5, max: 5 }]
+            }))
+          })
+        )
+      }),
       getPathForFile: vi.fn((file: File) => {
         const maybe = file as File & { path?: string }
         return maybe.path ?? `/drop/${file.name}`
@@ -910,6 +1320,127 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         return ok(sampleBackendAnalysis())
       })
     },
+    pytorch: {
+      overview: vi.fn((refresh?: boolean) => {
+        if (renderFns.pytorchOverview) return renderFns.pytorchOverview(refresh)
+        return ok(JSON.parse(JSON.stringify(controller.pytorchOverview)) as PyTorchModelOverview)
+      }),
+      getSource: vi.fn((modelId: string) => {
+        if (renderFns.pytorchGetSource) return renderFns.pytorchGetSource(modelId)
+        return ok({ ...controller.pytorchSource, modelId })
+      }),
+      importTheme: vi.fn(() => {
+        if (renderFns.pytorchImportTheme) return renderFns.pytorchImportTheme()
+        return ok(
+          controller.pytorchImportThemeResult
+            ? (JSON.parse(JSON.stringify(controller.pytorchImportThemeResult)) as ImportedCodeTheme)
+            : null
+        )
+      }),
+      analyzeSource: vi.fn((modelId: string, sourceSha256?: string) => {
+        if (renderFns.pytorchAnalyzeSource) return renderFns.pytorchAnalyzeSource(modelId, sourceSha256)
+        return ok(
+          samplePyTorchAnalysis(controller.pytorchSource, {
+            modelId,
+            sourceSha256: sourceSha256 ?? controller.pytorchSource.sha256,
+            cacheHit: false
+          })
+        )
+      }),
+      saveSource: vi.fn((input: PyTorchSaveSourceInput) => {
+        if (renderFns.pytorchSaveSource) return renderFns.pytorchSaveSource(input)
+        if (input.expectedSha256 !== controller.pytorchSource.sha256) {
+          return fail('SOURCE_CONFLICT', '本機原始碼已被其他程式修改，請重新載入後再儲存')
+        }
+        if (input.content.trim() === '') return fail('VALIDATION_ERROR', '模型原始碼不可為空')
+        const sha256 = mockSha256(input.content)
+        const nextSource: PyTorchModelSource = {
+          ...controller.pytorchSource,
+          modelId: input.modelId,
+          content: input.content,
+          lineCount: input.content.split('\n').length - (input.content.endsWith('\n') ? 1 : 0),
+          sizeBytes: new TextEncoder().encode(input.content).length,
+          sha256
+        }
+        controller.pytorchSource = nextSource
+        return ok({ source: { ...nextSource }, savedAt: '2026-12-22T01:10:00Z' })
+      }),
+      workbenchContext: vi.fn(() => {
+        if (renderFns.pytorchWorkbenchContext) return renderFns.pytorchWorkbenchContext()
+        return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext)) as PyTorchWorkbenchContext)
+      }),
+      submitTraining: vi.fn((input: PyTorchTrainingSubmitInput) => {
+        if (renderFns.pytorchSubmitTraining) return renderFns.pytorchSubmitTraining(input)
+        const context = controller.pytorchWorkbenchContext
+        const seq = context.jobs.length + 1
+        const job = sampleTrainingJob({
+          id: `PTJOB-${String(seq).padStart(4, '0')}`,
+          modelId: input.modelId,
+          version: input.version,
+          sourceSha256: mockSha256(input.source),
+          entryClass: input.entryClass ?? 'EEGNet',
+          config: input.config,
+          notes: input.notes ?? null
+        })
+        context.jobs = [job, ...context.jobs]
+        return ok(JSON.parse(JSON.stringify(job)) as PyTorchTrainingJob)
+      }),
+      listTrainingJobs: vi.fn(() => {
+        if (renderFns.pytorchListTrainingJobs) return renderFns.pytorchListTrainingJobs()
+        return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext.jobs)) as PyTorchTrainingJob[])
+      }),
+      evaluateModel: vi.fn((input: PyTorchEvaluationRequest) => {
+        if (renderFns.pytorchEvaluateModel) return renderFns.pytorchEvaluateModel(input)
+        const context = controller.pytorchWorkbenchContext
+        const job = context.jobs.find((item) => item.id === input.jobId) ?? sampleTrainingJob()
+        const previous = context.comparison.evaluations[0] ?? null
+        const seq = (context.evaluations?.length ?? 0) + 1
+        const balancedAccuracy = previous ? Math.min(0.95, previous.balancedAccuracy + 0.025) : 0.75
+        const baseReport = sampleEvaluationReport({
+          id: `PTEVAL-${String(seq).padStart(4, '0')}`,
+          jobId: job.id,
+          modelId: job.modelId,
+          modelName: job.modelName,
+          version: job.version,
+          sourceSha256: job.sourceSha256,
+          datasetId: input.datasetId,
+          datasetVersion: input.version,
+          config: job.config,
+          balancedAccuracy,
+          accuracy: balancedAccuracy,
+          macroF1: Math.max(0, balancedAccuracy - 0.01),
+          createdAt: '2026-12-22T01:05:00Z',
+          finishedAt: '2026-12-22T01:06:00Z',
+          comparedToEvaluationId: previous?.id ?? null,
+          deltaBalancedAccuracy: previous ? Number((balancedAccuracy - previous.balancedAccuracy).toFixed(6)) : null,
+          notes: input.notes ?? null
+        })
+        const allCompleted = [baseReport, ...context.comparison.evaluations]
+        const comparison = sampleComparisonReport(allCompleted)
+        const bestId = comparison.bestEvaluationId
+        baseReport.isBest = bestId === baseReport.id
+        comparison.evaluations = comparison.evaluations.map((item) =>
+          item.id === baseReport.id ? baseReport : item
+        )
+        baseReport.insights = previous
+          ? [
+              `相較前一次驗收 ${previous.id}，本次 balanced accuracy 變化 +${((balancedAccuracy - previous.balancedAccuracy) * 100).toFixed(1)} 個百分點。`,
+              ...(baseReport.isBest ? ['新最佳結果：目前排名第 1。'] : [])
+            ]
+          : ['這是此資料集的第一筆驗收，將作為後續模型比較的基準。']
+        context.evaluations = [baseReport, ...(context.evaluations ?? [])]
+        context.comparison = comparison
+        return ok(JSON.parse(JSON.stringify(baseReport)) as PyTorchEvaluationReport)
+      }),
+      listEvaluations: vi.fn(() => {
+        if (renderFns.pytorchListEvaluations) return renderFns.pytorchListEvaluations()
+        return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext.evaluations)) as PyTorchEvaluationReport[])
+      }),
+      comparisonReport: vi.fn(() => {
+        if (renderFns.pytorchComparisonReport) return renderFns.pytorchComparisonReport()
+        return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext.comparison)) as PyTorchComparisonReport)
+      })
+    },
     update: {
       getState: vi.fn(() =>
         renderFns.updateGetState ? renderFns.updateGetState() : ok(JSON.parse(JSON.stringify(controller.updateState)))
@@ -1129,6 +1660,61 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
       getJob: vi.fn(async () => fail('JOB_NOT_FOUND', '找不到下載工作')),
       cancelJob: vi.fn(async () => fail('JOB_NOT_FOUND', '找不到下載工作')),
       resumeJob: vi.fn(async () => fail('JOB_NOT_FOUND', '找不到下載工作'))
+    },
+    eegAnalysis: {
+      getRuntimeStatus: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          available: true,
+          state: 'available' as const,
+          pythonPath: '/fake/python',
+          resolvedFrom: 'setting',
+          versions: {
+            python: '3.11.18',
+            mne: '1.13.2',
+            numpy: '2.4.6',
+            scipy: '1.17.1',
+            matplotlib: '3.11.2',
+            platform: 'linux-x64',
+            app_version: '0.1.0'
+          },
+          code: null,
+          message: null,
+          guidance: null
+        } satisfies AnalysisRuntimeStatus
+      })),
+      getSourceInfo: vi.fn(async (_sourcePath: string) => ({
+        ok: true as const,
+        data: {
+          sha256: 'a'.repeat(64),
+          format: 'EDF',
+          name: 'source.edf',
+          size_bytes: 123
+        }
+      })),
+      preview: vi.fn(async (_request: AnalysisPreviewRequest) => ({
+        ok: true as const,
+        data: {} as AnalysisPreviewResult
+      })),
+      startJob: vi.fn(async (_request: AnalysisStartJobRequest) => ({
+        ok: true as const,
+        data: {} as AnalysisJob
+      })),
+      cancelJob: vi.fn(async (_jobId: string) => ({
+        ok: true as const,
+        data: {} as AnalysisCancelJobResult
+      })),
+      listJobs: vi.fn(async () => ({ ok: true as const, data: [] as AnalysisJob[] })),
+      getJob: vi.fn(async (_jobId: string) => ({ ok: true as const, data: null as AnalysisJob | null })),
+      retryJob: vi.fn(async (_jobId: string) => ({ ok: true as const, data: {} as AnalysisJob })),
+      listRuns: vi.fn(async () => ({ ok: true as const, data: [] as AnalysisRunSummary[] })),
+      getRun: vi.fn(async (_runId: string) => ({ ok: true as const, data: {} as AnalysisRunDetail })),
+      loadResult: vi.fn(async (_runId: string) => ({ ok: true as const, data: {} as AnalysisLoadedResult })),
+      exportResult: vi.fn(async (_runId: string, _kind: 'fif' | 'manifest') => ({
+        ok: true as const,
+        data: {} as AnalysisExportResult
+      })),
+      onJobEvent: vi.fn((callback: (event: AnalysisJobEvent) => void) => jobEventEmitter.subscribe(callback))
     },
     clipboard: {
       writeText: vi.fn(async () => ({ ok: true as const, data: null }))

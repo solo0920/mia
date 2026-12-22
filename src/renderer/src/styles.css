@@ -401,9 +401,16 @@ input.top-search-input::placeholder {
 
 .nav-items {
   flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.nav-items::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-bottom {
@@ -1350,6 +1357,196 @@ input.top-search-input::placeholder {
   font-variant-numeric: tabular-nums;
 }
 
+/* -- DICOM waveform viewer ------------------------------------------------ */
+.dicom-waveform-viewer {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-0);
+  color: var(--text);
+}
+
+.dicom-waveform-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  max-height: 46%;
+  overflow-y: auto;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.dicom-waveform-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.dicom-waveform-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dicom-waveform-control-row input[type='range'] {
+  width: 150px;
+  flex: 0 0 auto;
+}
+
+.dicom-waveform-control-row input[type='number'] {
+  width: 78px;
+}
+
+.dicom-waveform-control-row select {
+  max-width: 250px;
+}
+
+.dicom-waveform-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.dicom-waveform-error {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 10px 0;
+}
+
+.dicom-waveform-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.dicom-waveform-channel-panel {
+  flex: 0 0 220px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 10px;
+  background: var(--bg-1);
+  border-right: 1px solid var(--border);
+}
+
+.dicom-waveform-channel-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dicom-waveform-channel-heading h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.dicom-waveform-channel-heading .channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dicom-waveform-channel-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+
+.dicom-waveform-channel-panel .channel-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dicom-waveform-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: #0b1117;
+}
+
+.dicom-waveform-canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.dicom-waveform-canvas.dragging {
+  cursor: grabbing;
+}
+
+.dicom-waveform-canvas.row-hover,
+.dicom-waveform-canvas.resizing {
+  cursor: ns-resize;
+}
+
+.dicom-waveform-loading,
+.dicom-waveform-overlay {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: rgba(11, 17, 23, 0.86);
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.dicom-waveform-loading {
+  top: 8px;
+  right: 12px;
+  border: 1px solid var(--border-strong);
+}
+
+.dicom-waveform-overlay {
+  inset: 0;
+  border-radius: 0;
+  padding: 16px;
+  text-align: center;
+}
+
+.dicom-waveform-unavailable {
+  margin: auto;
+  padding: 24px;
+  max-width: 560px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.dicom-waveform-unavailable h3 {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.library-preview > .dicom-waveform-viewer {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 /* -- Metadata panel ------------------------------------------------------- */
 .metadata-panel {
   display: flex;
@@ -1596,6 +1793,130 @@ input.top-search-input::placeholder {
   overflow: hidden;
 }
 
+.eeg-workbench-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+
+.eeg-workbench-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.eeg-workbench-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eeg-workbench-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.eeg-workbench-tab.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-strong);
+}
+
+.eeg-workbench-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.eeg-workbench-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.eeg-workbench-panel[hidden] {
+  display: none;
+}
+
+.eeg-workbench-panel .eeg-stream-panel {
+  flex: 1 1 auto;
+  max-height: none;
+  height: 100%;
+  border-bottom: none;
+}
+
+.eeg-simulated-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--warning, #c58a2a);
+  border-radius: 999px;
+  color: var(--warning, #c58a2a);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.eeg-tab-stream-status,
+.eeg-stream-status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.eeg-stream-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.eeg-stream-status-dot[data-state='playing'] {
+  background: var(--success, #3ba55d);
+}
+
+.eeg-stream-status-dot[data-state='paused'] {
+  background: var(--warning, #c58a2a);
+}
+
+.eeg-stream-status-dot[data-state='connecting'] {
+  background: var(--accent, #4c9aff);
+}
+
+.eeg-stream-status-dot[data-state='reconnecting'] {
+  background: var(--warning, #c58a2a);
+}
+
+.eeg-stream-status-dot[data-state='failed'] {
+  background: var(--danger, #e5534b);
+}
+
+.eeg-stream-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .eeg-viewer-wrap {
   flex: 1 1 auto;
   min-height: 0;
@@ -1659,6 +1980,11 @@ input.top-search-input::placeholder {
 
 .eeg-canvas.dragging {
   cursor: grabbing;
+}
+
+.eeg-canvas.row-hover,
+.eeg-canvas.resizing {
+  cursor: ns-resize;
 }
 
 .eeg-empty-overlay {
@@ -2540,6 +2866,48 @@ input.top-search-input::placeholder {
   color: var(--warning);
 }
 
+.hover-tooltip {
+  position: fixed;
+  z-index: 200;
+  width: max-content;
+  max-width: 460px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.openspec-change-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.openspec-change-tooltip-summary {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.openspec-change-tooltip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--text-muted);
+}
+
+.openspec-change-tooltip-path {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .openspec-badge {
   flex: 0 0 auto;
   padding: 0 5px;
@@ -2670,6 +3038,10 @@ input.top-search-input::placeholder {
 
 .openspec-blockers {
   flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   margin: 8px 14px 0;
   padding: 7px 10px;
   border: 1px solid var(--warning);
@@ -2679,10 +3051,29 @@ input.top-search-input::placeholder {
   font-size: 12px;
 }
 
+.openspec-blockers strong {
+  white-space: nowrap;
+}
+
 .openspec-blockers ul {
-  margin: 3px 0 0;
-  padding-left: 18px;
-  list-style: disc;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.openspec-blockers li {
+  position: relative;
+  padding-left: 10px;
+}
+
+.openspec-blockers li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: var(--warning);
 }
 
 .openspec-validate-error {
@@ -2769,24 +3160,37 @@ input.top-search-input::placeholder {
 .openspec-trace {
   flex: 0 0 auto;
   max-height: 46vh;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px 14px;
+  gap: 8px;
+  padding: 10px 14px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-1);
 }
 
 .openspec-trace-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
 
+.openspec-trace:not(.is-collapsed) .openspec-trace-header {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
 .openspec-trace-heading {
   min-width: 0;
+}
+
+.openspec-trace-header-side {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .openspec-trace-total {
@@ -2833,27 +3237,52 @@ input.top-search-input::placeholder {
 }
 
 .openspec-trace-toggle {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: transparent;
+  border-radius: 7px;
+  background: var(--bg-0);
   color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.7;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.openspec-trace-toggle svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .openspec-trace-toggle:hover {
   color: var(--text);
   border-color: var(--text-muted);
+  background: var(--bg-2);
+}
+
+.openspec-trace-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .openspec-trace-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-right: -6px;
+  padding-right: 6px;
 }
 
 .openspec-trace-body[hidden] {
@@ -4002,8 +4431,15 @@ input.top-search-input::placeholder {
 .library-preview {
   flex: 1 1 auto;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   padding: 12px 14px;
+}
+
+.library-preview > .dicom-viewer {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .library-preview-empty,
@@ -4755,7 +5191,6 @@ input.top-search-input::placeholder {
 .eeg-stream-canvas-wrap {
   position: relative;
   flex: 0 0 auto;
-  min-height: 272px;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -4787,4 +5222,1504 @@ input.top-search-input::placeholder {
 .eeg-stream-metrics dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+/* -- PyTorch model workbench --------------------------------------------- */
+.pytorch-module {
+  position: relative;
+}
+
+.pytorch-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+
+.pytorch-header-title {
+  min-width: 0;
+}
+
+.pytorch-header-title h2 {
+  margin: 0;
+  width: fit-content;
+}
+
+.pytorch-has-tooltip {
+  width: fit-content;
+  max-width: 100%;
+  cursor: help;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 4px;
+}
+
+.pytorch-header-tooltip {
+  max-width: 560px;
+  overflow-wrap: anywhere;
+}
+
+.pytorch-dataset-tooltip {
+  max-width: 380px;
+  overflow-wrap: anywhere;
+}
+
+.pytorch-config-tooltip {
+  max-width: 460px;
+  overflow-wrap: anywhere;
+}
+
+.pytorch-theme-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.pytorch-theme-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 190px;
+}
+
+.pytorch-banner-error {
+  margin: 8px 16px 0;
+}
+
+.pytorch-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding: 12px 16px 14px;
+  overflow: hidden;
+}
+
+.pytorch-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 4px;
+  min-width: 0;
+}
+
+.pytorch-empty {
+  max-width: 720px;
+}
+
+.pytorch-code-frame {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pytorch-code-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-code-toolbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pytorch-code-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.pytorch-code-pre {
+  margin: 0;
+  padding: 10px 0 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.pytorch-code-pre code {
+  font: inherit;
+}
+
+.pytorch-code-line {
+  display: block;
+  min-height: 1.55em;
+  white-space: pre;
+}
+
+.pytorch-code-lineno {
+  display: inline-block;
+  width: 4.5em;
+  padding-right: 1em;
+  text-align: right;
+  user-select: none;
+  opacity: 0.85;
+}
+
+.pytorch-code-text {
+  white-space: pre;
+}
+
+.pytorch-token {
+  white-space: pre;
+}
+
+.pytorch-warnings {
+  flex: 0 0 auto;
+  max-height: 86px;
+  overflow-y: auto;
+  margin: 0 16px 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-warnings ul {
+  margin-top: 2px;
+}
+
+/* Aside */
+.pytorch-root {
+  margin: 0;
+}
+
+.pytorch-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pytorch-model-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pytorch-model-select {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.pytorch-model-select:hover {
+  border-color: var(--border-strong);
+}
+
+.pytorch-model-select.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-model-head,
+.pytorch-record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pytorch-model-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pytorch-model-meta {
+  display: block;
+}
+
+.pytorch-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+  margin-left: 7px;
+}
+
+.pytorch-record-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.pytorch-record-item:hover {
+  background: var(--bg-2);
+  border-color: var(--border);
+}
+
+.pytorch-record-item.selected {
+  background: var(--bg-3);
+  border-color: var(--accent);
+}
+
+.pytorch-record-title {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pytorch-record-meta,
+.pytorch-record-metric {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pytorch-record-metric {
+  color: var(--accent-strong);
+}
+
+.pytorch-no-records {
+  margin: 0 0 0 14px;
+}
+
+.pytorch-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  background: var(--bg-0);
+}
+
+.pytorch-badge.version {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+
+.pytorch-badge.status-completed,
+.pytorch-badge.status-evaluated {
+  color: var(--success);
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.pytorch-badge.status-training {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-badge.status-draft {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: var(--warning-bg);
+}
+
+.pytorch-badge.status-failed {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.pytorch-badge.tag {
+  color: var(--text);
+}
+
+.pytorch-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* Side pane summary */
+.pytorch-metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pytorch-metric-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.pytorch-metric-list li:last-child {
+  border-bottom: none;
+}
+
+.pytorch-io-list,
+.pytorch-artifact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pytorch-side-pane .summary-list {
+  grid-template-columns: minmax(72px, auto) 1fr;
+}
+
+.pytorch-side-pane .pytorch-kv-row {
+  display: contents;
+}
+
+/* -- PyTorch workbench: tooltips, edit, backend training, acceptance ----- */
+.pytorch-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+}
+
+.pytorch-mode-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pytorch-mode-tab:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-2);
+}
+
+.pytorch-mode-tab.selected {
+  color: var(--accent-strong);
+  background: var(--accent-bg);
+  border-color: var(--accent);
+}
+
+.pytorch-mode-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pytorch-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.pytorch-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.pytorch-analysis-status {
+  color: var(--accent-strong);
+}
+
+.pytorch-analysis-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-analysis-warnings {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid var(--gold);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--text);
+}
+
+.pytorch-analysis-warnings.compact {
+  margin: 6px 0;
+}
+
+.pytorch-analysis-warnings ul {
+  margin: 3px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.pytorch-api-summary {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pytorch-badge.api {
+  color: var(--accent-strong);
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.pytorch-badge.best {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: var(--warning-bg);
+}
+
+.pytorch-badge.delta-up {
+  color: var(--success);
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.pytorch-badge.delta-down {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.pytorch-badge.job-queued,
+.pytorch-badge.job-running {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-badge.job-completed {
+  color: var(--success);
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.pytorch-badge.job-failed,
+.pytorch-badge.job-cancelled {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.pytorch-code-line.has-analysis {
+  position: relative;
+  cursor: help;
+}
+
+.pytorch-code-line.has-analysis:hover,
+.pytorch-code-line.block-hovered,
+.pytorch-code-line.has-analysis:focus-visible {
+  background: rgba(86, 156, 214, 0.14);
+  outline: none;
+}
+
+.pytorch-code-line.has-analysis:hover .pytorch-code-lineno,
+.pytorch-code-line.block-hovered .pytorch-code-lineno {
+  color: var(--accent-strong) !important;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pytorch-code-line.has-analysis {
+  cursor: help;
+}
+
+.pytorch-block-tooltip {
+  position: fixed;
+  z-index: 260;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pytorch-tooltip-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pytorch-tooltip-kind {
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-strong);
+  text-transform: uppercase;
+}
+
+.pytorch-tooltip-title {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+}
+
+.pytorch-tooltip-lines {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.pytorch-tooltip-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+}
+
+.pytorch-tooltip-label {
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.pytorch-tooltip-value {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.pytorch-tooltip-watch .pytorch-tooltip-label {
+  color: var(--gold);
+}
+
+.pytorch-tooltip-apis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pytorch-tooltip-hint {
+  margin: 2px 0 0;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+/* Edit mode */
+.pytorch-edit-view,
+.pytorch-training-view,
+.pytorch-acceptance-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pytorch-mode-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-mode-toolbar-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.pytorch-mode-toolbar-info h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.pytorch-edit-layout {
+  flex: 1 1 auto;
+  min-height: 420px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.pytorch-editor-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pytorch-editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.pytorch-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.pytorch-editor-shell {
+  flex: 1 1 auto;
+  min-height: 360px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #14171c;
+}
+
+.pytorch-editor-gutter {
+  flex: 0 0 auto;
+  width: 3.6em;
+  padding: 10px 8px 10px 4px;
+  overflow: hidden;
+  text-align: right;
+  color: #858585;
+  background: #1b1f26;
+  border-right: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  user-select: none;
+}
+
+.pytorch-editor-lineno {
+  height: 20px;
+  line-height: 20px;
+}
+
+.pytorch-editor-surface {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 360px;
+  overflow: hidden;
+}
+
+.pytorch-editor-highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pytorch-editor-highlight code {
+  font: inherit;
+}
+
+.pytorch-editor-line {
+  display: block;
+  min-height: 20px;
+  white-space: pre;
+}
+
+.pytorch-editor-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: #fff;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+
+.pytorch-editor-textarea::selection {
+  background: rgba(86, 156, 214, 0.35);
+  color: transparent;
+}
+
+.pytorch-snippet-panel {
+  flex: 0 0 auto;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 9px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-snippet-panel-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pytorch-snippet-panel-head strong {
+  font-size: 13px;
+}
+
+.pytorch-snippet-panel-head input {
+  flex: 1 1 220px;
+  min-width: 160px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.pytorch-snippet-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pytorch-snippet-group h5 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: var(--accent-strong);
+}
+
+.pytorch-snippet-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.pytorch-snippet-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.pytorch-snippet-item:hover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-snippet-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pytorch-snippet-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pytorch-snippet-code {
+  display: block;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--bg-0);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 4.4em;
+  overflow: hidden;
+}
+
+.pytorch-snippet-empty,
+.pytorch-snippet-hint {
+  margin: 4px 0 0;
+}
+
+.pytorch-edit-analysis-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.pytorch-edit-analysis-head h3 {
+  margin: 0;
+}
+
+.pytorch-edit-analysis-pane .pytorch-block-list {
+  margin-top: 8px;
+}
+
+.pytorch-edit-analysis-pane .pytorch-block-item {
+  background: var(--bg-2);
+}
+
+.pytorch-edit-analysis-pane .pytorch-block-item.selected {
+  background: var(--accent-bg);
+}
+
+.pytorch-selected-block-detail {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+}
+
+.pytorch-inline-analysis {
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-inline-analysis-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-inline-analysis-head h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.pytorch-block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.pytorch-block-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.pytorch-block-item:hover {
+  border-color: var(--accent);
+}
+
+.pytorch-block-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-block-item-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.pytorch-block-kind {
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--accent-strong);
+  text-transform: uppercase;
+}
+
+.pytorch-block-title {
+  flex: 1 1 auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pytorch-block-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pytorch-selected-block-detail {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+}
+
+.pytorch-selected-block-detail h5 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+/* Backend training */
+.pytorch-training-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pytorch-training-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  max-width: 1080px;
+}
+
+.pytorch-training-form .settings-section {
+  margin: 0;
+}
+
+.pytorch-training-form h4,
+.pytorch-section-head h4,
+.pytorch-acceptance-form h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+}
+
+.pytorch-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 10px;
+  margin: 8px 0;
+}
+
+.pytorch-config-model-name {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+.pytorch-config-model-name .muted {
+  margin-right: 4px;
+}
+
+.pytorch-config-model-name + .muted {
+  margin-left: 4px;
+}
+
+.pytorch-config-field {
+  gap: 2px;
+}
+
+.pytorch-config-field input,
+.pytorch-config-field select {
+  width: 100%;
+}
+
+.pytorch-dataset-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pytorch-dataset-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.pytorch-dataset-head h4 {
+  margin: 0 0 2px;
+}
+
+.pytorch-dataset-head p {
+  margin: 0;
+  max-width: 620px;
+}
+
+.pytorch-dataset-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pytorch-dataset-select {
+  max-width: 620px;
+}
+
+.pytorch-dataset-splits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+
+.pytorch-dataset-split-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-dataset-split-card.split-train {
+  border-left: 3px solid var(--accent);
+}
+
+.pytorch-dataset-split-card.split-validation {
+  border-left: 3px solid var(--gold);
+}
+
+.pytorch-dataset-split-card.split-test {
+  border-left: 3px solid var(--success);
+  background: var(--bg-2);
+}
+
+.pytorch-dataset-split-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+}
+
+.pytorch-dataset-split-head strong {
+  flex: 0 1 auto;
+}
+
+.pytorch-dataset-split-head .muted {
+  margin-left: auto;
+}
+
+.pytorch-split-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.split-validation .pytorch-split-dot {
+  background: var(--gold);
+}
+
+.split-test .pytorch-split-dot {
+  background: var(--success);
+}
+
+.pytorch-subject-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pytorch-subject-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.split-test .pytorch-subject-chip {
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.pytorch-dataset-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+/* Training history in right side pane */
+.pytorch-training-history-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pytorch-training-history-head h3 {
+  margin: 0 0 2px;
+}
+
+.pytorch-training-history-head .btn {
+  flex: 0 0 auto;
+}
+
+.pytorch-training-history-pane .pytorch-job-list {
+  gap: 7px;
+}
+
+.pytorch-training-history-pane .pytorch-job-card {
+  gap: 3px;
+  padding: 7px 8px;
+}
+
+.pytorch-training-history-pane .pytorch-job-title {
+  font-size: 12.5px;
+}
+
+.pytorch-training-history-pane .pytorch-job-notes {
+  margin: 2px 0;
+}
+
+.pytorch-training-history-pane .form-actions {
+  margin: 4px 0 0;
+}
+
+.pytorch-training-history-pane .pytorch-job-metrics li {
+  flex-wrap: wrap;
+}
+
+.pytorch-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pytorch-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pytorch-job-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+
+.pytorch-job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pytorch-job-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.pytorch-job-notes {
+  margin: 2px 0;
+}
+
+.pytorch-job-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 2px 10px;
+  margin: 4px 0;
+}
+
+.pytorch-job-metrics li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.pytorch-inline-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.pytorch-backend-empty {
+  max-width: 640px;
+}
+
+/* Acceptance */
+.pytorch-acceptance-form {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-acceptance-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 4px 0;
+}
+
+.pytorch-report-detail,
+.pytorch-comparison {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.pytorch-report-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pytorch-report-meta {
+  margin: 6px 0 10px;
+}
+
+.pytorch-metric-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.pytorch-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+
+.pytorch-metric-card.primary {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pytorch-metric-card strong {
+  font-size: 20px;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.pytorch-metric-card.primary strong {
+  color: var(--accent-strong);
+}
+
+.pytorch-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.pytorch-report-grid h5,
+.pytorch-insights h5,
+.pytorch-comparison-insights h5,
+.pytorch-failed-evals h5 {
+  margin: 0 0 5px;
+  font-size: 12.5px;
+}
+
+.pytorch-table-scroll {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.pytorch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.pytorch-table th,
+.pytorch-table td {
+  padding: 5px 7px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.pytorch-table thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+  background: var(--bg-2);
+}
+
+.pytorch-table tr.selected {
+  background: var(--accent-bg);
+}
+
+.pytorch-link-button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.pytorch-link-button.selected {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+}
+
+.pytorch-best-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 6px 0 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--gold);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+
+.pytorch-comparison-insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.pytorch-comparison-insights ul,
+.pytorch-insights ul,
+.pytorch-failed-evals ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pytorch-failed-evals {
+  margin-top: 10px;
+}
+
+.pytorch-theme-preview {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+@media (max-width: 980px) {
+  .pytorch-edit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pytorch-dataset-splits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pytorch-inline-analysis {
+    max-height: 260px;
+  }
 }

@@ -2,9 +2,12 @@
 
 MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows / macOS / Linux）桌面工作站，提供：
 
-- **本機 DICOM 檢視**：匯入單一檔案或遞迴資料夾、Study/Series/Instance 分組、灰階／彩色／多幀影像、窗寬窗位（含 DICOM 預設切換、重設、拖曳調整）、完整標籤與序列階層中繼資料。
+- **本機 DICOM 檢視**：匯入單一檔案或遞迴資料夾、Study/Series/Instance 分組、灰階／彩色／多幀影像、窗寬窗位（含 DICOM 預設切換、重設、拖曳調整）、完整標籤與序列階層中繼資料。Routine Scalp EEG Waveform（`.9.7.1`）會以原生多通道波形檢視器開啟：可調列高 canvas（預設每列 56px，可拖曳任兩列之間的邊界或使用「通道列高」滑桿同步調整所有通道列高）、每 pixel min/max 包封（不傳整份原始樣本）、通道顯示／隱藏與選取、0.25–60 秒時間視窗與縮放平移、時間位置滑桿、振幅刻度、annotations 線／區塊與事件跳轉、高 DPI 繪製；無 PixelData 的 Waveform 不會誤呼叫影像 renderer，SC 預覽仍以既有影像檢視器顯示。
 - **PACS 連線**：DICOMweb（QIDO-RS 查詢、WADO-RS 擷取）與 DIMSE（C-ECHO、C-FIND、C-GET 經暫用本機 C-STORE SCP）設定檔管理、連線測試、查詢、漸進式擷取與共用檢視器。
 - **EEG 檢視**：透過 Python + MNE 子程序（JSON Lines over stdio，無網路監聽）讀取 EDF / BDF / BrainVision / EEGLAB / FIF，繪製波形（min/max 包封、高 DPI）、時間軸縮放平移、事件註記、通道可見性與 Welch PSD 頻譜。
+- **EEG 工作台**：左側導覽名稱維持「EEG」，主區域提供「檔案檢視」（預設，內含波形檢視／分析工作台切換）與「即時串流」（內建 fixture 重播，持續標示「模擬資料」、非裝置擷取，並顯示串流狀態點）兩個根層頁籤；頁籤狀態不持久化，重新進入一律回到檔案檢視。使用者主動開檔成功後會統一回到檔案檢視並於必要時導向 EEG 模組；資料庫預覽與分析結果載入不觸發此路由。
+- **EEG 分析工作台（Analysis Foundation）**：在 EEG 模組的檔案檢視內提供「分析工作台」內層分頁，支援可重現的 `EegAnalysisRecipe`（Filter 的 High-pass／Low-pass／Band-pass／Notch 與 Average Reference）、人工排除 EEG 通道（僅排除、不內插）、Preview（非正式、依 resolved filter 參數計算 padding、`boundary_limited` 提示）、FIFO 正式分析 Job（進度／取消／逾時／重試）、Main 唯一原子發布、衍生雙精度 FIF 與 Run Manifest、治理 provenance／分類繼承、append-only audit、結果載入至既有 Viewer、原始／衍生前後波形比較與衍生 FIF／Manifest 匯出；詳細契約與已知限制見 [`docs/eeg-analysis-foundation.md`](docs/eeg-analysis-foundation.md)。
+- **PyTorch 模型工作台**：左側 nav 新增「PyTorch」按鈕；aside 列出 `models/` 下各模型的製作記錄，main 提供四個模式：①原始碼檢視（行號＋語法高亮＋整檔解析，滑鼠移入區塊顯示設計意義／用途 tooltip，依 SHA-256 快取於 `<userData>/pytorch-analysis-cache/`；雙擊區塊進入編輯）②編輯（透明 textarea 疊層語法高亮＋主題 token、行號／高亮／輸入捲動同步、PyTorch Snippets 搜尋與縮排插入、即時程式碼解析顯示於右側 side pane、原子儲存與 SHA-256 悲觀鎖）③後端訓練（交付 FastAPI 後端以 AST 白名單＋隔離 worker 訓練，train／validation／reserved test 受試者切分與 train-only 凍結正規化）④模型驗收（以實際 EEG test 受試者重算推論，保存歷次報告、混淆矩陣、排名、跨模型研判與設計建議）；右側顯示模型概要。語法主題與 VS Code 主題匯入移至「設定 → PyTorch 主題」。細節見 [`docs/pytorch-model-workbench.md`](docs/pytorch-model-workbench.md)、[`docs/pytorch-workbench-runtime.md`](docs/pytorch-workbench-runtime.md) 與 [`models/README.md`](models/README.md)。
 - **遠端 GPU 後端（x570）**：FastAPI + MNE + PyTorch（CUDA 優先、CPU 退回）EEG 頻帶分析服務，Docker Compose GPU 部署；MBP 上的 App 可設定後端 URL 與 API Token、測試連線並於 EEG side pane 執行遠端分析。
 - **自動更新**：每次 App 啟動時自動靜默檢查更新，有新版本才開啟提示；也可由原生選單「說明 → 檢查更新…」手動檢查。封裝版本預設向 GitHub Releases（`provider: github` 的 `app-update.yml`，正規化為 `https://github.com/<owner>/<repo>/releases/latest/download`）檢查版本、下載目前平台安裝檔、顯示進度與重新啟動提示；仍支援 `MIA_UPDATE_FEED_URL`／對話框自訂 URL 與 x570 `/updates` 自架後備來源；未簽章 macOS 以手動安裝引導處理。
 - **工作台版面**：左側 `nav` 圖示列 → 模組 `aside` → `main` → 右側可收合 `side pane`，具可拖曳／鍵盤操作的無障礙分隔線與寬度記憶。
@@ -21,7 +24,7 @@ MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows 
 ## 系統需求
 
 - **Node.js ≥ 22**、npm。
-- **Python 3.10+（含 `venv`）**：供本機 EEG 引擎與 FastAPI 後端本機開發使用，需安裝 `mne`、`numpy`（`backend/requirements.txt`）與 `backend/requirements-server.txt`（FastAPI、Uvicorn、PyTorch 等）。未安裝時 App 仍可操作，EEG 引擎顯示「不可用」與安裝指引。
+- **Python 3.10+（含 `venv`）**：供本機 EEG 引擎與 FastAPI 後端本機開發使用，需安裝 `mne`、`numpy`（`backend/requirements.txt`）與 `backend/requirements-server.txt`（FastAPI、Uvicorn、PyTorch 等）。未安裝時 App 仍可操作，EEG 引擎／分析工作台顯示「不可用」與安裝指引。EEG 分析（Filter／Average Reference）使用同一 `.venv` 的 MNE／NumPy／SciPy，不新增第三方套件。
 - **x570 GPU 後端（選用）**：NVIDIA 驅動、NVIDIA Container Toolkit、Docker Engine 與 Compose v2（用於 `docker compose up`）；或直接在 `.venv` 以 uvicorn 執行。
 - **作業系統**：Linux / macOS / Windows（x64 或 arm64）。
 - 開發／測試不需要 X 伺服器：E2E 以 Electron 的 `--ozone-platform=headless` 執行，無需 Xvfb。
@@ -77,6 +80,7 @@ python3 -m venv .venv
 
 - `GET /health`（公開）：回傳 `status`、`service`、`version`、`pythonVersion`、`mneVersion`、`torchVersion`、`cudaAvailable`、`deviceName`、`device`。
 - `POST /api/v1/eeg/analyze`（multipart：`file` 主檔；BrainVision 可附 `companions` 的 `.eeg`/`.vmrk`）：以 MNE 讀取、PyTorch 張量計算 Welch PSD 與 delta/theta/alpha/beta/gamma 絕對（µV²）／相對頻帶功率及主頻率；回傳 `file`、`engine`（`torch-welch-bandpower`、裝置、PyTorch/MNE 版本）、`channels`、`elapsedMs`。
+- **PyTorch 工作台 runtime**：`GET /api/v1/pytorch/models*` 唯讀模型目錄；`/api/v1/pytorch/workbench/context`、`POST/GET .../training-jobs`、`POST/GET .../evaluations`、`GET .../comparison` 提供後端訓練交付、實際 EEG test 受試者驗收與歷次比較報表（皆需 Bearer Token，未設定時為開發模式）。狀態保存於資料根目錄 `pytorch-workbench/state.json`，訓練／驗收由 AST 白名單檢查後的獨立 worker 子程序執行；完整流程與限制見 [`docs/pytorch-workbench-runtime.md`](docs/pytorch-workbench-runtime.md)。
 - 環境變數（皆於請求時讀取）：
 
 | 變數 | 預設 | 說明 |
@@ -223,10 +227,10 @@ scripts/demo/up.sh
 4. **App 內查詢與擷取**：
    - PACS 設定使用本機 Orthanc DICOMweb（`http://127.0.0.1:8042/dicom-web/`）。
    - 查詢表單 Modality 輸入 `EEG`（送出 QIDO `ModalitiesInStudy=EEG` 並相容 `Modality=EEG`）；展開 Study 可見兩個 Series：Routine Scalp EEG（Modality `EEG`）與 EEG Preview (Non-Diagnostic)（Modality `OT`）。
-   - 擷取 Waveform Series：App 以 metadata-only 顯示 Waveform 摘要（SOP Class、multiplex group、channel 數、sampling rate、sample 數、時間長度、sample encoding、annotations）與「原生波形檢視將於後續版本提供」訊息；側欄顯示完整 channel descriptor（label、unit、sensitivity、correction factor、baseline、coded source）與 annotations。不會誤呼叫影像 renderer。
+   - 擷取 Waveform Series：App 以原生 DICOM Waveform Viewer 開啟，顯示可調列高的多通道波形（64 channels、160 Hz、125 秒、30 annotations，預設每列 56px）；主程序依 transfer syntax 解碼並以每 instance 快取解碼結果，renderer 只透過 envelope API 取得所選 channel 與時間範圍的每 pixel min/max。工具列可調視窗長度（0.25–60 秒）、縮放、開頭／結尾、時間位置滑桿、左右平移、振幅刻度、通道列高（28–180px 滑桿）與 annotation 跳轉；畫布可拖曳平移，拖曳任兩列之間的邊界可同步調整所有通道列高（游標顯示 `ns-resize`），聚焦後支援 `←`/`→`、`+`/`-`、`Home`/`End`；通道面板可顯示／隱藏／選取通道並檢視 sensitivity／baseline／unit。側欄同時提供完整 DICOM 標籤與 channel descriptor／annotations；不會誤呼叫影像 renderer。
    - 擷取 SC Preview Series：走既有共用 DICOM Viewer，可看到 13 frames 並以幀滑桿／上一幀／下一幀／方向鍵切換至第 13 幀（120–125 秒，右側留白不拉伸；`BurnedInAnnotation=NO`，無燒入文字）。
 5. **DIMSE 邊界**：C-FIND 可查詢 EEG Study／Series／Instances；對包含 Routine Scalp EEG Waveform `.9.7.1` 的 Study／Series 啟動 C-GET 時，App 會明確回報不支援並提示改用 DICOMweb QIDO／WADO-RS，且不開啟本機 C-STORE port；SC Preview `.1.1.7.2` 的 C-GET 仍可用。
-6. **限制**：本階段沒有原生波形繪圖／互動（留待 `add-dicom-waveform-viewer`）；只轉換 EDF（BDF／EEGLAB 為擴充介面，見轉換器文件）；未執行外部 IOD 驗證（`dciodvfy` 不可取得）；未批次轉換全部 60 個 EEGMMIDB 檔；STOW-RS 與預設 DIMSE C-STORE 維持關閉。
+6. **限制**：Waveform viewer 以 min/max 包封繪製，適合巨觀檢視與時間定位，非診斷級逐點量測工具（無量測游標、電極拓樸圖、濾波／重參考；進階分析請用 EEG 模組）；只轉換 EDF（BDF／EEGLAB 為擴充介面，見轉換器文件）；未執行外部 IOD 驗證（`dciodvfy` 不可取得）；未批次轉換全部 60 個 EEGMMIDB 檔；STOW-RS 與預設 DIMSE C-STORE 維持關閉。
 
 ## MBP 本地開發流程（主要開發環境）
 
@@ -347,15 +351,15 @@ npm run typecheck && npm test && npm run backend:test && npm run build && npm ru
 npx electron-builder --dir
 ```
 
-- **測試**：45 個 Vitest 測試檔、366 個測試（`tests/unit`、`tests/integration`、`tests/renderer`）與 13 個 Python pytest 測試（`backend/tests/test_server.py`）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
+- **測試**：91 個 Vitest 測試檔（89 passed／2 skipped）、699 個測試（696 passed／3 skipped；`tests/unit`、`tests/integration`、`tests/renderer`）與 Python pytest 測試（新增 PyTorch 原始碼分析快取／編輯器語法高亮疊層／PyTorch Snippets／右側即時解析／編輯儲存、後端訓練 worker／實際 EEG 驗收／歷史比較報表、FastAPI 工作台 API 與主題設定搬遷測試）。涵蓋真實 `.venv` EEG sidecar、真實 FastAPI/PyTorch 後端（含 Token 驗證、BrainVision 夥伴檔、401/413/422）、PyTorch 模型目錄掃描／原始碼安全讀取／VS Code 主題解析與語法高亮、更新狀態機／semver／electron-updater 事件映射／手動下載引擎（本機 HTTP 伺服器中繼資料、進度、sha512、重新導向與 GitHub Releases 302 模擬）、封裝 `app-update.yml` 的 GitHub provider 解析與舊 x570 URL 遷移、release 設定與 GitHub Actions workflow 靜態驗證、Docker 設定靜態檢查與 Docker 映像產生器測試。
 - **E2E（`tests/e2e/run-e2e.mjs`）**：使用 Playwright 的 `_electron` 驅動**實際建置後的 Electron 應用程式**，啟動參數為 `--no-sandbox --ozone-platform=headless --disable-gpu`，不需要 X display 或 Xvfb。E2E 會先啟動：
   - 真實 FastAPI/PyTorch 後端（`uvicorn backend.server.app:app`，隨機 port、`MIA_BACKEND_API_TOKEN`、`MIA_BACKEND_UPDATES_DIR` 指向測試用 updates 目錄）；
   - 透過後端 `/updates` 託管 `latest-linux.yml` 與假 AppImage（版本與目前 App 相同／9.9.9）；
   - 真實 `.venv` Python/MNE EEG sidecar。
 
-  並驗證：視窗標題與最小尺寸 1024×640、`window.mia` 凍結且無 `require`/`process`/`module`、四區版面順序與無重疊、頂部全域 fuzzy 搜尋與專案文件檔名結果、DevTools 由選單開啟且無 Inspect 按鈕、右上角側欄切換按鈕與 side pane 收合／Ctrl+B／重載保存、DICOM 匯入（摘要、canvas 像素、HUD、窗寬重設、多幀按鈕與方向鍵、缺漏欄位「未知」、無像素 SR、RGB 彩色）、EEG 本機波形與 PSD／時間軸／事件／通道可見性、**遠端後端設定與 EEG 遠端分析（Pz 主頻率約 10 Hz）**、**無頂部 `<header>`、底部狀態列無工具列按鈕、工作台右上角側欄切換按鈕**、**說明選單檢查更新（自動由後端 URL 推導 x570 `/updates`，未手動設定來源）→ 已是最新版本 → 上傳新版本中繼資料後重新載入模擬下次啟動 → 啟動靜默檢查自動提示發現新版本 → 從 x570 `/updates` 下載 → 下載完成重新啟動提示**、首頁最近項目、關閉後 EEG sidecar 清理，以及 `mia-settings.json`／`mia-backend.json`（Token 非明文）／`updates/` 下載檔持久化（未手動覆蓋時不產生 `mia-update.json`）。E2E 以本機 FastAPI 後端 `/updates` 模擬更新來源；GitHub `app-update.yml` 解析與 `releases/latest/download` 302 中繼資料重新導向由單元測試涵蓋。
+  並驗證：視窗標題與最小尺寸 1024×640、`window.mia` 凍結且無 `require`/`process`/`module`、四區版面順序與無重疊、頂部全域 fuzzy 搜尋與專案文件檔名結果、DevTools 由選單開啟且無 Inspect 按鈕、右上角側欄切換按鈕與 side pane 收合／Ctrl+B／重載保存、**PyTorch nav／aside 製作記錄／main 原始碼語法高亮／右側模型概要與主題切換**、DICOM 匯入（摘要、canvas 像素、HUD、窗寬重設、多幀按鈕與方向鍵、缺漏欄位「未知」、無像素 SR、RGB 彩色）、EEG 本機波形與 PSD／時間軸／事件／通道可見性、**EEG 分析工作台（Filter＋Average Reference、排除通道、Preview 非正式結果、正式 Run 進度與完成、結果載入 Viewer 保留原始檔、前後波形比較、Manifest 摘要、衍生 FIF／Manifest 匯出）**、**遠端後端設定與 EEG 遠端分析（Pz 主頻率約 10 Hz）**、**無頂部 `<header>`、底部狀態列無工具列按鈕、工作台右上角側欄切換按鈕**、**說明選單檢查更新（自動由後端 URL 推導 x570 `/updates`，未手動設定來源）→ 已是最新版本 → 上傳新版本中繼資料後重新載入模擬下次啟動 → 啟動靜默檢查自動提示發現新版本 → 從 x570 `/updates` 下載 → 下載完成重新啟動提示**、首頁最近項目、關閉後 EEG sidecar／本機串流 FastAPI／EEG 分析 worker 清理，以及 `mia-settings.json`／`mia-backend.json`（Token 非明文）／`updates/` 下載檔持久化（未手動覆蓋時不產生 `mia-update.json`）。E2E 以本機 FastAPI 後端 `/updates` 模擬更新來源；GitHub `app-update.yml` 解析與 `releases/latest/download` 302 中繼資料重新導向由單元測試涵蓋。
 - 若環境沒有 `.venv` 或 backend 相依套件，E2E 的 EEG 與遠端後端區段會失敗；請先依「安裝」章節建立 `.venv` 並安裝 `requirements.txt` 與 `requirements-server.txt`。在無頭環境下本專案實測可直接以 headless ozone 執行 Electron，無需替代方案。
-- **打包驗證**：`npx electron-builder --dir` 產生 `dist/linux-unpacked/`（包含 `resources/app.asar`、`resources/backend/eeg_service.py`、`resources/backend/requirements.txt` 與 `app.asar.unpacked/node_modules/dcmjs-imaging/build/dcmjs-native-codecs.wasm`）；封裝後的執行檔亦可於 headless ozone 啟動並完成首頁 hydration（`app.isPackaged === true`）。
+- **打包驗證**：`npx electron-builder --dir` 產生 `dist/linux-unpacked/`（包含 `resources/app.asar`、`resources/backend/eeg_service.py`、`resources/backend/requirements.txt`、`resources/backend/streaming/`、`resources/backend/eeg_analysis/`、`resources/backend/training/`、`resources/models/` 與 `app.asar.unpacked/node_modules/dcmjs-imaging/build/dcmjs-native-codecs.wasm`）；封裝後的執行檔亦可於 headless ozone 啟動並完成首頁 hydration（`app.isPackaged === true`）。
 
 ## 快速鍵與操作
 
@@ -371,8 +375,9 @@ npx electron-builder --dir
 | 關於 MIA Workstation | 「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）。 |
 | 調整 aside／side pane 寬度 | 拖曳分隔線、聚焦分隔線後 `←`/`→`（每次 16px，`Home`/`End` 至最小/最大）、雙擊重設預設寬度（aside 260px、side pane 296px）。 |
 | DICOM 多幀切換 | 檢視器聚焦時 `←`/`→`，或工具列上一幀／下一幀／幀滑桿。 |
-| EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；波形畫布可左右拖曳平移；工具列可調視窗長度（0.25–60 秒，短錄製仍可在 0.25 秒至錄製長度間縮放）、振幅刻度與時間位置。 |
-| 開啟檔案 | 「檔案」選單（開啟 DICOM 檔案…／開啟 DICOM 資料夾…／開啟 EEG 檔案…）、空狀態按鈕、aside 按鈕或拖放；EEG 檔案選擇對話框預設開啟 T0 合成 EEG 所在目錄（不存在時退回資料根目錄）；EEG 模組的「從資料庫選擇」大型對話框以上方資料來源／種類按鈕篩選，下方左側項目清單與右側即時預覽，可開啟本機資料庫資料並切換至對應模組。 |
+| DICOM Waveform 時間軸 | 波形 viewer 聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放、`Home`/`End` 跳至開頭／結尾；波形畫布可左右拖曳平移；拖曳任兩列之間的邊界或使用「通道列高」滑桿可同步調整所有通道列高（28–180px）；工具列可調視窗長度（0.25–60 秒）、時間位置、振幅刻度與 annotation 跳轉。 |
+| EEG 時間軸 | 檢視器聚焦時 `←`/`→` 平移 10% 視窗、`+`/`-` 縮放；波形畫布可左右拖曳平移；拖曳任兩列之間的邊界或使用「通道列高」滑桿可同步調整所有通道列高（24–160px）；工具列可調視窗長度（0.25–60 秒，短錄製仍可在 0.25 秒至錄製長度間縮放）、振幅刻度與時間位置。 |
+| 開啟檔案 | 「檔案」選單（開啟 DICOM 檔案…／開啟 DICOM 資料夾…／開啟 EEG 檔案…）、空狀態按鈕、aside 按鈕或拖放；EEG 檔案選擇對話框預設開啟 T0 合成 EEG 所在目錄（不存在時退回資料根目錄）；EEG 模組的「從資料庫選擇」大型對話框以上方資料來源／種類按鈕篩選，下方左側項目清單與右側即時預覽，可開啟本機資料庫資料並切換至對應模組。使用者主動開啟 EEG 檔案成功後（含多檔部分成功）統一切回 EEG 工作台「檔案檢視」頁籤；取消或全部失敗維持原頁籤，資料庫預覽與分析結果載入不切換工作台頁籤。 |
 
 ## EEG 格式與引擎
 
@@ -383,6 +388,19 @@ npx electron-builder --dir
 - 異常結束：主程序自動重啟（退避 300ms / 1s / 3s，60 秒內最多 3 次），介面狀態依序反映「重新連線中 → 就緒」或「不可用」。
 - 關閉應用程式時會送出 `shutdown` 並確保終止子程序，不遺留孤兒行程。
 - 設定（設定頁 →「EEG 引擎」）：Python 解譯器路徑（留空自動解析）、目前引擎狀態與解析來源、MNE/Python 版本、「測試引擎」以已儲存的設定做一次性探測、儲存新路徑時若引擎執行中會自動重啟。
+
+
+### EEG 分析基礎（Filter／Average Reference／Preview／Run）
+
+- **Recipe**：`EegAnalysisRecipe` 固定欄位（`schema_version=1`、`operator_catalog_version="eeg-analysis-foundation-1"`、`input`、`excluded_channels`、非空有序 `steps`）；只允許 `filter`（`op_version="1"`）與 `average_reference`（`op_version="1"`）。`recipe_sha256` 只由 Python `backend/eeg_analysis/recipe.py` 以 UTF-8、Unicode NFC、key 排序、無多餘空白、schema 預設值展開、`-0.0→0.0`、`excluded_channels` 去重排序且保留 steps 順序的 canonical JSON 計算；Main／renderer 不自行計算。嚴格 JSON 解析拒絕重複 key 與非有限數。
+- **處理語意**：來源唯讀、所有運算在 `raw.copy()`；MNE offline zero-phase FIR（`phase="zero"`）；Filter 只套用於未排除 EEG 通道，excluded 與非 EEG（stim／misc 等）保持原值；Average Reference 僅使用未排除 EEG 通道計算算術平均並只扣除 participating，excluded／非 EEG 不參與，不做內插或 bipolar。來源開始與完成前各核對 SHA-256，中途變更回 `INPUT_CHANGED_DURING_RUN`，清理 staging、不發布、不寫 completed audit。
+- **Preview 與正式 Run 分離**：Preview 為非正式（`formal=false`）短生命週期操作，依 filter resolved 參數與 sampling frequency 計算前後 padding samples（非固定秒數），讀取目標區間＋buffer、處理後裁切，回傳 `target_range`／`read_range`／`padding_before_samples`／`padding_after_samples`／`boundary_limited`／`recipe_sha256`／`input_sha256`，不寫正式 Run store／Manifest／歷史／完成 audit。正式 Run 處理完整錄製，於 Main 指定 per-run staging 寫出 `derived.fif`（MNE `fmt="double"`）與最後寫入的 `manifest.json`，重新載入驗證通過後由 Main 以同檔案系統 atomic rename 發布至 `runs/<run_id>/`。
+- **數值容差**：FIF 重新載入 vs 計算結果 `max |diff| ≤ 1e-3 µV`（NaN/Inf 位置一致；通道名稱／順序／型別／單位與 sfreq 完全一致）；相同輸入／Recipe／環境重跑 `≤ 1e-4 µV`；Preview vs 正式 Run 裁切 `≤ 1e-4 µV`；annotations count/description 完全一致且 onset/duration 誤差 `≤ 1e-6 s`；events sample index 與 stim 整數 event code 完全一致（零容差）。約 100 mV 大直流偏移測試涵蓋 double FIF 精度。
+- **Job／Worker／唯一發布權**：狀態 `queued → running → publishing → completed | failed`（含 `cancelling → cancelled`）；FIFO、一次至多一正式 active worker；預設逾時 300000 ms 可覆寫；Main 以 explicit `JobDecisionLock` 序列化取消與發布決策，進入 `publishing` 前最後檢查取消並同步 atomic rename（其間無 await／計時器／Promise 邊界）；`publishing` 或已完成後的晚到取消被拒絕並保留輸出。Worker 為獨立 Python 子程序（`python -u -m backend.eeg_analysis.worker`），JSON Lines over stdio，stderr 結構化日誌，無網路；獨立 stdin EOF 監控執行緒於父程序消失／stdin 關閉 1 秒內中止、不發布並退出；POSIX 以程序群組 SIGTERM→SIGKILL、Windows 以 `taskkill /T /F`（或等效 Job Object）終止。
+- **Staging／復原／Audit**：runtime 目錄位於 `<dataRoot>/eeg-analysis/staging/<run_id>/`（含 owner pid／程序識別／lock，manifest 最後寫入）與 `<dataRoot>/eeg-analysis/runs/<run_id>/`；啟動清理只移除可確認無存活 worker 的殘留 staging、保留 active staging；`runs/` 中 manifest 與 artifacts 驗證通過但缺 completed audit 時，依 manifest 冪等補記 `recovered: true`（以 run_id／manifest_sha256 去重）且不改 Run 檔。Audit 沿用 `<dataRoot>/audit/audit-YYYY-MM.jsonl` append-only JSONL（`eeg_analysis_job_created`／`completed`／`failed`／`cancelled`／`timeout`／`staging_cleaned`），payload 不含樣本、PHI 原值、annotation 原文、secrets 或完整路徑。
+- **治理與分類**：已治理資料集經既有 `GovernanceService` gate／manifest／approval／license／lockfile／`read_for_use`／SHA-256 驗證；失敗拒絕且不建 staging。本機未治理檔衍生 Manifest 預設最嚴格 `source_unverified`／`local_only`／`approved_for=null`／`remote_transfer_allowed=false`／`redistribution_allowed=false`，不捏造核准；已治理來源衍生不放寬 approval／license／privacy classification。
+- **IPC／封裝**：`src/shared/channels.ts` 新增凍結 `eegAnalysis*` allowlist，`window.mia.eegAnalysis` 僅暴露固定方法（runtime status、source info、preview、startJob、cancelJob、listJobs/getJob/retryJob、listRuns/getRun、loadResult、exportResult、onJobEvent），無任意 URL／Token／spawn／通用 invoke；renderer 無直接 Python／網路能力，CSP 維持 `connect-src 'self'`。`electron-builder.yml` `extraResources` 納入完整 `backend/eeg_analysis/`但不打包 Python／`.venv`；缺少 Python 或 MNE／NumPy／SciPy 時顯示錯誤與指引、不啟動 worker／埠，既有離線 EEG Viewer／PSD 仍正常。
+- **已知限制**：第一階段僅連續原始 EEG 的 offline Filter 與 Average Reference；不含壞通道偵測／內插／bipolar／montage／resample／Epochs／ERP／PSD／TFR／ICA／Connectivity／Source Localization／即時因果濾波；Preview 邊界不足以 `boundary_limited` 明示；封裝版仍依賴使用者本機 Python 環境。後續 roadmap（各自獨立 change）：`add-eeg-channel-tools`、`add-eeg-resample-export`、`add-eeg-epochs-erp`、`add-eeg-spectral-topography`、`add-eeg-ica-artifacts`、`add-eeg-advanced-analysis`、`add-eeg-source-localization`、`add-causal-eeg-preprocessing`、SNIRF/fNIRS 等。
 
 ## PACS 設定與限制
 
@@ -415,18 +433,25 @@ npx electron-builder --dir
 ```text
 backend/                 Python 後端與 EEG sidecar
   eeg_service.py         本機 MNE sidecar（stdio JSON Lines）
-  server/                遠端 FastAPI + PyTorch 後端（app.py 含 /updates 託管、analysis.py、__main__.py）
+  eeg_analysis/          分析 Recipe／operator catalog／RunManifest／MNE 處理引擎／Preview／Run／worker
+  pytorch_models/        PyTorch 模型目錄 registry／CLI（scaffold、validate、list、source）
+  pytorch_workbench/     原始碼安全檢查、真實 EEG 資料集切分、背景訓練／驗收 worker、指標與比較報表
+  server/                遠端 FastAPI + PyTorch 後端（app.py 含 /updates 託管、analysis.py、pytorch_models.py、__main__.py）
+  training/              EEGNet baseline 與前處理（models/eegnet manifest 的原始碼來源）
   tests/test_server.py   後端 pytest
+  tests/test_pytorch_models.py PyTorch 模型目錄、CLI 與 API 測試
+  tests/test_pytorch_workbench.py 後端訓練／實際 EEG 驗收／歷史比較 API 與 worker 測試
   Dockerfile              CUDA PyTorch runtime 映像
   requirements.txt       sidecar 相依（mne、numpy）
   requirements-server.txt 遠端後端相依（fastapi、uvicorn、python-multipart、mne、numpy、torch）
+models/                  PyTorch 模型目錄契約（models/<model-id>/model.json、原始碼、records.json；含 eegnet 範例與 README）
 updates/                 x570 選用自架更新檔目錄（README.md；安裝檔上傳於此，容器唯讀掛載；正式來源為 GitHub Releases）
 .github/workflows/release-macos.yml  GitHub Actions：v* 標籤／手動觸發建置並發佈 macOS arm64 GitHub Release
 docker-compose.yml       x570 GPU 後端（NVIDIA reservation、healthcheck、volume、updates 掛載）
 docker-compose.dev.yml   開發 override（backend 原始碼掛載、--reload）
 .dockerignore            Docker build context 排除清單
 scripts/                 DICOM / EEG 測試 fixtures 產生器、install-docker-x570.sh（Docker CE + NVIDIA runtime 安裝）
-src/shared/              共用型別、IPC channel 白名單、驗證、版面計算、CSP、錯誤 Result
+src/shared/              共用型別、IPC channel 白名單、驗證、版面計算、CSP、錯誤 Result、VS Code 主題解析與 Python 語法 tokenizer（code-theme.ts）
 src/main/                Electron 主程序
   index.ts               視窗生命週期、單一實例、CSP、導航守衛、選單、服務組裝
   window.ts / devtools.ts / context-menu.ts / menu-template.ts / menu.ts / security.ts
@@ -434,6 +459,8 @@ src/main/                Electron 主程序
   dicom/                  parse / render / import / service（dcmjs-imaging、dicom-parser）
   pacs/                   profiles / http / dicomweb / dimse / service
   eeg/                    interpreter / engine（子程序與重啟退避）/ service
+  analysis/               runtime checker／worker executor／JobManager（FIFO／狀態機／唯一發布權）／RunStore／audit／service
+  pytorch/service.ts      PyTorch 模型目錄掃描、原始碼安全讀取與 VS Code 主題檔載入（IPC 暴露）
   backend/                config-store（mia-backend.json）/ service（FastAPI client、multipart）
   update/                 config-store（mia-update.json）/ semver / manual-engine / electron-engine / update-service
   openspec/service.ts     OpenSpec change 讀取、人工驗收文件狀態、tasks 樂觀鎖、validate／archive CLI 整合
@@ -441,25 +468,26 @@ src/main/                Electron 主程序
 src/preload/             contextBridge 凍結橋接（bridge.ts 可單獨測試）
 src/renderer/            React 工作台
   src/App.tsx            nav / aside / main / side pane 外殼
-  src/components/        NavRail、Resizer、DicomViewer、MetadataPanel、UpdateDialog、StatusBar（底部工具列）、Toasts…
-  src/modules/           Home、DICOM、PACS、EEG、OpenSpec、驗收（Acceptance）、Settings（含 BackendSettings）及其 aside / side pane
-  src/store/             zustand stores（app、layout、dicom、pacs、eeg、engine、openspec、acceptance、settings form、backend form、update）
-  src/lib/               DICOM/eeg 繪製、格式化工具
+  src/components/        NavRail、Resizer、DicomViewer、DicomWaveformViewer、MetadataPanel、UpdateDialog、StatusBar（底部工具列）、Toasts…
+  src/modules/           Home、DICOM、PACS、EEG（Viewer／EegAnalysisWorkbench）、PyTorch（Aside／Module／CodeViewer／EditView／TrainingView／AcceptanceView／SidePane）、OpenSpec、驗收（Acceptance）、Settings（含 BackendSettings、PyTorch 主題設定）及其 aside / side pane
+  src/store/             zustand stores（app、layout、dicom、pacs、eeg、engine、eeg-analysis、pytorch、openspec、acceptance、settings form、backend form、update）
+  src/lib/               DICOM／DICOM Waveform／eeg 繪製、PyTorch 格式化、格式化工具
+  src/shared/code-theme.ts VS Code 主題 JSONC 解析／scope 匹配與 Python tokenizer（無第三方相依）
   src/styles.css         深色主題與 :focus-visible 高對比焦點樣式
 tests/
-  unit/                  純函式與主程序單元測試（含 update-*、docker-config、backend-config、remote service）
-  integration/           DICOM 匯入、PACS mock 伺服器、EEG sidecar／IPC、真實 FastAPI 後端整合
-  renderer/              渲染端 store 與元件測試（jsdom + Testing Library；含 backend、update）
+  unit/                  純函式與主程序單元測試（含 update-*、docker-config、backend-config、remote service、eeg-analysis-service）
+  integration/           DICOM 匯入、PACS mock 伺服器、EEG sidecar／IPC、真實 FastAPI 後端、EEG 分析 worker／MNE 整合
+  renderer/              渲染端 store 與元件測試（jsdom + Testing Library；含 backend、update、eeg-analysis）
   e2e/run-e2e.mjs        Playwright Electron headless E2E（含真實後端與靜態更新伺服器）
   fixtures/              DICOM 與 EEG 測試檔
 openspec/                OpenSpec 主規格、變更規劃與歸檔
-electron-builder.yml     一般打包設定（extraResources 包含 backend/eeg_service.py）
+electron-builder.yml     一般打包設定（extraResources 包含 backend/eeg_service.py、backend/streaming、backend/eeg_analysis、backend/training、models，不含 Python／.venv）
 electron-builder.release.yml release 設定（GitHub publish provider、releaseType: release）
 ```
 
 ## 打包注意事項
 
-- `electron-builder.yml` 會將 `out/**` 與 production dependencies 打入 `app.asar`，將 `backend/eeg_service.py`、`backend/requirements.txt` 以 `extraResources` 複製到 `resources/backend/`，並將 `dcmjs-imaging` 的 WASM 解碼器列入 `asarUnpack`。
-- 封裝後的應用程式**不內嵌 Python、MNE 或 PyTorch**：本機 EEG 引擎仍需使用者安裝 Python 3 與 `mne`（可於設定頁指定 Python 路徑，或讓應用程式自動解析 `.venv`／`MIA_PYTHON`／`PATH`）；遠端 GPU 分析則由 x570 容器提供。封裝模式下 EEG 引擎腳本路徑為 `process.resourcesPath/backend/eeg_service.py`，可用 `MIA_EEG_SCRIPT` 覆寫（開發用）。
+- `electron-builder.yml` 會將 `out/**` 與 production dependencies 打入 `app.asar`，將 `backend/eeg_service.py`、`backend/requirements.txt`、`backend/streaming/`、`backend/eeg_analysis/`、`backend/training/` 與 `models/` 以 `extraResources` 複製到 `resources/`（PyTorch 模組可讀取 `models/eegnet` 與其原始碼），並將 `dcmjs-imaging` 的 WASM 解碼器列入 `asarUnpack`。
+- 封裝後的應用程式**不內嵌 Python、MNE 或 PyTorch**：本機 EEG Viewer 與分析工作台仍需使用者安裝 Python 3 與 `mne`／`numpy`／`scipy`（Matplotlib 為 MNE 相依，僅記錄 metadata 不直接 import）；可於設定頁指定 Python 路徑，或由應用程式依序解析 `.venv`／`MIA_PYTHON`／專案或工作區 `.venv`／`PATH`。缺少時分析工作台顯示原因與指引並停用分析、不啟動 worker／埠，既有離線 Viewer／PSD 仍可用；遠端 GPU 分析由 x570 容器提供。封裝模式下 EEG 引擎腳本路徑為 `process.resourcesPath/backend/eeg_service.py`，分析 worker 模組位於 `resources/backend/eeg_analysis/`。
 - 更新發佈使用 `electron-builder.release.yml`（`provider: github`、`releaseType: release`；由 `package.json` `repository` 或 git `origin` 解析 owner/repo 並寫入 `resources/app-update.yml`，同時產生 `latest*.yml`）；GitHub Actions `.github/workflows/release-macos.yml` 於版本標籤自動建置並上傳 GitHub Release。可選用 `MIA_UPDATE_FEED_URL` 或對話框 URL 指向自架 generic 靜態來源（例如 x570 `/updates`）。未簽章 macOS 僅支援手動引導下載，簽章／公證需 Apple Developer 憑證。
 - 密鑰儲存依賴各平台 Electron `safeStorage`（Linux 若無 Keyring 後端會退回明文並於介面提示弱儲存）。

@@ -86,6 +86,7 @@ describe('workbench shell & layout', () => {
       '資料下載',
       '資料庫',
       'EEG',
+      'PyTorch',
       '帳號登入',
       '設定'
     ])
@@ -98,6 +99,31 @@ describe('workbench shell & layout', () => {
     await waitFor(() => expect(mia.api.settings.get).toHaveBeenCalled())
   })
 
+  it('keeps the EEG nav button label while describing the switched workbench tooltip', async () => {
+    expect(NAV_MODULES.find((module) => module.id === 'eeg')).toEqual({
+      id: 'eeg',
+      label: 'EEG',
+      description: 'EEG：檔案檢視、即時串流（模擬資料）與分析功能'
+    })
+    const mia = createMockMia()
+    installMia(mia.api)
+    await renderHydrated()
+    const nav = screen.getByRole('navigation', { name: '模組導覽' })
+    const eegButton = nav.querySelector('button[aria-label="EEG"]') as HTMLButtonElement
+    expect(eegButton).toBeInTheDocument()
+    expect(eegButton).toHaveAttribute('draggable', 'true')
+    vi.useFakeTimers()
+    fireEvent.mouseEnter(eegButton)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'EEG：檔案檢視、即時串流（模擬資料）與分析功能'
+    )
+    fireEvent.mouseLeave(eegButton)
+    vi.useRealTimers()
+  })
+
   it('shows nav button tooltips after a 100ms delay with each page description', async () => {
     const mia = createMockMia()
     installMia(mia.api)
@@ -105,7 +131,7 @@ describe('workbench shell & layout', () => {
 
     expect(NAV_TOOLTIP_DELAY_MS).toBe(100)
     const nav = screen.getByRole('navigation', { name: '模組導覽' })
-    expect(NAV_MODULES).toHaveLength(9)
+    expect(NAV_MODULES).toHaveLength(10)
     for (const module of NAV_MODULES) {
       const button = within(nav).getByRole('button', { name: module.label })
       expect(button).not.toHaveAttribute('title')
@@ -261,6 +287,7 @@ describe('workbench shell & layout', () => {
       'PACS',
       '資料下載',
       '資料庫',
+      'PyTorch',
       '帳號登入',
       '設定'
     ])
@@ -270,7 +297,7 @@ describe('workbench shell & layout', () => {
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'openspec', 'acceptance', 'home', 'dicom', 'pacs', 'downloads', 'library', 'settings']
+          navOrder: ['eeg', 'openspec', 'acceptance', 'home', 'dicom', 'pacs', 'downloads', 'library', 'pytorch', 'settings']
         }
       })
     )
@@ -293,13 +320,14 @@ describe('workbench shell & layout', () => {
       'OpenSpec',
       '資料下載',
       '資料庫',
+      'PyTorch',
       '帳號登入',
       '設定'
     ])
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'acceptance', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'settings']
+          navOrder: ['eeg', 'acceptance', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'pytorch', 'settings']
         }
       })
     )
@@ -313,7 +341,7 @@ describe('workbench shell & layout', () => {
       within(reloadedNav)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['EEG', '驗收', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', '帳號登入', '設定'])
+    ).toEqual(['EEG', '驗收', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', 'PyTorch', '帳號登入', '設定'])
   })
 
   it('has no top header or bottom toolbar and places the side pane toggle at the window top-right', async () => {

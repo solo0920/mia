@@ -10,7 +10,13 @@ import { recordRecent, useAppStore } from './app-store'
 import { useEngineStore } from './engine-store'
 
 export const EEG_AMPLITUDE_OPTIONS = [10, 20, 50, 100, 200, 500]
+export const EEG_AMPLITUDE_MIN = 10
+export const EEG_AMPLITUDE_MAX = 500
+export const EEG_AMPLITUDE_STEP = 10
 export const EEG_DEFAULT_AMPLITUDE = 20
+export const EEG_MIN_ROW_HEIGHT = 24
+export const EEG_MAX_ROW_HEIGHT = 160
+export const EEG_DEFAULT_ROW_HEIGHT = 64
 export const EEG_MIN_WINDOW_SEC = 0.25
 export const EEG_MAX_WINDOW_SEC = 60
 
@@ -43,6 +49,8 @@ export interface EegState {
   t0: number
   windowSec: number
   amplitudeUv: number
+  /** Vertical height of every visible channel row in the waveform canvas. */
+  rowHeight: number
 
   signal: EegSignalResult | null
   signalLoading: boolean
@@ -64,12 +72,14 @@ export interface EegState {
   openViaDialog(): Promise<void>
   loadPath(path: string): Promise<boolean>
   loadPaths(paths: string[]): Promise<void>
+  registerFile(meta: EegMetadata, activate?: boolean): void
   selectFile(fileId: string): void
   toggleChannel(name: string): void
   showAllChannels(): void
   hideAllChannels(): void
   selectChannel(name: string): void
   setAmplitudeUv(value: number): void
+  setRowHeight(value: number): void
   setT0(value: number): void
   setWindowSec(value: number): void
   pan(deltaSec: number): void
@@ -116,6 +126,7 @@ export const useEegStore = create<EegState>((set, get) => ({
   t0: 0,
   windowSec: 10,
   amplitudeUv: EEG_DEFAULT_AMPLITUDE,
+  rowHeight: EEG_DEFAULT_ROW_HEIGHT,
   signal: null,
   signalLoading: false,
   signalError: null,
@@ -142,15 +153,8 @@ export const useEegStore = create<EegState>((set, get) => ({
   },
 
   async openViaDialog() {
-    const mia = getMia()
-    if (!mia) return
-    const res = await mia.eeg.pickFile()
-    if (!res.ok) {
-      set({ openError: res.error.message })
-      return
-    }
-    if (!res.data) return
-    await get().loadPath(res.data.path)
+    const { openEegForViewing } = await import('./eeg-workbench-store')
+    await openEegForViewing({ kind: 'dialog' })
   },
 
   async loadPath(path) {
@@ -189,6 +193,21 @@ export const useEegStore = create<EegState>((set, get) => ({
     void recordRecent('eeg', meta.name, meta.path)
     void get().requestPsd()
     return true
+  },
+
+  registerFile(meta, activate = true) {
+    const current = get()
+    const existingIndex = current.files.findIndex((f) => f.path === meta.path || f.fileId === meta.fileId)
+    const files = [...current.files]
+    if (existingIndex >= 0) files[existingIndex] = { ...files[existingIndex], ...meta }
+    else files.push(meta)
+    if (!activate) {
+      set({ files })
+      return
+    }
+    const view = initialViewFor(meta, current.amplitudeUv)
+    set({ files, ...view, openError: null })
+    void get().requestPsd()
   },
 
   async loadPaths(paths) {
@@ -237,6 +256,16 @@ export const useEegStore = create<EegState>((set, get) => ({
   setAmplitudeUv(value) {
     if (!Number.isFinite(value) || value <= 0) return
     set({ amplitudeUv: Math.min(10000, Math.max(1, value)) })
+  },
+
+  setRowHeight(value) {
+    if (!Number.isFinite(value)) return
+    set({
+      rowHeight: Math.min(
+        EEG_MAX_ROW_HEIGHT,
+        Math.max(EEG_MIN_ROW_HEIGHT, Math.round(value))
+      )
+    })
   },
 
   setT0(value) {
@@ -387,6 +416,7 @@ export function resetEegStoreForTests(): void {
     t0: 0,
     windowSec: 10,
     amplitudeUv: EEG_DEFAULT_AMPLITUDE,
+    rowHeight: EEG_DEFAULT_ROW_HEIGHT,
     signal: null,
     signalLoading: false,
     signalError: null,

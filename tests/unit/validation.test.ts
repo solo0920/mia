@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  validateAnalysisCancelJobRequest,
+  validateAnalysisErrorPayload,
+  validateAnalysisJob,
+  validateAnalysisJobEvent,
+  validateAnalysisPreviewRequest,
+  validateAnalysisPreviewResult,
+  validateAnalysisRecipeShape,
+  validateAnalysisRunManifest,
+  validateAnalysisStartJobRequest,
+  sanitizeAnalysisMessage,
   validateDicomRenderRequest,
   validateEegSignalRequest,
   validateGoogleAuthConfigInput,
@@ -47,13 +57,13 @@ describe('validateSettingsUpdate', () => {
   })
 
   it('validates navOrder as a full permutation of module ids', () => {
-    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance']
+    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance', 'pytorch']
     const res = validateSettingsUpdate({ ui: { navOrder: order } })
     expect(res.ok).toBe(true)
     if (res.ok) expect(res.value.ui?.navOrder).toEqual(order)
     expect(validateSettingsUpdate({ ui: { navOrder: ['home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 8), 'home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 8), 'bogus'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'home'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'bogus'] } }).ok).toBe(false)
   })
 })
 
@@ -194,5 +204,112 @@ describe('request validators', () => {
     expect(validatePacsQuery({ studyDateFrom: '2024-01-01' }).ok).toBe(false)
     expect(validatePacsQuery({ studyDateFrom: '20241231', studyDateTo: '20240101' }).ok).toBe(false)
     expect(validatePacsQuery({ unknown: 'x' }).ok).toBe(false)
+  })
+})
+
+describe('analysis schema validation', () => {
+  const recipe = {
+    schema_version: 1,
+    operator_catalog_version: 'eeg-analysis-foundation-1',
+    input: { sha256: 'a'.repeat(64), format: 'EDF' },
+    excluded_channels: ['Cz'],
+    steps: [
+      {
+        id: 'step-1',
+        op: 'filter',
+        op_version: '1',
+        params: { high_pass_hz: 1, low_pass_hz: 40, notch_hz: [60] }
+      },
+      { id: 'step-2', op: 'average_reference', op_version: '1', params: {} }
+    ]
+  }
+
+  it('validates Recipe and rejects unknown operator/filter errors', () => {
+    expect(validateAnalysisRecipeShape(recipe).ok).toBe(true)
+    expect(validateAnalysisRecipeShape({ ...recipe, extra: true }).ok).toBe(false)
+    const badOp = JSON.parse(JSON.stringify(recipe))
+    badOp.steps[0].op = 'resample'
+    expect(validateAnalysisRecipeShape(badOp).ok).toBe(false)
+    const badFreq = JSON.parse(JSON.stringify(recipe))
+    badFreq.steps[0].params.high_pass_hz = 50
+    expect(validateAnalysisRecipeShape(badFreq).ok).toBe(false)
+    const nanFreq = JSON.parse(JSON.stringify(recipe))
+    nanFreq.steps[0].params.high_pass_hz = Number.NaN
+    expect(validateAnalysisRecipeShape(nanFreq).ok).toBe(false)
+  })
+
+  it('validates preview/start/cancel requests', () => {
+    expect(
+      validateAnalysisPreviewRequest({
+        sourcePath: '/tmp/a.edf',
+        recipe,
+        targetRange: { t0: 0, t1: 1 }
+      }).ok
+    ).toBe(true)
+    expect(
+      validateAnalysisPreviewRequest({ sourcePath: '/tmp/a.edf', recipe, targetRange: { t0: 2, t1: 1 } }).ok
+    ).toBe(false)
+    expect(
+      validateAnalysisStartJobRequest({ sourcePath: '/tmp/a.edf', recipe, timeoutMs: 1000 }).ok
+    ).toBe(true)
+    expect(
+      validateAnalysisStartJobRequest({ sourcePath: '/tmp/a.edf', recipe, retryOf: '../bad' }).ok
+    ).toBe(false)
+    expect(validateAnalysisCancelJobRequest({ jobId: 'job-1' }).ok).toBe(true)
+    expect(validateAnalysisCancelJobRequest({ jobId: '../bad' }).ok).toBe(false)
+  })
+
+  it('validates job events, preview results, manifest and error payloads', () => {
+    const job = {
+      jobId: 'job-1',
+      runId: 'run-1',
+      status: 'queued',
+      retryOf: null,
+      sourcePath: '/tmp/a.edf',
+      recipe,
+      recipeSha256: null,
+      inputSha256: 'a'.repeat(64),
+      progress: { phase: 'queued', percent: 0 },
+      createdAt: '2026-12-21T00:00:00Z',
+      startedAt: null,
+      finishedAt: null,
+      updatedAt: '2026-12-21T00:00:00Z',
+      durationMs: null,
+      error: null,
+      manifest: null,
+      manifestSha256: null,
+      artifacts: [],
+      stagedDir: null,
+      publishedRunId: null
+    }
+    expect(validateAnalysisJob(job).ok).toBe(true)
+    expect(validateAnalysisJob({ ...job, status: 'bogus' }).ok).toBe(false)
+    expect(validateAnalysisJobEvent({ type: 'job', job }).ok).toBe(true)
+    expect(validateAnalysisJobEvent({ type: 'other', job }).ok).toBe(false)
+    expect(
+      validateAnalysisPreviewResult({
+        kind: 'preview',
+        formal: false,
+        is_formal: false,
+        preview: true,
+        recipe,
+        recipe_sha256: 'b'.repeat(64),
+        input_sha256: 'a'.repeat(64),
+        sfreq: 256,
+        target_range: { t0: 0, t1: 1 },
+        read_range: { t0: 0, t1: 1 },
+        padding_before_samples: 10,
+        padding_after_samples: 10,
+        boundary_limited: false,
+        boundary_sides: [],
+        channels: []
+      }).ok
+    ).toBe(true)
+    expect(validateAnalysisPreviewResult({ kind: 'preview', formal: true }).ok).toBe(false)
+    expect(validateAnalysisRunManifest(null).ok).toBe(false)
+    expect(validateAnalysisErrorPayload({ code: 'INPUT_CHANGED_DURING_RUN', message: 'changed' }).ok).toBe(true)
+    expect(validateAnalysisErrorPayload({ code: '', message: '' }).ok).toBe(false)
+    expect(sanitizeAnalysisMessage('failed /Users/alice/secret.edf token=abc\nstack')).not.toContain('/Users/alice')
+    expect(sanitizeAnalysisMessage('failed /Users/alice/secret.edf token=abc')).not.toContain('abc')
   })
 })

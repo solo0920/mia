@@ -22,6 +22,19 @@ import {
 } from './layout'
 import { isValidNavOrder } from './nav-order'
 
+export {
+  validateAnalysisRecipeShape,
+  validateAnalysisPreviewRequest,
+  validateAnalysisStartJobRequest,
+  validateAnalysisCancelJobRequest,
+  validateAnalysisRunManifest,
+  validateAnalysisPreviewResult,
+  validateAnalysisJob,
+  validateAnalysisJobEvent,
+  validateAnalysisErrorPayload,
+  sanitizeAnalysisMessage
+} from './analysis'
+
 export const PACS_TIMEOUT_MIN = 1000
 export const PACS_TIMEOUT_MAX = 120000
 export const PACS_TIMEOUT_DEFAULT = 10000
@@ -33,6 +46,7 @@ export const MODULES: ModuleId[] = [
   'dicom',
   'pacs',
   'eeg',
+  'pytorch',
   'downloads',
   'library',
   'openspec',

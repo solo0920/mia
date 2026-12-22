@@ -171,6 +171,16 @@ async function triggerAboutFromMenu(app) {
   })
 }
 
+async function triggerOpenEegFromMenu(app) {
+  return app.evaluate(({ Menu }) => {
+    const file = Menu.getApplicationMenu()?.items.find((item) => item.label === '檔案')
+    const openEeg = file?.submenu?.items.find((item) => item.label === '開啟 EEG 檔案…')
+    if (!openEeg || typeof openEeg.click !== 'function') return false
+    openEeg.click()
+    return true
+  })
+}
+
 async function triggerToggleDevToolsFromMenu(app) {
   return app.evaluate(({ Menu }) => {
     const view = Menu.getApplicationMenu()?.items.find((item) => item.label === '檢視')
@@ -223,34 +233,68 @@ function findFiles(root, name) {
   return found
 }
 
-function eegSidecarPids() {
+function processTable() {
   if (process.platform === 'win32') return []
   try {
-    const out = execSync('ps -eo pid=,args=', { encoding: 'utf8' })
+    const out = execSync('ps -eo pid=,ppid=,args=', { encoding: 'utf8' })
     return out
       .split('\n')
       .map((line) => line.trim())
-      .filter((line) => line.includes('backend/eeg_service.py') || line.includes('eeg_service.py'))
-      .map((line) => Number(line.split(/\s+/)[0]))
-      .filter((pid) => Number.isInteger(pid) && pid > 0)
+      .filter(Boolean)
+      .map((line) => {
+        const match = /^(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+        if (!match) return null
+        return { pid: Number(match[1]), ppid: Number(match[2]), args: match[3] }
+      })
+      .filter(Boolean)
   } catch {
     return []
   }
 }
 
-function streamServerPids() {
-  if (process.platform === 'win32') return []
-  try {
-    const out = execSync('ps -eo pid=,args=', { encoding: 'utf8' })
-    return out
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.includes('backend.streaming.server'))
-      .map((line) => Number(line.split(/\s+/)[0]))
-      .filter((pid) => Number.isInteger(pid) && pid > 0)
-  } catch {
-    return []
+function descendantPids(rootPid) {
+  if (!Number.isInteger(rootPid) || rootPid <= 0) return null
+  const table = processTable()
+  const byParent = new Map()
+  for (const entry of table) {
+    const list = byParent.get(entry.ppid) ?? []
+    list.push(entry.pid)
+    byParent.set(entry.ppid, list)
   }
+  const descendants = new Set()
+  const queue = [rootPid]
+  while (queue.length > 0) {
+    const current = queue.shift()
+    for (const child of byParent.get(current) ?? []) {
+      if (!descendants.has(child)) {
+        descendants.add(child)
+        queue.push(child)
+      }
+    }
+  }
+  return descendants
+}
+
+function matchingPids(rootPid, predicate) {
+  if (process.platform === 'win32') return []
+  const descendants = descendantPids(rootPid)
+  return processTable()
+    .filter((entry) => (descendants ? descendants.has(entry.pid) : true))
+    .filter((entry) => predicate(entry.args))
+    .map((entry) => entry.pid)
+    .filter((pid) => Number.isInteger(pid) && pid > 0)
+}
+
+function eegSidecarPids(rootPid) {
+  return matchingPids(rootPid, (args) => args.includes('backend/eeg_service.py') || args.includes('eeg_service.py'))
+}
+
+function streamServerPids(rootPid) {
+  return matchingPids(rootPid, (args) => args.includes('backend.streaming.server'))
+}
+
+function analysisWorkerPids(rootPid) {
+  return matchingPids(rootPid, (args) => args.includes('backend.eeg_analysis.worker'))
 }
 
 const userDataRoot = mkdtempSync(join(tmpdir(), 'mia-e2e-'))
@@ -342,7 +386,11 @@ async function main() {
     frozenDownloads: Object.isFrozen(window.mia.downloads),
     frozenOpenspec: Object.isFrozen(window.mia.openspec),
     frozenEegStream: Object.isFrozen(window.mia.eegStream),
+    frozenEegAnalysis: Object.isFrozen(window.mia.eegAnalysis),
+    frozenPytorch: Object.isFrozen(window.mia.pytorch),
+    pytorchKeys: Object.keys(window.mia.pytorch).sort(),
     eegStreamKeys: Object.keys(window.mia.eegStream).sort(),
+    eegAnalysisKeys: Object.keys(window.mia.eegAnalysis).sort(),
     keys: Object.keys(window.mia).sort()
   }))
   assert.equal(security.require, 'undefined')
@@ -359,6 +407,21 @@ async function main() {
   assert.equal(security.frozenDownloads, true)
   assert.equal(security.frozenOpenspec, true)
   assert.equal(security.frozenEegStream, true)
+  assert.equal(security.frozenEegAnalysis, true)
+  assert.equal(security.frozenPytorch, true)
+  assert.deepEqual(security.pytorchKeys, [
+    'analyzeSource',
+    'comparisonReport',
+    'evaluateModel',
+    'getSource',
+    'importTheme',
+    'listEvaluations',
+    'listTrainingJobs',
+    'overview',
+    'saveSource',
+    'submitTraining',
+    'workbenchContext'
+  ])
   assert.deepEqual(security.eegStreamKeys, [
     'getStatus',
     'onChunk',
@@ -368,6 +431,21 @@ async function main() {
     'setSpeed',
     'start',
     'stop'
+  ])
+  assert.deepEqual(security.eegAnalysisKeys, [
+    'cancelJob',
+    'exportResult',
+    'getJob',
+    'getRun',
+    'getRuntimeStatus',
+    'getSourceInfo',
+    'listJobs',
+    'listRuns',
+    'loadResult',
+    'onJobEvent',
+    'preview',
+    'retryJob',
+    'startJob'
   ])
   assert.deepEqual(security.keys, [
     'account',
@@ -379,10 +457,12 @@ async function main() {
     'dicom',
     'downloads',
     'eeg',
+    'eegAnalysis',
     'eegStream',
     'library',
     'openspec',
     'pacs',
+    'pytorch',
     'settings',
     'sources',
     'update'
@@ -425,7 +505,7 @@ async function main() {
     }
   })
   assert.deepEqual(layout.tags, ['NAV', 'ASIDE', 'MAIN', 'ASIDE'])
-  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', '帳號登入', '設定'])
+  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', 'PyTorch', '帳號登入', '設定'])
   assert.equal(layout.sidePaneLabelled, '右側資訊面板')
   assert.equal(layout.headerCount, 0, 'App 不應有頂部 header')
   assert.equal(layout.searchInputPresent, true, '最上方應有全域搜尋輸入框')
@@ -554,6 +634,42 @@ async function main() {
   )
   pass('Ctrl+B 重新展開並恢復寬度')
 
+  section('PyTorch：模型製作記錄、原始碼高亮與模型概要')
+  await page.locator('nav button[aria-label="PyTorch"]').click()
+  const pytorchModule = page.locator('[data-module="pytorch"]')
+  await pytorchModule.getByRole('heading', { name: 'PyTorch 模型工作台' }).waitFor()
+  const pytorchAside = page.locator('aside.module-aside')
+  await pytorchAside.getByRole('list', { name: '模型製作記錄' }).waitFor({ timeout: 15000 })
+  const pytorchAsideText = await pytorchAside.innerText()
+  assert.ok(pytorchAsideText.includes('EEGNet'))
+  assert.ok(pytorchAsideText.includes('baseline-v1'))
+  const pytorchCode = pytorchModule.getByRole('region', { name: '模型原始碼' })
+  await pytorchCode.waitFor({ timeout: 15000 })
+  const pytorchCodeText = await pytorchCode.innerText()
+  assert.ok(pytorchCodeText.includes('class EEGNet(nn.Module)'))
+  assert.ok((await pytorchCode.locator('[data-token-type="keyword"]').count()) > 0, 'Python 關鍵字應有語法高亮 token')
+  assert.ok((await pytorchCode.locator('[data-token-type="string"]').count()) > 0, 'Python 字串應有語法高亮 token')
+  const pytorchSideText = await page.locator('aside.side-pane').innerText()
+  assert.ok(pytorchSideText.includes('模型概要'))
+  assert.ok(pytorchSideText.includes('EEG 運動想像分類'))
+  assert.ok(pytorchSideText.includes('eegmmidb@1.0.0'))
+  const classLine = pytorchCode.locator('.pytorch-code-line', { hasText: 'class EEGNet(nn.Module):' }).first()
+  await classLine.hover()
+  const blockTooltip = page.getByRole('tooltip')
+  await blockTooltip.waitFor({ timeout: 5000 })
+  assert.ok((await blockTooltip.innerText()).includes('設計意義'))
+  assert.ok((await blockTooltip.innerText()).includes('用途'))
+  const analysisStatus = await pytorchModule.getByRole('status', { name: '原始碼分析狀態' }).innerText()
+  assert.ok(analysisStatus.includes('tooltip'))
+  assert.equal(await pytorchModule.getByRole('combobox', { name: '語法高亮主題' }).count(), 0)
+  await page.locator('nav button[aria-label="設定"]').click()
+  const settingsModule = page.locator('[data-module="settings"]')
+  await page.locator('aside.module-aside').getByRole('button', { name: /^PyTorch 主題/ }).click()
+  await settingsModule.getByRole('combobox', { name: 'PyTorch 語法高亮主題' }).selectOption('vscode-light-plus')
+  await page.locator('nav button[aria-label="PyTorch"]').click()
+  assert.equal(await pytorchCode.getAttribute('data-theme'), 'vscode-light-plus')
+  pass('PyTorch nav／aside 製作記錄／main 原始碼語法高亮／hover tooltip／右側模型概要；主題已移至設定並套用')
+
   section('DICOM：匯入本機檔案、Study/Series 樹、影像與窗寬窗位')
   await app.evaluate(({ dialog }, filePaths) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
@@ -594,6 +710,21 @@ async function main() {
   assert.ok(dicomCanvas.bright > 200, `canvas 應有非黑色像素（${dicomCanvas.bright}）`)
   assert.ok(dicomCanvas.colors > 8, `canvas 應呈現灰階層次（${dicomCanvas.colors} 色）`)
   pass(`影像已繪製於 canvas（64×64，${dicomCanvas.bright} 個亮像素、${dicomCanvas.colors} 種灰階）`)
+
+  // The 64×64 demo image must scale up to fit the viewport (not stay a tiny dot).
+  const fitted = await dicomModule.locator('.dicom-canvas').evaluate((canvas) => {
+    const rect = canvas.getBoundingClientRect()
+    const stage = canvas.closest('.viewer-stage').getBoundingClientRect()
+    return { width: rect.width, height: rect.height, stageWidth: stage.width, stageHeight: stage.height }
+  })
+  assert.ok(fitted.width > 100 && fitted.height > 100, `64×64 影像應放大顯示（${fitted.width}×${fitted.height}）`)
+  assert.ok(Math.abs(fitted.width - fitted.height) <= 1, '影像維持原始 1:1 長寬比')
+  assert.ok(fitted.width <= fitted.stageWidth && fitted.height <= fitted.stageHeight, '影像不超出檢視區')
+  assert.ok(
+    fitted.width >= fitted.stageWidth - 32 || fitted.height >= fitted.stageHeight - 32,
+    `影像應適配可用區域（影像 ${fitted.width}×${fitted.height}／檢視區 ${fitted.stageWidth}×${fitted.stageHeight}）`
+  )
+  pass(`64×64 影像放大並置中適配檢視區（${Math.round(fitted.width)}×${Math.round(fitted.height)}）`)
 
   const sidePane = page.locator('aside.side-pane')
   await waitFor(async () => (await sidePane.innerText()).includes('0010,0010'), 'side pane 顯示 DICOM 標籤')
@@ -677,7 +808,14 @@ async function main() {
   }, EEG_FIXTURE)
   await page.locator('nav button[aria-label="EEG"]').click()
   const eegModule = page.locator('[data-module="eeg"]')
+  const eegFileTab = eegModule.getByRole('tab', { name: '檔案檢視', exact: true })
+  const eegLiveTab = eegModule.getByRole('tab', { name: '即時串流', exact: true })
   await eegModule.getByRole('heading', { name: '尚未開啟 EEG 檔案' }).waitFor()
+  assert.equal(await eegFileTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await eegLiveTab.getAttribute('aria-selected'), 'false')
+  assert.equal(await eegModule.getByRole('tabpanel', { name: '檔案檢視' }).isVisible(), true)
+  assert.equal(await eegModule.getByRole('tabpanel').count(), 1)
+  pass('EEG 導覽維持「EEG」，工作台預設選取檔案檢視頁籤且僅作用中 panel 可見')
   await eegModule.getByRole('button', { name: '開啟 EEG 檔案' }).click()
   const eegDialogDefaultPath = await app.evaluate(
     () => globalThis.__miaE2eDialog?.eegDefaultPath ?? null
@@ -763,6 +901,99 @@ async function main() {
   assert.equal(await eegModule.getByText(/沒有可見的通道/).count(), 0)
   pass('通道可見性：隱藏 Fz 重排為 3 列、全部隱藏顯示提示、全部顯示恢復')
 
+  section('EEG 分析工作台：Filter＋Average Reference、排除通道、Preview、正式 Run、結果載入／比較／Manifest／匯出')
+  const e2eExportFif = join(userDataRoot, 'analysis-export-derived.fif')
+  const e2eExportManifest = join(userDataRoot, 'analysis-export-manifest.json')
+  await app.evaluate(({ dialog }, paths) => {
+    const state = (globalThis.__miaE2eDialog ??= {})
+    state.exportPaths = [...paths]
+    dialog.showSaveDialog = async (...args) => {
+      const options = args[args.length - 1]
+      state.lastSaveDefaultPath = options?.defaultPath ?? null
+      const filePath = state.exportPaths.shift()
+      return filePath ? { canceled: false, filePath } : { canceled: true }
+    }
+  }, [e2eExportFif, e2eExportManifest])
+  await eegModule.getByRole('tab', { name: '分析工作台' }).click()
+  const analysisWb = eegModule.locator('.eeg-analysis-workbench')
+  await analysisWb.getByRole('heading', { name: 'EEG 分析工作台' }).waitFor()
+  await waitFor(async () => /[0-9a-f]{64}/.test(await analysisWb.innerText()), '分析工作台來源 SHA-256 就緒', 30000)
+  const wbSourceText = await analysisWb.innerText()
+  assert.match(wbSourceText, /研究分析用途，非臨床診斷/)
+  assert.match(wbSourceText, /fixture\.edf/)
+  assert.match(wbSourceText, /256 Hz/)
+  await analysisWb.getByRole('button', { name: '新增 Band-pass' }).click()
+  await analysisWb.getByLabel('步驟 1 High-pass (Hz)').fill('1')
+  await analysisWb.getByLabel('步驟 1 Low-pass (Hz)').fill('40')
+  await analysisWb.getByRole('button', { name: '新增 Average Reference' }).click()
+  await analysisWb.getByLabel('排除通道 Cz').check()
+  await waitFor(
+    async () => !(await analysisWb.getByRole('button', { name: /Preview/ }).isDisabled()),
+    'Preview 按鈕啟用',
+    10000
+  )
+  await analysisWb.getByRole('button', { name: /Preview/ }).click()
+  await waitFor(
+    async () => {
+      const text = await analysisWb.innerText()
+      return text.includes('Preview（非正式結果）') && text.includes('Preview（非正式）') && /[0-9a-f]{64}/.test(text)
+    },
+    'Preview 顯示非正式結果與 Python recipe_sha256',
+    30000
+  )
+  pass('分析工作台新增 Filter／Average Reference、排除 Cz，Preview 顯示非正式結果與 Python recipe_sha256')
+
+  await analysisWb.getByRole('button', { name: /執行正式分析/ }).click()
+  await waitFor(
+    async () => (await analysisWb.innerText()).includes('已完成（completed）'),
+    '正式分析 Job 完成',
+    60000
+  )
+  await waitFor(
+    async () => (await analysisWb.innerText()).includes('檢視 Manifest'),
+    '正式 Run 歷史出現',
+    30000
+  )
+  await analysisWb.getByRole('button', { name: '載入衍生結果' }).first().click()
+  await waitFor(
+    async () => (await analysisWb.innerText()).includes('已載入衍生結果'),
+    '衍生 FIF 載入結果',
+    30000
+  )
+  await waitFor(async () => (await eegAside.innerText()).includes('derived.fif'), '衍生 FIF 出現在 EEG 檔案清單', 15000)
+  assert.ok((await eegAside.innerText()).includes('fixture.edf'), '原始 EEG 檔案仍保留於清單')
+  await analysisWb.getByRole('button', { name: '檢視 Manifest' }).first().click()
+  await waitFor(async () => (await analysisWb.innerText()).includes('Run Manifest 摘要'), 'Manifest 摘要', 15000)
+  const manifestText = await analysisWb.locator('.analysis-manifest-summary').innerText()
+  assert.match(manifestText, /Recipe SHA-256/)
+  assert.match(manifestText, /MNE \d+\.\d+/)
+  assert.match(manifestText, /Participating channels/)
+  assert.match(manifestText, /Annotations 摘要/)
+  assert.match(manifestText, /Artifacts/)
+
+  await analysisWb.getByRole('button', { name: '前後比較' }).first().click()
+  const compareRegion = analysisWb.getByRole('region', { name: '前後波形比較' })
+  await compareRegion.waitFor({ timeout: 15000 })
+  const compareText = await compareRegion.innerText()
+  assert.match(compareText, /原始/)
+  assert.match(compareText, /衍生/)
+  assert.match(compareText, /相同時間窗/)
+  await compareRegion.locator('canvas').first().waitFor()
+
+  await analysisWb.getByRole('button', { name: '匯出 FIF' }).first().click()
+  await waitFor(async () => (await analysisWb.innerText()).includes('已匯出（衍生 FIF）'), '匯出衍生 FIF', 15000)
+  assert.ok(existsSync(e2eExportFif) && statSync(e2eExportFif).size > 0, '匯出衍生 FIF 檔案存在')
+  await analysisWb.getByRole('button', { name: '匯出 Manifest' }).first().click()
+  await waitFor(async () => (await analysisWb.innerText()).includes('已匯出（Manifest）'), '匯出 Run Manifest', 15000)
+  const exportedManifest = JSON.parse(readFileSync(e2eExportManifest, 'utf8'))
+  assert.equal(exportedManifest.status, 'completed')
+  assert.ok(Array.isArray(exportedManifest.artifacts) && exportedManifest.artifacts.length > 0)
+  pass('正式 Run 完成、結果載入 Viewer（保留原始檔）、前後比較、Manifest 摘要與 FIF／Manifest 匯出')
+
+  await compareRegion.getByRole('button', { name: '關閉比較' }).click()
+  await eegModule.getByRole('tab', { name: '波形檢視' }).click()
+  await eegModule.locator('.eeg-canvas').first().waitFor({ timeout: 15000 })
+
   // Remote GPU backend settings + EEG remote analysis (real FastAPI/PyTorch backend).
   section('遠端 GPU 後端：設定、連線測試與 EEG 遠端分析')
   await page.locator('nav button[aria-label="設定"]').click()
@@ -809,10 +1040,28 @@ async function main() {
   // Local EEG streaming foundation: built Electron main + real .venv FastAPI,
   // bounded proxy, allowlisted IPC and live viewer/canvas.
   section('即時 EEG 串流：本機 FastAPI／WebSocket 代理、80 chunks 波形、Pause／Resume／Stop／Speed、缺口與尾段警示')
+  await eegLiveTab.click()
+  await waitFor(
+    async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true',
+    '切換至即時串流頁籤'
+  )
   const streamPanel = eegModule.getByRole('region', { name: '即時 EEG 串流面板' })
   await streamPanel.waitFor({ state: 'visible', timeout: 10000 })
+  assert.equal(await eegModule.getByRole('tabpanel', { name: '即時串流' }).isVisible(), true)
+  assert.equal(await eegModule.getByRole('tabpanel', { name: '檔案檢視' }).isVisible(), false)
+  const streamIndicator = streamPanel.getByTestId('eeg-stream-status-indicator')
+  const assertSimulatedLabel = async () => {
+    assert.match(await eegLiveTab.innerText(), /模擬資料/)
+    assert.match(await streamPanel.innerText(), /模擬資料/)
+    assert.match(await streamPanel.innerText(), /內建 fixture 重播，非裝置擷取/)
+    assert.equal(await streamPanel.getByTestId('eeg-stream-simulated-badge').isVisible(), true)
+  }
+  await assertSimulatedLabel()
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'stopped')
+  assert.equal(await streamIndicator.locator('.eeg-stream-status-dot').getAttribute('aria-label'), '串流狀態：停止')
+  pass('即時串流頁籤與面板持續顯示「模擬資料」（內建 fixture 重播、非裝置擷取）與初始停止狀態點')
   const readStreamMetrics = async () =>
-    streamPanel.locator('dl.eeg-stream-metrics').evaluate((dl) => {
+    eegModule.locator('.eeg-stream-panel dl.eeg-stream-metrics').evaluate((dl) => {
       const out = {}
       for (const div of dl.querySelectorAll(':scope > div')) {
         const dt = div.querySelector('dt')?.textContent ?? ''
@@ -830,6 +1079,9 @@ async function main() {
     '即時串流進入播放中',
     20000
   )
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'playing')
+  assert.equal(await streamIndicator.locator('.eeg-stream-status-dot').getAttribute('aria-label'), '串流狀態：播放中')
+  await assertSimulatedLabel()
   await streamPanel.getByLabel('播放速度').selectOption('4')
   await waitFor(
     async () => (await readStreamMetrics())['速度'] === '4×',
@@ -852,6 +1104,8 @@ async function main() {
   assert.equal(completeMetrics['代理 proxyDropped chunks／樣本'], '0／0')
   assert.equal(completeMetrics['missed／duplicate'], '0／0')
   assert.equal(await streamPanel.getByRole('status').innerText(), '狀態：已停止（連線：已停止；工作階段：已停止；原因：end_of_file）')
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'stopped')
+  await assertSimulatedLabel()
   const streamCanvas = streamPanel.locator('.eeg-stream-canvas')
   const streamCanvasInfo = await waitFor(async () => {
     const info = await streamCanvas.evaluate((canvas) => {
@@ -904,12 +1158,69 @@ async function main() {
     '第二次串流收到 chunks',
     10000
   )
+  const statusBeforeTabSwitch = await page.evaluate(async () => {
+    const res = await window.mia.eegStream.getStatus()
+    return res.ok ? res.data : null
+  })
+  assert.ok(statusBeforeTabSwitch?.sessionId && statusBeforeTabSwitch?.streamId, '切頁前可取得串流工作階段')
+  const chunksBeforeTabSwitch = parseInt((await readStreamMetrics())['已接收 chunks／樣本'].split('／')[0], 10)
+  await eegFileTab.click()
+  await waitFor(
+    async () => (await eegFileTab.getAttribute('aria-selected')) === 'true',
+    '播放中切換至檔案檢視頁籤'
+  )
+  assert.equal(await streamPanel.isVisible(), false)
+  assert.equal(await eegModule.getByRole('region', { name: 'EEG 波形檢視器' }).isVisible(), true)
+  const chunksWhileHidden = await waitFor(async () => {
+    const chunks = parseInt((await readStreamMetrics())['已接收 chunks／樣本'].split('／')[0], 10)
+    return chunks > chunksBeforeTabSwitch ? chunks : null
+  }, '隱藏期間串流背景仍持續接收 chunks', 10000)
+  await eegLiveTab.click()
+  await streamPanel.waitFor({ state: 'visible', timeout: 10000 })
+  const statusAfterTabSwitch = await page.evaluate(async () => {
+    const res = await window.mia.eegStream.getStatus()
+    return res.ok ? res.data : null
+  })
+  assert.equal(statusAfterTabSwitch?.sessionId, statusBeforeTabSwitch.sessionId, '切頁不改變 sessionId')
+  assert.equal(statusAfterTabSwitch?.streamId, statusBeforeTabSwitch.streamId, '切頁不改變 streamId')
+  const chunksAfterTabSwitch = parseInt((await readStreamMetrics())['已接收 chunks／樣本'].split('／')[0], 10)
+  assert.ok(chunksAfterTabSwitch > chunksBeforeTabSwitch, '切回後 chunks 累積未重置')
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'playing')
+  const revealedStreamCanvasInfo = await waitFor(async () => {
+    const info = await streamCanvas.evaluate((canvas) => {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      let colored = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 40 || data[i + 1] > 50 || data[i + 2] > 55) colored++
+      }
+      const rect = canvas.getBoundingClientRect()
+      return {
+        width: canvas.width,
+        cssWidth: Math.round(rect.width),
+        dpr: window.devicePixelRatio || 1,
+        colored,
+        drawnChunks: Number(canvas.dataset.drawnChunks || '0')
+      }
+    })
+    return info && info.colored > 100 && info.drawnChunks > 0 ? info : null
+  }, '切回即時串流後以實際寬度重繪最新 chunks', 10000)
+  assert.ok(
+    Math.abs(revealedStreamCanvasInfo.width - Math.round(revealedStreamCanvasInfo.cssWidth * revealedStreamCanvasInfo.dpr)) <= 2,
+    '切回後 canvas backing store 依實際寬度與 DPR 重算'
+  )
+  await assertSimulatedLabel()
+  pass(`頁籤切換保活：sessionId 不變、隱藏期間 chunks 由 ${chunksBeforeTabSwitch} 累積至 ${chunksWhileHidden}，切回後重繪且狀態仍為播放中`)
   await streamPanel.getByRole('button', { name: '暫停' }).click()
   await waitFor(
     async () => (await streamPanel.getByRole('status').innerText()).includes('已暫停'),
     '暫停確認',
     10000
   )
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'paused')
+  assert.equal(await streamIndicator.locator('.eeg-stream-status-dot').getAttribute('aria-label'), '串流狀態：暫停')
+  await assertSimulatedLabel()
   const pausedChunks = await readStreamMetrics()
   await sleep(350)
   assert.equal((await readStreamMetrics())['已接收 chunks／樣本'], pausedChunks['已接收 chunks／樣本'])
@@ -1013,11 +1324,195 @@ async function main() {
   }
   assert.ok(streamPanelText.includes('totalChunks'), '監控欄位應包含 totalChunks')
   assert.ok(streamPanelText.includes('missingTailChunks'), '監控欄位應包含 missingTailChunks')
-  // Offline EEG loaded before live streaming remains intact.
+  assert.equal(await streamIndicator.getAttribute('data-state'), 'stopped')
+  await assertSimulatedLabel()
+  // Offline EEG loaded before live streaming remains intact in the file-viewer panel.
+  await eegFileTab.click()
+  await waitFor(
+    async () => (await eegFileTab.getAttribute('aria-selected')) === 'true',
+    '串流結束後切回檔案檢視頁籤'
+  )
   assert.equal(await eegModule.locator('.eeg-canvas').count(), 1)
   assert.equal(await eegModule.getByRole('region', { name: 'EEG 波形檢視器' }).count(), 1)
   assert.match(await eegRange.innerText(), /目前範圍：/)
   pass('停止後顯示不完整警示、不再有新 chunks、既有離線 EEG 檔案與波形保留')
+
+  section('EEG 工作台路由：各入口開檔回到檔案檢視、取消／失敗維持原頁與資料庫預覽不切頁')
+  const setEegDialogResult = async ({ canceled, filePaths }) => {
+    await app.evaluate(
+      ({ dialog }, payload) => {
+        const state = (globalThis.__miaE2eDialog ??= {})
+        state.openCalls = (state.openCalls ?? 0) + 1
+        dialog.showOpenDialog = async () => {
+          state.openCalls += 1
+          return { canceled: payload.canceled, filePaths: payload.filePaths }
+        }
+      },
+      { canceled, filePaths }
+    )
+  }
+  const waitForFileViewerVisible = async (description) => {
+    await waitFor(
+      async () =>
+        (await eegFileTab.getAttribute('aria-selected')) === 'true' &&
+        (await eegModule.getByRole('tabpanel', { name: '檔案檢視' }).isVisible()) &&
+        (await eegModule.getByRole('region', { name: 'EEG 波形檢視器' }).isVisible()),
+      description
+    )
+  }
+
+  // Application menu entry: from live stream back to file-viewer waveform.
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '選取即時串流頁籤')
+  await setEegDialogResult({ canceled: false, filePaths: [EEG_FIXTURE] })
+  assert.equal(await triggerOpenEegFromMenu(app), true)
+  await waitForFileViewerVisible('應用程式選單開啟 EEG 後切回檔案檢視')
+  pass('應用程式「檔案 → 開啟 EEG 檔案…」成功後切回檔案檢視波形')
+
+  // Home shortcut entry.
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '首頁捷徑前選取即時串流')
+  await page.locator('nav button[aria-label="首頁"]').click()
+  const homeModule = page.locator('[data-module="home"]')
+  await homeModule.waitFor({ state: 'visible' })
+  await setEegDialogResult({ canceled: false, filePaths: [EEG_FIXTURE] })
+  await homeModule.locator('.shortcut-card', { hasText: '開啟 EEG' }).click()
+  await waitForFileViewerVisible('首頁捷徑開啟 EEG 後切回檔案檢視')
+  assert.equal(await page.locator('nav button[aria-label="EEG"]').getAttribute('aria-current'), 'page')
+  pass('首頁「開啟 EEG」捷徑成功後導向 EEG 模組並切回檔案檢視')
+
+  // Home recent item entry.
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '最近項目前選取即時串流')
+  await page.locator('nav button[aria-label="首頁"]').click()
+  await homeModule.waitFor({ state: 'visible' })
+  const recentFixture = homeModule.locator('.recent-open', { hasText: 'fixture.edf' }).first()
+  await recentFixture.waitFor()
+  await recentFixture.click()
+  await waitForFileViewerVisible('首頁最近項目開啟 EEG 後切回檔案檢視')
+  assert.equal(await page.locator('nav button[aria-label="EEG"]').getAttribute('aria-current'), 'page')
+  pass('首頁最近 EEG 項目成功後導向 EEG 模組並切回檔案檢視')
+
+  // Global search entry.
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '全域搜尋前選取即時串流')
+  await setEegDialogResult({ canceled: false, filePaths: [EEG_FIXTURE] })
+  await globalSearch.click()
+  await globalSearch.fill('開啟 EEG')
+  await page.getByRole('option', { name: /開啟 EEG 檔案…/ }).click()
+  await waitForFileViewerVisible('全域搜尋開啟 EEG 後切回檔案檢視')
+  pass('全域搜尋「開啟 EEG 檔案…」成功後切回檔案檢視')
+
+  // EEG aside cancel: stays on live-stream and does not navigate.
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '取消測試前選取即時串流')
+  await app.evaluate(({ dialog }) => {
+    const state = (globalThis.__miaE2eDialog ??= {})
+    state.openCalls = 0
+    dialog.showOpenDialog = async () => {
+      state.openCalls += 1
+      return { canceled: true, filePaths: [] }
+    }
+  })
+  await page.locator('aside.module-aside').getByRole('button', { name: '開啟 EEG 檔案' }).click()
+  await waitFor(async () => (await app.evaluate(() => globalThis.__miaE2eDialog?.openCalls ?? 0)) >= 1, '取消對話框已開啟')
+  assert.equal(await eegLiveTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await eegModule.getByRole('tabpanel', { name: '檔案檢視' }).isVisible(), false)
+  assert.equal(await streamPanel.isVisible(), true)
+  await assertSimulatedLabel()
+  pass('取消 EEG 開啟對話框後維持即時串流頁籤與既有狀態')
+
+  // All files fail: stays on live-stream and shows error.
+  await app.evaluate(({ dialog }, missingPath) => {
+    const state = (globalThis.__miaE2eDialog ??= {})
+    state.openCalls = 0
+    dialog.showOpenDialog = async () => {
+      state.openCalls += 1
+      return { canceled: false, filePaths: [missingPath] }
+    }
+  }, join(userDataRoot, 'missing-eeg.edf'))
+  await page.locator('aside.module-aside').getByRole('button', { name: '開啟 EEG 檔案' }).click()
+  await waitFor(
+    async () => (await page.locator('aside.module-aside').innerText()).includes('開啟失敗'),
+    '全部失敗時顯示開啟錯誤',
+    10000
+  )
+  assert.equal(await eegLiveTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await eegModule.getByRole('tabpanel', { name: '檔案檢視' }).isVisible(), false)
+  assert.equal(await page.locator('[data-module="eeg"] [role="tab"][aria-label="檔案檢視"]').getAttribute('aria-selected'), 'false')
+  pass('開啟 EEG 全部失敗時維持即時串流頁籤並顯示錯誤')
+
+  // Multiple files with partial success via real drag-and-drop (invalid first, valid second).
+  await page.locator('aside.module-aside').getByRole('button', { name: '關閉' }).click()
+  const corruptDropPath = join(userDataRoot, 'corrupt-drop.edf')
+  writeFileSync(corruptDropPath, 'not an edf file', 'utf8')
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '拖放前選取即時串流')
+  const dropBox = await eegModule.boundingBox()
+  assert.ok(dropBox, 'EEG 模組應有可拖放區域')
+  const cdp = await page.context().newCDPSession(page)
+  const dragData = {
+    items: [],
+    files: [corruptDropPath, EEG_FIXTURE],
+    dragOperationsMask: 1
+  }
+  const dropX = Math.round(dropBox.x + dropBox.width / 2)
+  const dropY = Math.round(dropBox.y + dropBox.height / 2)
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await cdp.send('Input.dispatchDragEvent', { type, x: dropX, y: dropY, data: dragData })
+  }
+  await cdp.detach()
+  await waitForFileViewerVisible('部分檔案失敗、部分成功時仍切回檔案檢視')
+  await waitFor(
+    async () => (await page.locator('aside.module-aside').innerText()).includes('開啟失敗'),
+    '部分失敗時保留失敗訊息',
+    10000
+  )
+  pass('多檔部分失敗（無效檔＋有效 EEG 拖放）仍載入有效檔並切回檔案檢視，失敗訊息保留')
+
+  // Library EEG preview: low-level load must not switch workbench tab or leave library module.
+  const libraryEntry = await page.evaluate(async () => {
+    const res = await window.mia.library.catalog()
+    if (!res.ok) return null
+    for (const source of res.data.sources) {
+      for (const record of source.records) {
+        for (const file of record.files) {
+          if (file.previewKind === 'eeg' && file.present && file.localPath) {
+            return {
+              sourceTitle: source.title,
+              recordLabel: record.label,
+              fileName: file.name
+            }
+          }
+        }
+      }
+    }
+    return null
+  })
+  assert.ok(libraryEntry, 'E2E 本機資料庫應有可預覽的 EEG 檔案')
+  await eegLiveTab.click()
+  await waitFor(async () => (await eegLiveTab.getAttribute('aria-selected')) === 'true', '資料庫預覽前選取即時串流')
+  await page.locator('nav button[aria-label="資料庫"]').click()
+  const libraryModule = page.locator('[data-module="library"]')
+  await libraryModule.waitFor({ state: 'visible', timeout: 15000 })
+  await waitFor(async () => (await page.locator('aside.module-aside').innerText()).includes(libraryEntry.sourceTitle), '資料庫來源清單載入')
+  const librarySourceNode = page.locator('aside.module-aside .library-source-node', { hasText: libraryEntry.sourceTitle }).first()
+  const librarySourceHead = librarySourceNode.locator('.library-source-head').first()
+  if ((await librarySourceHead.getAttribute('aria-expanded')) !== 'true') {
+    await librarySourceHead.click()
+  }
+  const libraryRecord = librarySourceNode.locator('.library-record-row', { hasText: libraryEntry.recordLabel }).first()
+  await libraryRecord.click()
+  await libraryModule.locator('.library-preview .eeg-canvas').waitFor({ state: 'visible', timeout: 30000 })
+  assert.equal(await page.locator('nav button[aria-label="資料庫"]').getAttribute('aria-current'), 'page')
+  assert.equal(await libraryModule.isVisible(), true)
+  assert.equal(await page.locator('[data-module="eeg"]').isVisible(), false)
+  assert.equal(await page.locator('[data-module="eeg"] [role="tab"][aria-label="即時串流"]').getAttribute('aria-selected'), 'true')
+  assert.equal(await page.locator('[data-module="eeg"] [role="tab"][aria-label="檔案檢視"]').getAttribute('aria-selected'), 'false')
+  pass(`資料庫預覽 ${libraryEntry.fileName} 以低階載入，維持即時串流頁籤且不切離資料庫模組`)
+  await page.locator('nav button[aria-label="EEG"]').click()
+  await eegModule.waitFor({ state: 'visible' })
+  assert.equal(await eegLiveTab.getAttribute('aria-selected'), 'true')
 
   // Application auto-update via Help menu, auto-derived from x570 backend /updates.
   section('自動更新：說明選單、x570 /updates 自動來源、啟動提示、下載與重新啟動')
@@ -1078,8 +1573,10 @@ async function main() {
   pass('首頁最近開啟項目列出 DICOM 與 EEG 來源')
 
   // Snapshot sidecar PIDs before quitting so we can verify cleanup.
-  const sidecarPidsBefore = eegSidecarPids()
-  const streamPidsBefore = streamServerPids()
+  const appRootPid = app.process().pid
+  const sidecarPidsBefore = eegSidecarPids(appRootPid)
+  const streamPidsBefore = streamServerPids(appRootPid)
+  const analysisPidsBefore = analysisWorkerPids(appRootPid)
 
   section('關閉應用程式與清理')
   await app.close()
@@ -1127,6 +1624,26 @@ async function main() {
     pass(`EEG sidecar 子程序（PID ${sidecarPidsBefore.join(', ')}）已隨應用程式結束`)
   } else {
     pass('未發現執行中的 EEG sidecar 子程序（已結束或未啟動）')
+  }
+
+  if (analysisPidsBefore.length > 0) {
+    await waitFor(
+      () =>
+        analysisPidsBefore.every((pid) => {
+          try {
+            process.kill(pid, 0)
+            return false
+          } catch {
+            return true
+          }
+        }),
+      'EEG 分析 worker 子程序已結束',
+      8000,
+      200
+    )
+    pass(`EEG 分析 worker 子程序（PID ${analysisPidsBefore.join(', ')}）已隨應用程式結束`)
+  } else {
+    pass('未發現執行中的 EEG 分析 worker 子程序（作業完成後已退出）')
   }
 
   const persistRoot = electronUserDataDir

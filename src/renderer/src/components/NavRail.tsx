@@ -51,7 +51,12 @@ export const NAV_MODULES: NavModule[] = [
   {
     id: 'eeg',
     label: 'EEG',
-    description: 'EEG：開啟 EEG 檔案，檢視波形與頻譜並執行遠端 GPU 分析'
+    description: 'EEG：檔案檢視、即時串流（模擬資料）與分析功能'
+  },
+  {
+    id: 'pytorch',
+    label: 'PyTorch',
+    description: 'PyTorch：檢視各模型製作記錄、模型原始碼與模型概要'
   },
   {
     id: 'settings',
@@ -118,6 +123,13 @@ function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
       return (
         <svg {...common}>
           <path d="M3 12h3l2-6 4 12 3-9 2 3h4" />
+        </svg>
+      )
+    case 'pytorch':
+      return (
+        <svg {...common}>
+          <path d="M12 3c1.8 2.7 5.5 4.2 5.5 8.5A5.5 5.5 0 0 1 12 17a5.5 5.5 0 0 1-5.5-5.5c0-2 1-3.7 2.3-5.2.1 1.4.9 2.4 1.9 2.9C10.4 7.1 11 4.9 12 3z" />
+          <path d="M8.5 19.5h7M10 21.5h4" />
         </svg>
       )
     case 'openspec':

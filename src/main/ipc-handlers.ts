@@ -1,6 +1,7 @@
 import { IPC } from '../shared/channels'
 import { validateStreamSpeed } from '../shared/streaming'
 import { fail, ok, toAppError, validationFail } from '../shared/errors'
+import { isSafeAnalysisSegment } from '../shared/analysis'
 import type {
   AppInfo,
   AppLocations,
@@ -15,6 +16,9 @@ import type {
   SettingsSnapshot
 } from '../shared/types'
 import {
+  validateAnalysisCancelJobRequest,
+  validateAnalysisPreviewRequest,
+  validateAnalysisStartJobRequest,
   isRecord,
   validateDicomRenderRequest,
   validateDicomWaveformEnvelopeRequest,
@@ -35,6 +39,10 @@ import type { PacsService } from './pacs/service'
 import type { SettingsStore } from './store/settings-store'
 import type { UpdateService } from './update/update-service'
 import type { EegStreamService } from './streaming/service'
+import type { AnalysisService } from './analysis/service'
+import { safeAnalysisError } from './analysis/service'
+import type { PyTorchService } from './pytorch/service'
+import { isSafePyTorchSegment } from './pytorch/service'
 
 export type IpcHandler = (...args: unknown[]) => Promise<Result<unknown>>
 
@@ -63,6 +71,8 @@ export interface IpcHandlerDeps {
   pickEegFile: () => Promise<string | null>
   clipboardWriteText: (text: string) => void
   streamService?: EegStreamService
+  analysisService?: AnalysisService
+  pytorchService?: PyTorchService
 }
 
 type HandlerImpl = (...args: unknown[]) => Promise<Result<unknown>> | Result<unknown>
@@ -92,6 +102,35 @@ export function buildSettingsSnapshot(
     isPackaged: appInfo.isPackaged,
     backend: backendService.getConfig()
   }
+}
+
+function safeAnalysis(fn: HandlerImpl): IpcHandler {
+  return async (...args: unknown[]): Promise<Result<unknown>> => {
+    try {
+      return await fn(...args)
+    } catch (err) {
+      const safe = safeAnalysisError(err)
+      return fail(safe.code, safe.message)
+    }
+  }
+}
+
+function requireAnalysisService(deps: IpcHandlerDeps): AnalysisService {
+  if (!deps.analysisService) {
+    const err = new Error('本機 EEG 分析服務尚未啟用') as Error & { code?: string }
+    err.code = 'ANALYSIS_UNAVAILABLE'
+    throw err
+  }
+  return deps.analysisService
+}
+
+function requirePyTorchService(deps: IpcHandlerDeps): PyTorchService {
+  if (!deps.pytorchService) {
+    const err = new Error('PyTorch 模型服務尚未啟用') as Error & { code?: string }
+    err.code = 'PYTORCH_UNAVAILABLE'
+    throw err
+  }
+  return deps.pytorchService
 }
 
 function readString(
@@ -160,6 +199,90 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       }
       return ok(await requireStreamService().setSpeed(valid.value))
     }),
+    // -- EEG Analysis Foundation -------------------------------------------
+    [IPC.eegAnalysisGetRuntimeStatus]: safeAnalysis(async (rawForce) => {
+      if (rawForce !== undefined && typeof rawForce !== 'boolean') {
+        return validationFail([{ field: 'force', message: 'force 必須是布林值' }])
+      }
+      const service = requireAnalysisService(deps)
+      return ok(await service.getRuntimeStatus(rawForce === true))
+    }),
+    [IPC.eegAnalysisGetSourceInfo]: safeAnalysis(async (rawSourcePath) => {
+      const errors: FieldError[] = []
+      const sourcePath = readString(rawSourcePath, 'sourcePath', '來源路徑', errors, {
+        maxLength: 4096
+      })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(await requireAnalysisService(deps).getSourceInfo(sourcePath))
+    }),
+    [IPC.eegAnalysisPreview]: safeAnalysis(async (rawRequest) => {
+      const validation = validateAnalysisPreviewRequest(rawRequest)
+      if (!validation.ok) return validationFail(validation.errors.map((e) => ({ field: e.field, message: e.message })))
+      const service = requireAnalysisService(deps)
+      return ok(await service.preview(validation.value))
+    }),
+    [IPC.eegAnalysisStartJob]: safeAnalysis(async (rawRequest) => {
+      const validation = validateAnalysisStartJobRequest(rawRequest)
+      if (!validation.ok) return validationFail(validation.errors.map((e) => ({ field: e.field, message: e.message })))
+      const service = requireAnalysisService(deps)
+      return ok(await service.startJob(validation.value))
+    }),
+    [IPC.eegAnalysisCancelJob]: safeAnalysis(async (rawJobId) => {
+      const request = typeof rawJobId === 'string' ? { jobId: rawJobId } : rawJobId
+      const validation = validateAnalysisCancelJobRequest(request)
+      if (!validation.ok) return validationFail(validation.errors.map((e) => ({ field: e.field, message: e.message })))
+      const service = requireAnalysisService(deps)
+      const result = await service.cancelJob(validation.value.jobId)
+      if (!result.accepted) {
+        const message =
+          result.reason === 'PUBLISHING'
+            ? 'Job 正在發布中，無法取消'
+            : result.reason === 'TERMINAL'
+              ? 'Job 已結束，無法取消'
+              : 'Job 目前狀態無法取消'
+        return fail('JOB_NOT_CANCELLABLE', message)
+      }
+      return ok(result)
+    }),
+    [IPC.eegAnalysisGetJobs]: safeAnalysis(async () => ok(requireAnalysisService(deps).listJobs())),
+    [IPC.eegAnalysisGetJob]: safeAnalysis(async (rawJobId) => {
+      if (typeof rawJobId !== 'string' || !isSafeAnalysisSegment(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      return ok(requireAnalysisService(deps).getJob(rawJobId))
+    }),
+    [IPC.eegAnalysisRetryJob]: safeAnalysis(async (rawJobId) => {
+      if (typeof rawJobId !== 'string' || !isSafeAnalysisSegment(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      return ok(await requireAnalysisService(deps).retryJob(rawJobId))
+    }),
+    [IPC.eegAnalysisListRuns]: safeAnalysis(async () => ok(requireAnalysisService(deps).listRuns())),
+    [IPC.eegAnalysisGetRun]: safeAnalysis(async (rawRunId) => {
+      if (typeof rawRunId !== 'string' || !isSafeAnalysisSegment(rawRunId)) {
+        return validationFail([{ field: 'runId', message: 'runId 無效' }])
+      }
+      return ok(requireAnalysisService(deps).getRun(rawRunId))
+    }),
+    [IPC.eegAnalysisLoadResult]: safeAnalysis(async (rawRunId) => {
+      if (typeof rawRunId !== 'string' || !isSafeAnalysisSegment(rawRunId)) {
+        return validationFail([{ field: 'runId', message: 'runId 無效' }])
+      }
+      const service = requireAnalysisService(deps)
+      const loaded = service.loadResult(rawRunId)
+      const meta = await deps.eegService.load(loaded.path)
+      return ok({ ...loaded, meta })
+    }),
+    [IPC.eegAnalysisExportResult]: safeAnalysis(async (rawRunId, rawKind) => {
+      if (typeof rawRunId !== 'string' || !isSafeAnalysisSegment(rawRunId)) {
+        return validationFail([{ field: 'runId', message: 'runId 無效' }])
+      }
+      if (rawKind !== 'fif' && rawKind !== 'manifest') {
+        return validationFail([{ field: 'kind', message: 'kind 必須是 fif 或 manifest' }])
+      }
+      return ok(await requireAnalysisService(deps).exportResult(rawRunId, rawKind))
+    }),
+
     [IPC.appInfo]: safe(() => ok(deps.getAppInfo())),
     [IPC.appGetLocations]: safe(() => ok(deps.getLocations())),
     [IPC.appRevealDataRoot]: safe(() => deps.revealDataRoot()),
@@ -546,6 +669,52 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       await deps.eegService.unload(fileId)
       return ok(null)
     }),
+
+    // -- PyTorch model workbench --------------------------------------------
+    [IPC.pytorchOverview]: safe(async (...args) => {
+      if (args.length > 0 && args[0] !== undefined && typeof args[0] !== 'boolean') {
+        return validationFail([{ field: 'refresh', message: 'refresh 必須是布林值' }])
+      }
+      return ok(requirePyTorchService(deps).overview())
+    }),
+    [IPC.pytorchGetSource]: safe(async (rawModelId) => {
+      if (!isSafePyTorchSegment(rawModelId)) {
+        return validationFail([{ field: 'modelId', message: 'modelId 無效' }])
+      }
+      return ok(requirePyTorchService(deps).getSource(rawModelId))
+    }),
+    [IPC.pytorchImportTheme]: safe(async () => ok(await requirePyTorchService(deps).importTheme())),
+    [IPC.pytorchAnalyzeSource]: safe(async (rawModelId, rawSha) => {
+      if (!isSafePyTorchSegment(rawModelId)) {
+        return validationFail([{ field: 'modelId', message: 'modelId 無效' }])
+      }
+      if (rawSha !== undefined && (typeof rawSha !== 'string' || !/^[0-9a-f]{64}$/.test(rawSha))) {
+        return validationFail([{ field: 'sourceSha256', message: 'sourceSha256 必須是 64 位 hex' }])
+      }
+      return ok(requirePyTorchService(deps).analyzeSource(rawModelId, rawSha))
+    }),
+    [IPC.pytorchSaveSource]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '儲存參數必須是物件' }])
+      }
+      return ok(requirePyTorchService(deps).saveSource(rawInput as unknown as Parameters<PyTorchService['saveSource']>[0]))
+    }),
+    [IPC.pytorchWorkbenchContext]: safe(async () => ok(await requirePyTorchService(deps).getWorkbenchContext())),
+    [IPC.pytorchSubmitTraining]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '訓練參數必須是物件' }])
+      }
+      return ok(await requirePyTorchService(deps).submitTraining(rawInput as unknown as Parameters<PyTorchService['submitTraining']>[0]))
+    }),
+    [IPC.pytorchListTrainingJobs]: safe(async () => ok(await requirePyTorchService(deps).listTrainingJobs())),
+    [IPC.pytorchEvaluateModel]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '驗收參數必須是物件' }])
+      }
+      return ok(await requirePyTorchService(deps).evaluateModel(rawInput as unknown as Parameters<PyTorchService['evaluateModel']>[0]))
+    }),
+    [IPC.pytorchListEvaluations]: safe(async () => ok(await requirePyTorchService(deps).listEvaluations())),
+    [IPC.pytorchComparisonReport]: safe(async () => ok(await requirePyTorchService(deps).comparisonReport())),
 
     // -- Remote GPU backend -------------------------------------------------
     [IPC.backendSaveConfig]: safe((rawInput) => {

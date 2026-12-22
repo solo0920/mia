@@ -1,6 +1,37 @@
+import type {
+  AnalysisCancelJobResult,
+  AnalysisExportResult,
+  AnalysisJob,
+  AnalysisJobEvent,
+  AnalysisLoadedResult,
+  AnalysisPreviewRequest,
+  AnalysisPreviewResult,
+  AnalysisRunDetail,
+  AnalysisRunSummary,
+  AnalysisRuntimeStatus,
+  AnalysisSourceInfo,
+  AnalysisStartJobRequest
+} from './analysis'
+
+
 // Shared types used by the main process, preload bridge and renderer.
 
-export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'settings'
+export type {
+  AnalysisCancelJobResult,
+  AnalysisExportResult,
+  AnalysisJob,
+  AnalysisJobEvent,
+  AnalysisLoadedResult,
+  AnalysisPreviewRequest,
+  AnalysisPreviewResult,
+  AnalysisRunDetail,
+  AnalysisRunSummary,
+  AnalysisRuntimeStatus,
+  AnalysisSourceInfo,
+  AnalysisStartJobRequest
+} from './analysis'
+
+export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'pytorch' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'settings'
 
 export interface AppError {
   code: string
@@ -1259,6 +1290,8 @@ export interface EegMetadata {
   channels: EegChannel[]
   annotations: EegAnnotation[]
   nAnnotations: number
+  /** Optional SHA-256 supplied by analysis source info. */
+  sha256?: string
 }
 
 export interface EegSignalRequest {
@@ -1432,6 +1465,308 @@ export interface BackendEegAnalysisResult {
 }
 
 // ---------------------------------------------------------------------------
+// PyTorch model development workbench
+// ---------------------------------------------------------------------------
+
+export type PyTorchRecordStatus = 'draft' | 'training' | 'completed' | 'evaluated' | 'failed'
+
+export interface PyTorchMetric {
+  name: string
+  label?: string
+  value: number | string
+  split?: string
+  higherIsBetter?: boolean
+}
+
+export interface PyTorchRecordArtifact {
+  name: string
+  path?: string
+  sha256?: string
+  sizeBytes?: number
+}
+
+export interface PyTorchModelRecord {
+  id: string
+  title: string
+  version: string
+  status: PyTorchRecordStatus
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  dataset: string | null
+  seed: number | null
+  notes: string | null
+  tags: string[]
+  metrics: PyTorchMetric[]
+  environment: Record<string, string | number | boolean | null>
+  artifacts: PyTorchRecordArtifact[]
+}
+
+export interface PyTorchModelIO {
+  name: string
+  shape: string
+  dtype?: string
+  description?: string
+}
+
+export interface PyTorchModelSummary {
+  id: string
+  name: string
+  version: string
+  framework: string
+  task: string | null
+  summary: string
+  description: string | null
+  entryClass: string | null
+  /** Workspace-relative or model-relative display path of the source file. */
+  sourcePath: string
+  sourceName: string
+  language: string
+  tags: string[]
+  parameterCount: number | null
+  inputs: PyTorchModelIO[]
+  outputs: PyTorchModelIO[]
+  architecture: Record<string, string | number | boolean | null>
+  metrics: PyTorchMetric[]
+  records: PyTorchModelRecord[]
+  latestRecordId: string | null
+  updatedAt: string | null
+  warnings: string[]
+}
+
+export interface PyTorchModelOverview {
+  modelsRoot: string
+  models: PyTorchModelSummary[]
+  generatedAt: string
+  warnings: string[]
+}
+
+export interface PyTorchModelSource {
+  modelId: string
+  path: string
+  name: string
+  language: string
+  content: string
+  lineCount: number
+  sizeBytes: number
+  sha256: string
+  truncated: boolean
+}
+
+export interface ImportedCodeTheme {
+  path: string
+  name: string
+  type: 'dark' | 'light'
+  raw: Record<string, unknown>
+}
+
+export type PyTorchWorkbenchMode = 'view' | 'edit' | 'training' | 'acceptance'
+
+export interface PyTorchCodeBlock {
+  id: string
+  parentId: string | null
+  kind: 'module' | 'import' | 'class' | 'method' | 'function' | 'control' | 'statement' | 'expression'
+  name: string
+  title: string
+  lineStart: number
+  lineEnd: number
+  depth: number
+  category: 'model' | 'forward' | 'feature' | 'classifier' | 'builder' | 'data' | 'utility' | 'other'
+  summary: string
+  purpose: string
+  design: string
+  apis: string[]
+  watches: string[]
+  snippet: string
+}
+
+export interface PyTorchApiUsage {
+  name: string
+  count: number
+  note: string
+}
+
+export interface PyTorchSourceAnalysis {
+  schemaVersion: 1
+  analyzerVersion: string
+  sourceSha256: string
+  modelId: string | null
+  path: string | null
+  language: string
+  lineCount: number
+  blockCount: number
+  blocks: PyTorchCodeBlock[]
+  /** Deepest explanatory block for each 1-based line (index 0 is unused). */
+  lineToBlockId: Array<string | null>
+  apiUsage: PyTorchApiUsage[]
+  warnings: string[]
+  generatedAt: string
+  cacheHit: boolean
+}
+
+export interface PyTorchSaveSourceInput {
+  modelId: string
+  content: string
+  expectedSha256: string
+}
+
+export interface PyTorchSaveSourceResult {
+  source: PyTorchModelSource
+  savedAt: string
+}
+
+export interface PyTorchWorkbenchConfig {
+  datasetId: string
+  version: string
+  epochs: number
+  batchSize: number
+  learningRate: number
+  seed: number
+  maxFilesPerSubject: number
+  maxEpochsPerRecording: number
+  f1: number
+  d: number
+  f2: number
+  kernelLength: number
+  dropout: number
+}
+
+export interface PyTorchTrainingSubmitInput {
+  modelId: string
+  version: string
+  source: string
+  entryClass?: string | null
+  notes?: string
+  config: PyTorchWorkbenchConfig
+}
+
+export type PyTorchTrainingJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface PyTorchTrainingJob {
+  id: string
+  modelId: string
+  modelName: string
+  version: string
+  status: PyTorchTrainingJobStatus
+  sourceSha256: string
+  entryClass: string | null
+  config: PyTorchWorkbenchConfig
+  notes: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  metrics: PyTorchMetric[]
+  error: string | null
+  checkpointSha256: string | null
+  split: {
+    trainSubjects: string[]
+    validationSubjects: string[]
+    testSubjects: string[]
+  } | null
+  environment: Record<string, string | number | boolean | null>
+}
+
+export interface PyTorchAcceptanceDataset {
+  id: string
+  version: string
+  name: string
+  sourceLabel: string
+  fileCount: number
+  subjects: string[]
+  testSubjects: string[]
+  formats: string[]
+  notes: string
+}
+
+export interface PyTorchEvaluationRequest {
+  jobId: string
+  datasetId: string
+  version: string
+  maxEpochsPerRecording?: number
+  notes?: string
+}
+
+export interface PyTorchClassMetric {
+  label: string
+  precision: number
+  recall: number
+  f1: number
+  support: number
+}
+
+export interface PyTorchEvaluationReport {
+  id: string
+  jobId: string
+  modelId: string
+  modelName: string
+  version: string
+  sourceSha256: string
+  datasetId: string
+  datasetVersion: string
+  split: string
+  subjects: string[]
+  fileCount: number
+  epochCount: number
+  status: 'completed' | 'failed'
+  metrics: PyTorchMetric[]
+  accuracy: number
+  balancedAccuracy: number
+  macroF1: number
+  cohenKappa: number
+  confusionMatrix: {
+    labels: string[]
+    matrix: number[][]
+  }
+  perClass: PyTorchClassMetric[]
+  config: PyTorchWorkbenchConfig
+  environment: Record<string, string | number | boolean | null>
+  createdAt: string
+  finishedAt: string | null
+  durationMs: number
+  error: string | null
+  insights: string[]
+  comparedToEvaluationId: string | null
+  deltaBalancedAccuracy: number | null
+  isBest: boolean
+  checkpointSha256: string | null
+  notes: string | null
+}
+
+export interface PyTorchComparisonReport {
+  generatedAt: string
+  totalEvaluations: number
+  bestEvaluationId: string | null
+  bestModelName: string | null
+  bestMetric: string
+  bestValue: number | null
+  evaluations: PyTorchEvaluationReport[]
+  ranking: Array<{
+    rank: number
+    evaluationId: string
+    jobId: string
+    modelId: string
+    modelName: string
+    version: string
+    dataset: string
+    balancedAccuracy: number
+    accuracy: number
+    macroF1: number
+  }>
+  insights: string[]
+  recommendations: string[]
+}
+
+export interface PyTorchWorkbenchContext {
+  generatedAt: string
+  backendConfigured: boolean
+  backendError: string | null
+  datasets: PyTorchAcceptanceDataset[]
+  jobs: PyTorchTrainingJob[]
+  evaluations: PyTorchEvaluationReport[]
+  comparison: PyTorchComparisonReport
+}
+
+// ---------------------------------------------------------------------------
 // Application updates (electron-updater + self-hosted generic feed)
 // ---------------------------------------------------------------------------
 
@@ -1561,6 +1896,19 @@ export interface MiaApi {
     testConnection(): Promise<Result<BackendConnectionStatus>>
     analyzeEeg(path: string): Promise<Result<BackendEegAnalysisResult>>
   }
+  pytorch: {
+    overview(refresh?: boolean): Promise<Result<PyTorchModelOverview>>
+    getSource(modelId: string): Promise<Result<PyTorchModelSource>>
+    importTheme(): Promise<Result<ImportedCodeTheme | null>>
+    analyzeSource(modelId: string, sourceSha256?: string): Promise<Result<PyTorchSourceAnalysis>>
+    saveSource(input: PyTorchSaveSourceInput): Promise<Result<PyTorchSaveSourceResult>>
+    workbenchContext(): Promise<Result<PyTorchWorkbenchContext>>
+    submitTraining(input: PyTorchTrainingSubmitInput): Promise<Result<PyTorchTrainingJob>>
+    listTrainingJobs(): Promise<Result<PyTorchTrainingJob[]>>
+    evaluateModel(input: PyTorchEvaluationRequest): Promise<Result<PyTorchEvaluationReport>>
+    listEvaluations(): Promise<Result<PyTorchEvaluationReport[]>>
+    comparisonReport(): Promise<Result<PyTorchComparisonReport>>
+  }
   datasets: {
     list(): Promise<Result<DatasetSummary[]>>
     verify(input: DatasetVerifyInput): Promise<Result<DatasetGateDecision>>
@@ -1622,6 +1970,21 @@ export interface MiaApi {
     setSpeed(speed: number): Promise<Result<EegStreamStatus>>
     onChunk(callback: (chunk: EegStreamChunkEvent) => void): Unsubscribe
     onStatus(callback: (status: EegStreamStatus) => void): Unsubscribe
+  }
+  eegAnalysis: {
+    getRuntimeStatus(force?: boolean): Promise<Result<AnalysisRuntimeStatus>>
+    getSourceInfo(sourcePath: string): Promise<Result<AnalysisSourceInfo>>
+    preview(request: AnalysisPreviewRequest): Promise<Result<AnalysisPreviewResult>>
+    startJob(request: AnalysisStartJobRequest): Promise<Result<AnalysisJob>>
+    cancelJob(jobId: string): Promise<Result<AnalysisCancelJobResult>>
+    listJobs(): Promise<Result<AnalysisJob[]>>
+    getJob(jobId: string): Promise<Result<AnalysisJob | null>>
+    retryJob(jobId: string): Promise<Result<AnalysisJob>>
+    listRuns(): Promise<Result<AnalysisRunSummary[]>>
+    getRun(runId: string): Promise<Result<AnalysisRunDetail>>
+    loadResult(runId: string): Promise<Result<AnalysisLoadedResult>>
+    exportResult(runId: string, kind: 'fif' | 'manifest'): Promise<Result<AnalysisExportResult>>
+    onJobEvent(callback: (event: AnalysisJobEvent) => void): Unsubscribe
   }
   clipboard: {
     writeText(text: string): Promise<Result<null>>

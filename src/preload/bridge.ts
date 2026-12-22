@@ -1,11 +1,35 @@
 import { EVENT_CHANNELS, INVOKE_CHANNELS, IPC } from '../shared/channels'
 import { toAppError } from '../shared/errors'
 import type {
+  AnalysisCancelJobResult,
+  AnalysisExportResult,
+  AnalysisJob,
+  AnalysisJobEvent,
+  AnalysisLoadedResult,
+  AnalysisPreviewRequest,
+  AnalysisPreviewResult,
+  AnalysisRunDetail,
+  AnalysisRunSummary,
+  AnalysisRuntimeStatus,
+  AnalysisSourceInfo,
+  AnalysisStartJobRequest,
   AccountState,
   AppInfo,
   AppLocations,
   GoogleAuthConfigInput,
   GoogleAuthConfigState,
+  ImportedCodeTheme,
+  PyTorchComparisonReport,
+  PyTorchEvaluationReport,
+  PyTorchEvaluationRequest,
+  PyTorchModelOverview,
+  PyTorchModelSource,
+  PyTorchSaveSourceInput,
+  PyTorchSaveSourceResult,
+  PyTorchSourceAnalysis,
+  PyTorchTrainingJob,
+  PyTorchTrainingSubmitInput,
+  PyTorchWorkbenchContext,
   BackendConfigInput,
   BackendConnectionStatus,
   BackendEegAnalysisResult,
@@ -232,10 +256,55 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       onStatusChanged: (callback: (status: EngineStatus) => void) =>
         subscribe<EngineStatus>(IPC.eegStatusChanged, callback)
     },
+    eegAnalysis: {
+      getRuntimeStatus: (force?: boolean) =>
+        force === true
+          ? invoke<AnalysisRuntimeStatus>(IPC.eegAnalysisGetRuntimeStatus, true)
+          : invoke<AnalysisRuntimeStatus>(IPC.eegAnalysisGetRuntimeStatus),
+      getSourceInfo: (sourcePath: string) =>
+        invoke<AnalysisSourceInfo>(IPC.eegAnalysisGetSourceInfo, sourcePath),
+      preview: (request: AnalysisPreviewRequest) =>
+        invoke<AnalysisPreviewResult>(IPC.eegAnalysisPreview, request),
+      startJob: (request: AnalysisStartJobRequest) =>
+        invoke<AnalysisJob>(IPC.eegAnalysisStartJob, request),
+      cancelJob: (jobId: string) => invoke<AnalysisCancelJobResult>(IPC.eegAnalysisCancelJob, jobId),
+      listJobs: () => invoke<AnalysisJob[]>(IPC.eegAnalysisGetJobs),
+      getJob: (jobId: string) => invoke<AnalysisJob | null>(IPC.eegAnalysisGetJob, jobId),
+      retryJob: (jobId: string) => invoke<AnalysisJob>(IPC.eegAnalysisRetryJob, jobId),
+      listRuns: () => invoke<AnalysisRunSummary[]>(IPC.eegAnalysisListRuns),
+      getRun: (runId: string) => invoke<AnalysisRunDetail>(IPC.eegAnalysisGetRun, runId),
+      loadResult: (runId: string) => invoke<AnalysisLoadedResult>(IPC.eegAnalysisLoadResult, runId),
+      exportResult: (runId: string, kind: 'fif' | 'manifest') =>
+        invoke<AnalysisExportResult>(IPC.eegAnalysisExportResult, runId, kind),
+      onJobEvent: (callback: (event: AnalysisJobEvent) => void) =>
+        subscribe<AnalysisJobEvent>(IPC.eegAnalysisJobEvent, callback)
+    },
     backend: {
       saveConfig: (input: BackendConfigInput) => invoke<SettingsSnapshot>(IPC.backendSaveConfig, input),
       testConnection: () => invoke<BackendConnectionStatus>(IPC.backendTestConnection),
       analyzeEeg: (path: string) => invoke<BackendEegAnalysisResult>(IPC.backendAnalyzeEeg, path)
+    },
+    pytorch: {
+      overview: (refresh?: boolean) =>
+        refresh === true
+          ? invoke<PyTorchModelOverview>(IPC.pytorchOverview, true)
+          : invoke<PyTorchModelOverview>(IPC.pytorchOverview),
+      getSource: (modelId: string) => invoke<PyTorchModelSource>(IPC.pytorchGetSource, modelId),
+      importTheme: () => invoke<ImportedCodeTheme | null>(IPC.pytorchImportTheme),
+      analyzeSource: (modelId: string, sourceSha256?: string) =>
+        sourceSha256 === undefined
+          ? invoke<PyTorchSourceAnalysis>(IPC.pytorchAnalyzeSource, modelId)
+          : invoke<PyTorchSourceAnalysis>(IPC.pytorchAnalyzeSource, modelId, sourceSha256),
+      saveSource: (input: PyTorchSaveSourceInput) =>
+        invoke<PyTorchSaveSourceResult>(IPC.pytorchSaveSource, input),
+      workbenchContext: () => invoke<PyTorchWorkbenchContext>(IPC.pytorchWorkbenchContext),
+      submitTraining: (input: PyTorchTrainingSubmitInput) =>
+        invoke<PyTorchTrainingJob>(IPC.pytorchSubmitTraining, input),
+      listTrainingJobs: () => invoke<PyTorchTrainingJob[]>(IPC.pytorchListTrainingJobs),
+      evaluateModel: (input: PyTorchEvaluationRequest) =>
+        invoke<PyTorchEvaluationReport>(IPC.pytorchEvaluateModel, input),
+      listEvaluations: () => invoke<PyTorchEvaluationReport[]>(IPC.pytorchListEvaluations),
+      comparisonReport: () => invoke<PyTorchComparisonReport>(IPC.pytorchComparisonReport)
     },
     datasets: {
       list: () => invoke<DatasetSummary[]>(IPC.datasetsList),

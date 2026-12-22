@@ -33,6 +33,9 @@ import { OpenSpecSidePane } from './modules/OpenSpecSidePane'
 import { PacsAside } from './modules/PacsAside'
 import { PacsModule } from './modules/PacsModule'
 import { PacsSidePane } from './modules/PacsSidePane'
+import { PyTorchAside } from './modules/PyTorchAside'
+import { PyTorchModule } from './modules/PyTorchModule'
+import { PyTorchSidePane } from './modules/PyTorchSidePane'
 import { SettingsAside } from './modules/SettingsAside'
 import { SettingsModule } from './modules/SettingsModule'
 import { SettingsSidePane } from './modules/SettingsSidePane'
@@ -40,7 +43,7 @@ import { useAccountStore } from './store/account-store'
 import { useAppStore } from './store/app-store'
 import { useBackendFormStore } from './store/backend-form-store'
 import { useDicomStore } from './store/dicom-store'
-import { useEegStore } from './store/eeg-store'
+import { openEegForViewing } from './store/eeg-workbench-store'
 import { useEngineStore } from './store/engine-store'
 import { useLayoutStore } from './store/layout-store'
 import { usePacsStore } from './store/pacs-store'
@@ -57,6 +60,7 @@ function applyMenuAction(action: MenuAction): void {
         payload === 'dicom' ||
         payload === 'pacs' ||
         payload === 'eeg' ||
+        payload === 'pytorch' ||
         payload === 'downloads' ||
         payload === 'library' ||
         payload === 'openspec' ||
@@ -76,8 +80,7 @@ function applyMenuAction(action: MenuAction): void {
       void useDicomStore.getState().importViaDialog('folder')
       break
     case 'open-eeg-file':
-      app.setActiveModule('eeg')
-      void useEegStore.getState().openViaDialog()
+      void openEegForViewing({ kind: 'dialog' })
       break
     case 'toggle-side-pane':
       useLayoutStore.getState().toggleSidePane()
@@ -101,6 +104,8 @@ function ModuleAsideContent({ moduleId }: { moduleId: string }): React.JSX.Eleme
       return <PacsAside />
     case 'eeg':
       return <EegAside />
+    case 'pytorch':
+      return <PyTorchAside />
     case 'downloads':
       return <DownloadsAside />
     case 'library':
@@ -128,6 +133,8 @@ function SidePaneContent(): React.JSX.Element {
       return <PacsSidePane />
     case 'eeg':
       return <EegSidePane />
+    case 'pytorch':
+      return <PyTorchSidePane />
     case 'downloads':
       return <DownloadsSidePane />
     case 'library':
@@ -264,6 +271,9 @@ export function App(): React.JSX.Element {
           </section>
           <section className="module-host" data-module="eeg" hidden={activeModule !== 'eeg'}>
             <EegModule />
+          </section>
+          <section className="module-host" data-module="pytorch" hidden={activeModule !== 'pytorch'}>
+            <PyTorchModule />
           </section>
           <section className="module-host" data-module="downloads" hidden={activeModule !== 'downloads'}>
             <DownloadsModule />

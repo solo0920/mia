@@ -13,6 +13,9 @@ import { DicomService } from './dicom/service'
 import { EegService, resolveEegPaths } from './eeg/service'
 import { resolvePython } from './eeg/interpreter'
 import { EegStreamService } from './streaming/service'
+import { AnalysisService } from './analysis/service'
+import { resolveAnalysisPaths } from './analysis/worker-executor'
+import { createPyTorchService } from './pytorch/service'
 import { StreamProcessManager, resolveStreamPaths } from './streaming/process'
 import { createIpcHandlers } from './ipc-handlers'
 import { registerIpcHandlers } from './ipc'
@@ -69,6 +72,7 @@ interface AppServices {
   pacs: PacsService
   eeg: EegService
   stream: EegStreamService
+  analysis: AnalysisService
   backend: BackendService
   update: UpdateService
   policy: NavigationPolicy
@@ -299,6 +303,72 @@ async function start(): Promise<void> {
   stream.onChunk((chunk) => sendToRenderer(IPC.eegStreamChunk, chunk))
   stream.onStatus((status) => sendToRenderer(IPC.eegStreamStatus, status))
 
+  const analysisPaths = resolveAnalysisPaths({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    env: process.env,
+    workspaceRoot: locationsWorkspaceRoot
+  })
+  const analysis = new AnalysisService({
+    dataRoot,
+    workspaceRoot: locationsWorkspaceRoot,
+    projectRoot: analysisPaths.projectRoot,
+    venvRoots: analysisPaths.venvRoots,
+    getConfiguredPythonPath: () => settings.getSettings().pythonPath,
+    env: process.env,
+    appVersion: app.getVersion(),
+    log: (event, meta) => {
+      try {
+        console.info(`[analysis] ${event}`, meta ?? {})
+      } catch {
+        /* ignore */
+      }
+    },
+    showSaveDialog: async (options) => {
+      const parent = dialogParent()
+      const dialogOptions: Electron.SaveDialogOptions = {
+        title: options.title,
+        defaultPath: options.defaultPath,
+        ...(options.filters ? { filters: options.filters } : {})
+      }
+      const result = parent
+        ? await dialog.showSaveDialog(parent, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions)
+      return { canceled: result.canceled, ...(result.filePath ? { filePath: result.filePath } : {}) }
+    }
+  })
+  const pytorchService = createPyTorchService({
+    env: process.env,
+    workspaceRoot: locationsWorkspaceRoot,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    cwd: process.cwd(),
+    userDataPath: userData,
+    pickThemeFile: async () => {
+      const parent = dialogParent()
+      const options: Electron.OpenDialogOptions = {
+        title: '匯入 VS Code 色彩主題',
+        properties: ['openFile'],
+        filters: [
+          { name: 'VS Code 主題', extensions: ['json', 'jsonc'] },
+          { name: '所有檔案', extensions: ['*'] }
+        ]
+      }
+      const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+      return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null)
+    },
+    backend: {
+      isConfigured: () => backend.isConfigured(),
+      requestJson: (method, pathname, body, requestOptions) =>
+        backend.requestJson(method, pathname, body, requestOptions?.timeoutMs)
+    }
+  })
+  analysis.onJobEvent((event) => sendToRenderer(IPC.eegAnalysisJobEvent, event))
+  void analysis.ready().catch(() => {
+    /* startup cleanup/reconciliation must not block app startup */
+  })
+
   rendererUrl = process.env['ELECTRON_RENDERER_URL']?.trim() || null
   const policy: NavigationPolicy = {
     devServerUrl: rendererUrl,
@@ -318,7 +388,7 @@ async function start(): Promise<void> {
   })
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
-  const svc: AppServices = { settings, profiles, dicom, pacs, eeg, stream, backend, update, policy }
+  const svc: AppServices = { settings, profiles, dicom, pacs, eeg, stream, analysis, backend, update, policy }
   services = svc
 
   if (activeOpenspecService) activeOpenspecService.dispose()
@@ -466,7 +536,9 @@ async function start(): Promise<void> {
       return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null)
     },
     clipboardWriteText: (text) => clipboard.writeText(text),
-    streamService: stream
+    streamService: stream,
+    analysisService: analysis,
+    pytorchService
   })
 
   registerIpcHandlers(ipcMain, handlers, {
@@ -532,7 +604,15 @@ if (!gotSingleInstanceLock) {
     }
     const stream = services?.stream
     const eeg = services?.eeg
+    const analysis = services?.analysis
     const cleanup = async (): Promise<void> => {
+      if (analysis) {
+        try {
+          await analysis.dispose()
+        } catch {
+          /* ignore */
+        }
+      }
       if (stream) {
         try {
           await stream.dispose()

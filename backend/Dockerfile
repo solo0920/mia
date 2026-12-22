@@ -18,6 +18,12 @@ RUN pip install --no-cache-dir -r /app/backend/requirements-server.txt
 
 COPY backend/server /app/backend/server
 COPY backend/governance /app/backend/governance
+COPY backend/eeg_dicom /app/backend/eeg_dicom
+COPY backend/ai_platform /app/backend/ai_platform
+COPY backend/pytorch_models /app/backend/pytorch_models
+COPY backend/pytorch_workbench /app/backend/pytorch_workbench
+COPY backend/training /app/backend/training
+COPY models /app/models
 COPY datasets /app/datasets
 
 RUN useradd --create-home --uid 10001 mia \

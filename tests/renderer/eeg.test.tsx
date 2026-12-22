@@ -13,6 +13,7 @@ import type {
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useDicomStore } from '../../src/renderer/src/store/dicom-store'
 import { useEegStore } from '../../src/renderer/src/store/eeg-store'
+import { useEegWorkbenchStore } from '../../src/renderer/src/store/eeg-workbench-store'
 import { useLibraryStore } from '../../src/renderer/src/store/library-store'
 import { clickNav, renderHydratedApp } from './helpers/app'
 import {
@@ -553,19 +554,77 @@ describe('EEG channel controls & PSD', () => {
     expect(summaryValue(sidePane, '單位')).toBe('µV')
   })
 
-  it('changes the amplitude scale control and redraws', async () => {
+  it('changes the amplitude scale slider and redraws while showing the numeric value', async () => {
     install(10)
     const { main } = await openFile(sampleEegMeta())
     await waitFor(() => expect(channelLabelsSinceLastClear()).toEqual(['Fz', 'Cz', 'Pz']))
-    const select = within(main).getByLabelText('振幅刻度')
-    expect(select).toHaveValue('20')
+    const slider = within(main).getByLabelText('振幅刻度')
+    expect(slider).toHaveAttribute('type', 'range')
+    expect(slider).toHaveAttribute('min', '10')
+    expect(slider).toHaveAttribute('max', '500')
+    expect(slider).toHaveValue('20')
+    expect(within(main).getByLabelText('目前振幅刻度')).toHaveTextContent('20 µV')
     expect(within(main).getByText(/振幅刻度：20 µV/)).toBeInTheDocument()
     const drawCallsBefore = canvasMock.calls.filter((c) => c.method === 'clearRect').length
-    fireEvent.change(select, { target: { value: '50' } })
+    fireEvent.change(slider, { target: { value: '50' } })
     await waitFor(() => expect(within(main).getByText(/振幅刻度：50 µV/)).toBeInTheDocument())
-    expect(select).toHaveValue('50')
+    expect(slider).toHaveValue('50')
+    expect(within(main).getByLabelText('目前振幅刻度')).toHaveTextContent('50 µV')
     await waitFor(() =>
       expect(canvasMock.calls.filter((c) => c.method === 'clearRect').length).toBeGreaterThan(drawCallsBefore)
+    )
+    await waitFor(() => expect(channelLabelsSinceLastClear()).toEqual(['Fz', 'Cz', 'Pz']))
+  })
+
+  it('resizes every channel row together by dragging a row boundary or using the row height slider', async () => {
+    install(10)
+    const { main } = await openFile(sampleEegMeta())
+    await waitFor(() => expect(channelLabelsSinceLastClear()).toEqual(['Fz', 'Cz', 'Pz']))
+    const canvas = within(main).getByRole('img', { name: 'EEG 波形畫布' })
+    expect(canvas.style.height).toBe(`${3 * 64 + 16}px`)
+    expect(within(main).getByText(/每列 64px/)).toBeInTheDocument()
+
+    const signalCallsBefore = signalCallCount()
+    // The separator between rows 1 and 2 sits at topPadding (8) + rowHeight (64).
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 72, pointerId: 1 })
+    expect(canvas).toHaveClass('row-hover')
+    fireEvent.pointerDown(canvas, { button: 0, clientX: 300, clientY: 72, pointerId: 1 })
+    expect(canvas).toHaveClass('resizing')
+    expect(canvas).not.toHaveClass('dragging')
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 92, pointerId: 1 })
+    await waitFor(() => expect(within(main).getByText(/每列 84px/)).toBeInTheDocument())
+    expect(canvas.style.height).toBe(`${3 * 84 + 16}px`)
+    expect(useEegStore.getState().rowHeight).toBe(84)
+    // Resizing rows must not pan the time axis or refetch the signal.
+    expect(signalCallCount()).toBe(signalCallsBefore)
+    expect(lastSignalCall()).toMatchObject({ t0: 0, t1: 10 })
+
+    // Clamps to the minimum and maximum row height while dragging.
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: -1000, pointerId: 1 })
+    await waitFor(() => expect(canvas.style.height).toBe(`${3 * 24 + 16}px`))
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 1000, pointerId: 1 })
+    await waitFor(() => expect(canvas.style.height).toBe(`${3 * 160 + 16}px`))
+    expect(within(main).getByText(/每列 160px/)).toBeInTheDocument()
+    fireEvent.pointerUp(canvas, { clientX: 300, clientY: 1000, pointerId: 1 })
+    expect(canvas).not.toHaveClass('resizing')
+
+    const slider = within(main).getByLabelText('通道列高')
+    expect(slider).toHaveAttribute('type', 'range')
+    expect(slider).toHaveAttribute('min', '24')
+    expect(slider).toHaveAttribute('max', '160')
+    expect(slider).toHaveValue('160')
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 20, pointerId: 1 })
+    expect(canvas).not.toHaveClass('row-hover')
+
+    const clearsBefore = canvasMock.calls.filter((c) => c.method === 'clearRect').length
+    fireEvent.change(slider, { target: { value: '48' } })
+    await waitFor(() => expect(within(main).getByText(/每列 48px/)).toBeInTheDocument())
+    expect(slider).toHaveValue('48')
+    expect(within(main).getByLabelText('目前通道列高')).toHaveTextContent('48 px')
+    expect(canvas.style.height).toBe(`${3 * 48 + 16}px`)
+    expect(useEegStore.getState().rowHeight).toBe(48)
+    await waitFor(() =>
+      expect(canvasMock.calls.filter((c) => c.method === 'clearRect').length).toBeGreaterThan(clearsBefore)
     )
     await waitFor(() => expect(channelLabelsSinceLastClear()).toEqual(['Fz', 'Cz', 'Pz']))
   })
@@ -969,5 +1028,42 @@ describe('EEG library picker', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '開啟所選資料' }))
     await waitFor(() => expect(useAppStore.getState().activeModule).toBe('library'))
     expect(useLibraryStore.getState().selectedFileId).toBe('notes@1.0.0:notes/info.json')
+  })
+
+  it('keeps live-stream tab during EEG library preview and switches to file-viewer waveform only after opening', async () => {
+    install(10)
+    mia.api.library.catalog = vi.fn(async () => ({ ok: true as const, data: pickerCatalog() }))
+    fns.eegLoad = vi.fn(async (path: string) => ({
+      ok: true as const,
+      data: sampleEegMeta({
+        fileId: 'library-eeg-open',
+        path,
+        name: path.split('/').at(-1) ?? 'S001R04.edf'
+      })
+    }))
+    const { main, aside } = await renderEeg()
+    fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    useEegWorkbenchStore.setState({ fileViewerMode: 'analysis' })
+    fireEvent.click(within(aside).getByRole('button', { name: '從資料庫選擇' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '從資料庫選擇資料' })
+    const preview = within(dialog).getByRole('region', { name: '資料預覽' })
+    const s001Path = '/tmp/mia/var/mia-data/raw/eegmmidb/1.0.0/S001/S001R04.edf'
+    await waitFor(() => expect(mia.api.eeg.load).toHaveBeenCalledWith(s001Path))
+    await waitFor(() => expect(preview).toHaveTextContent('S001R04.edf'))
+    // Preview uses low-level loadPath and does not alter the workbench route.
+    expect(useEegWorkbenchStore.getState().tab).toBe('live-stream')
+    expect(useEegWorkbenchStore.getState().fileViewerMode).toBe('analysis')
+    expect(useAppStore.getState().activeModule).toBe('eeg')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '開啟所選資料' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '從資料庫選擇資料' })).not.toBeInTheDocument()
+    )
+    expect(useEegWorkbenchStore.getState().tab).toBe('file-viewer')
+    expect(useEegWorkbenchStore.getState().fileViewerMode).toBe('waveform')
+    expect(useAppStore.getState().activeModule).toBe('eeg')
+    expect(await within(main).findByRole('region', { name: 'EEG 波形檢視器' })).toBeInTheDocument()
+    expect(useEegStore.getState().activeFileId).toBe('library-eeg-open')
   })
 })
