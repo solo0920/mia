@@ -11,6 +11,7 @@
 - 目前 active changes 為 `add-dicom-waveform-viewer`、`add-pytorch-model-workbench`、`add-pytorch-workbench-runtime`；`add-eeg-analysis-foundation` 與 `add-eeg-workbench-navigation` 已歸檔。`add-dicom-waveform-viewer` 會改 `EegViewer.tsx`、`eeg-store.ts`、`styles.css` 且尚未歸檔，因此 Phase 1B／1C 需等其收斂；Phase 1A 不碰 renderer UI，可先獨立進行。
 - Phase 1A 2.1 experimental spike 已完成並選擇性 commit（`cc25e33`；報告 `backend/eeg_patterns/PHASE_1A_2_1_SPIKE_REPORT.md`）。Apple M1 Max 實測 thread 通過 signal p95（7.97 ms）與取消停止 p95（483.94 ms）但受 GIL／不可分割 SVD 限制；per-job process signal p95 7.86 ms、取消停止 p95 36.85 ms、spawn 約 127–222 ms。正式架構改採 per-job process（persistent 僅在基準證明有必要才升級，thread 不採用），並以 2.2 前置 Gate G1–G13 驗證 lifecycle、封裝與資源上限。
 - Phase 1A 2.2 前置補測（實驗性 spike 層級，報告 `backend/eeg_patterns/PHASE_1A_2_2_PREREQ_VALIDATION.md`）已實測：恰好 256 MiB snapshot（64ch × 1,048,576 samples）建立 927.597 ms、spawn+IPC 134.565 ms、blockChannels=2、temporary buffer 估算 40 MiB、worker peak RSS 388.1 MiB、parent peak RSS 60.9 MiB；worst-case 6×50 candidates JSON payload 146,004 bytes／1.429 ms（<4 MiB）；SIGKILL sidecar 後 worker 3.9 ms 內退出；process crash 回 `PATTERN_WORKER_CRASHED` 並可恢復；cancel/restart、snapshot failure、packaged macOS App spawn smoke 皆通過，pytest 13 passed。上述為 spike 證據，formal 2.2 worker 與 G1–G13 仍須正式實作後重新驗收。
+- 2026-12-22 使用者決策：接受 256 MiB snapshot 對應約 449 MiB 程序總量的說明、2.2 pre-spawn 記憶體 admission check、G14 第一個 detector 後近上限峰值量測（初始 worker peak RSS 預算 512 MiB）、G8 移到 fingerprint 任務、G12 提升為 `npm run install:mac` 完整安裝版驗證。1.3 無專責資料負責人，目前僅開發者；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog。Shared contract baseline 需在 shared contract 任務前協調完成。
 
 ## Goals / Non-Goals
 
@@ -93,7 +94,7 @@
 - **正式架構決策（Phase 1A 2.2）**：預設採 **per-job worker process**：每次搜尋啟動獨立子程序，完成、取消或失敗後終止並 reap；**thread 不採用**。Persistent worker 僅在後續基準證明 spawn 成本（spike 實測約 127–222 ms）顯著影響體驗，且通過生命週期與 crash recovery 驗證後才升級；fallback 順序為 **per-job process（預設）→ persistent（有基準證據才升級）→ thread（不採用）**。Worker controller 的內部 JSON 協定必須讓 per-job 與 persistent 共用，日後升級不改外部契約。
 - **Phase 1A 2.1 spike 依據**：報告見 `backend/eeg_patterns/PHASE_1A_2_1_SPIKE_REPORT.md`（commit `cc25e33`，實驗性程式碼可丟棄）。實測 Apple M1 Max：per-job process 搜尋中 signal p95 7.86 ms、取消停止 p95 36.85 ms（thread 為 7.97 ms／483.94 ms）；process spawn 額外成本約 127–222 ms；closed-loop signal 壓力下 process 搜尋 646 ms、thread 3,661 ms；process 已驗證可作為正式架構基礎。
 - **Worker 資料所有權與快照**：sidecar 主迴圈 MUST NOT 直接讀取共享 lazy `LoadedFile.raw` 準備搜尋快照；worker process 以獨立 MNE raw handle 開啟檔案、分 channel blocks 讀取並轉成 float32 µV 快照，主迴圈繼續服務 `signal`、`psd`、`ping`、`cancel_search`、`load` 等請求。快照大小超過 256 MiB 時不配置並回傳 `PATTERN_INPUT_TOO_LARGE`。
-- **記憶體上限含暫存 buffer**：上限必須管理「snapshot + 讀取／轉換暫存」總量，不是只看 snapshot。規格參數：`SNAPSHOT_MAX_BYTES = 256 MiB`、`SNAPSHOT_BLOCK_CHANNELS = 2`（預設，可調但需維持 `SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB` 內；實作須明列公式與實際 block bytes）、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB`。Phase 1A 2.2 需以接近 256 MiB 的合成檔實測並**分別報告** parent RSS、worker RSS、snapshot bytes、temporary buffer bytes 與 peak RSS；超限不配置且完成／取消／錯誤釋放快照。
+- **記憶體上限含暫存 buffer 與程序總量說明**：上限必須管理「snapshot + 讀取／轉換暫存」總量，不是只看 snapshot。規格參數：`SNAPSHOT_MAX_BYTES = 256 MiB`、`SNAPSHOT_BLOCK_CHANNELS = 2`（預設，可調但需維持 `SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB` 內；實作須明列公式與實際 block bytes）、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB`。**256 MiB 只是 snapshot 上限，不是程序總量**：近上限實測約 worker peak RSS 388.1 MiB + parent 60.9 MiB ≈ 449 MiB。Formal 2.2 MUST 記錄此估算並在 spawn 前檢查可用記憶體：估算需求包含 snapshot、transient budget、worker/parent 基底安全餘量與已載入 preload cache（`LoadedFile` 最多 4 筆；EDF/BDF/BrainVision/FIF 目前 `preload=False`，EEGLAB `.set` 為 `preload=True`，必須估算其記憶體或清理非使用中 preloaded entry）；不足時回傳結構化 `PATTERN_MEMORY_INSUFFICIENT`（含 estimatedRequiredBytes／availableBytes／snapshotBytes／transientBudgetBytes），不得 spawn 讓系統開始 swap。跨平台可用記憶體查詢方式與查詢不可用時的 fallback 須在 2.2 明列；Phase 1B UI 必須有專屬錯誤文案。Phase 1A 2.2 需以接近 256 MiB 的合成檔實測並**分別報告** parent RSS、worker RSS、snapshot bytes、temporary buffer bytes 與 peak RSS；超限不配置且完成／取消／錯誤釋放快照。
 - **浮點精度**：僅偵測快照使用 float32 µV，不改變 renderer 波形查詢與顯示的 float64；以 float64 參考測試候選定位與排序容差。
 - **Worker 程序生命週期與 crash**：per-job 模式每次搜尋啟動新 worker；完成後釋放快照並結束子程序；取消或 crash 時 terminate／kill → wait／reap，舊 worker 確認停止並回收後才允許下一個搜尋。Worker 非正常退出時目前搜尋 MUST 回傳 `PATTERN_WORKER_CRASHED` 結構化錯誤並清除 active job；下一次搜尋才重建新 worker，MUST NOT 自動重跑失敗工作以免重複候選。
 - **孤兒程序防護**：worker 須以 parent-death watcher（控制 pipe EOF／父程序連線失效；不以 PID 存活檢查為主）在 sidecar 被 SIGKILL 或異常結束時自行退出；sidecar 正常關閉時 terminate／join／kill；需有 `kill -9` sidecar 測試確認無 orphan worker 殘留。
@@ -101,7 +102,7 @@
 - **若未來升級 Persistent Worker（需基準證明）之狀態機**：`STOPPED → STARTING → IDLE → RUNNING → IDLE`；`RUNNING → CANCELLING → IDLE`（停止＋reap）；`RUNNING → FAILED → STOPPED`（清理）；只有 `IDLE` 可接受新 job，`STARTING`／`CANCELLING`／`FAILED` 不得接受；每個 job 結束須釋放 snapshot、不殘留前次狀態；保留閒置逾時回收與 parent-death watcher。此為升級前置，不要求 2.2 第一版實作。
 - **JSON 通訊與 payload 上限**：worker→sidecar 僅使用 JSON（**不得使用 pickle** 傳遞結果），只回傳 Top-N 候選與總數（不得傳送 Top-N 前全部候選或 raw 快照／min-max 陣列）；`PATTERN_RESPONSE_MAX_BYTES = 4 MiB`（4,194,304 bytes），序列化後超過上限 MUST 回傳結構化 `PATTERN_RESPONSE_TOO_LARGE`，不得靜默截斷必要欄位。Phase 1A 2.2 需以最壞 6 kinds × 50 candidates 加 features 的 payload 實測大小與時間。
 - **搜尋中 signal p95 量測協定**：以代表性 fixture（至少 64 channels × 125 秒；不足則明列）啟動全部六種 pattern 搜尋，同時以另一個 client 對同一 sidecar 採 closed-loop 連續送出固定 `signal` 請求（同一檔案、4 channels、t0=0–10 秒或目前窗、widthPx 800），收到回應後立即送下一筆直到搜尋完成；latency 由主程序送出請求起算至收到回應，含 IPC 排隊，取搜尋期間全部樣本（不丟棄暖機樣本），N≥50；不足時清除快取重跑同搜尋至累積至少 50 筆並分次記錄。p95 使用 nearest-rank（排序後 index `ceil(0.95*N)-1`），報告需含 N、搜尋耗時、p50／p95／max、idle baseline 與環境資訊。Process 模式搜尋中 `signal` p95 MUST ≤200 ms；不接受以 thread 取代 process 來規避此門檻。
-- **封裝與打包驗證**：正式 `backend/eeg_patterns/` 必須列入 `electron-builder.yml` 的 `extraResources`（排除 `__pycache__`／`.pyc`）；新增自動化資源清單檢查（非只靠人工），並在實際 build 後的 macOS App 驗證 packaged sidecar 能啟動 per-job process worker、完成搜尋、取消與清理。Phase 1A 2.1 spike 目前以 lazy import 避免打包版 sidecar 在尚未加入 extraResources 時 import 失敗。
+- **封裝與打包驗證**：正式 `backend/eeg_patterns/` 必須列入 `electron-builder.yml` 的 `extraResources`（排除 `__pycache__`／`.pyc`）；新增自動化資源清單檢查（非只靠人工）。G12 必須在 2.2 完成時以 `npm run install:mac` 走完整安裝流程（簽章、quarantine 去除、實際 `/Applications` App），再驗證 packaged sidecar 能啟動 per-job process worker、完成搜尋、取消與清理；`--dir` 資源 smoke 只作開發期輔助，不取代完整安裝驗證。Phase 1A 2.1 spike 目前以 lazy import 避免打包版 sidecar 在尚未加入 extraResources 時 import 失敗。
 - Node `EegEngine` 已支援多個 pending id；`detect_patterns` 需使用比一般 request 更長或可取消的 timeout（不可用 30 秒默認 timeout 誤殺長搜尋），取消流程不依賴 timeout。
 - 效能基準必須記錄：機器型號／Apple Silicon、RAM、macOS、電源模式（若可）、Python／MNE／NumPy／SciPy 版本、fixture 名稱／SIZE／SHA-256、通道數／取樣率／時長、每 kind 搜尋時間、parent／worker peak RSS、snapshot／transient bytes、搜尋中 signal 樣本數／p50／p95／max、取消 ACK 與 worker 停止延遲、worker 模式與是否採用 persistent（含基準理由）。
 
@@ -134,25 +135,26 @@
   - 負例：純噪音、眨眼樣態、肌電樣態、電極突波、線路雜訊、lead-off 零變異、飽和、無交替結構、無 good 通道。
   - 每項預期值由 `parameters` 記錄，避免測試與門檻漂移。
 - Phase 1D 獨立研究驗證：公開標註資料（CHB-MIT、TUH EEG Events 等）需先完成授權／使用條款／標註定義／治理審查（Phase 0 指定負責人並追蹤）；不得只因可下載就假設可任意使用。驗證指標：event-level sensitivity、precision、每小時誤報數（FP/hour）、interval overlap（IoU 或 overlap ratio）與 duration error；記錄 subject／record 切割避免洩漏。S001R04 只用於 UI／效能／偽影觀察，不列入準確度結論。無資料時 Phase 1D 明確記錄 blocker，功能維持「候選／實驗性」，不宣稱臨床可靠度。
-- **Phase 1D 資料閘門**：Phase 1A 結束時檢視標註資料授權／取得狀態並做明確決策：若已核准且可排程，保留 Phase 1D 於本 change；若尚未取得或無法在可預期時間核准，將 Phase 1D 拆分為獨立研究驗證 change／backlog，本 change 可在 Phase 1B／1C 與合成驗收完成後歸檔，所有結果維持候選與實驗性、不宣稱真實敏感度或誤報率。此決策點寫入 Phase 1A 完成紀錄並由使用者確認，避免 change 因等待資料無法歸檔。
+- **Phase 1D 資料閘門**：2026-12-22 使用者決策：1.3 無專責資料負責人，目前僅開發者，未取得公開標註資料授權。Phase 1A 結束時若仍無負責人或授權，將 Phase 1D 拆分為獨立研究驗證 change／backlog，本 change 可在 Phase 1B／1C 與合成驗收完成後歸檔，所有結果維持候選與實驗性、不宣稱真實敏感度或誤報率。此決策寫入 Phase 1A 完成紀錄。
 
-### 9.1 Phase 1A 2.2 Worker 架構前置 Gate（全部通過才算 2.2 完成）
+### 9.1 Phase 1A 2.2 Worker 架構前置 Gate（2.2 = G1–G7、G9–G13；G8 隨 fingerprint、G14 隨第一個 detector）
 
-Phase 1A 2.2 的正式 worker controller／協定實作完成後，**必須由自動化測試、benchmark 報告與打包資源檢查證明下列 G1–G13 全部通過**，才可將 2.2 標記完成並進入 2.3 以後的 detector 實作；任何一項未通過不得進入 detector。Thread 僅保留為文件紀錄，不作正式 fallback。
+- Phase 1A 2.2 的正式 worker controller／協定實作完成後，**必須由自動化測試、benchmark 報告與打包資源檢查證明下列 Gate 通過**；G8 併入正式 fingerprint 任務驗收，G14 併入第一個 detector 後量測。**2.2 完成條件 = G1–G7、G9–G13（不含 G8/G14）全數通過**；**正式 detector 開始條件 = G1–G13（含 G8 與 G13）全數通過**；G14 於第一個 detector 完成時執行，未通過不得繼續擴充其餘 detector。任何一項未通過不得標記完成或悄悄略過。
 
 - **G1 Worker 模式**：正式採 per-job process（每次搜尋獨立子程序、完成後結束）；persistent worker 僅在後續基準證明 spawn 成本影響體驗且通過生命週期狀態機驗證後才可升級；worker controller 的 JSON 協定需兩者通用；thread 不採用。
-- **G2 Worker crash recovery**：worker 被外部終止時目前搜尋回傳 `PATTERN_WORKER_CRASHED` 結構化錯誤、active job 清除，下一次搜尋成功重建；不自動重跑。
+- **G2 Worker crash recovery**：worker 被外部終止時目前搜尋回傳結構化 `PATTERN_WORKER_CRASHED` 並清除 active job，下一次搜尋才建立新 worker，不自動重跑。
 - **G3 Cancel／restart**：`cancel_search` ACK 只表示取消請求已接受；舊 worker 經 terminate／kill → join／wait → reap 確認停止後才允許下一個搜尋；取消後可再次搜尋且不重疊執行。
 - **G4 Main responsiveness**：per-job process 搜尋進行中 `signal` p95 ≤200 ms（closed-loop 固定請求、N≥50、nearest-rank p95，報告需含樣本數與環境）。
 - **G5 Snapshot lifecycle**：完成、取消、錯誤、超限都必須釋放 snapshot 與暫存資源；persistent 若啟用，連續 job 間不得殘留前次快照或資料。
-- **G6 Memory limit 與 near-256 MiB**：float32 snapshot 上限 256 MiB；`SNAPSHOT_BLOCK_CHANNELS = 2`、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB`；超限不配置並回 `PATTERN_INPUT_TOO_LARGE`；以接近 256 MiB 的合成檔實測並分別報告 parent RSS、worker RSS、snapshot、temporary buffer 與 peak RSS。
+- **G6 Memory limit 與 near-256 MiB**：float32 snapshot 上限 256 MiB；`SNAPSHOT_BLOCK_CHANNELS = 2`、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB`；超限不配置並回 `PATTERN_INPUT_TOO_LARGE`；spawn 前執行可用記憶體 admission check，不足回 `PATTERN_MEMORY_INSUFFICIENT`；以接近 256 MiB 的合成檔實測並分別報告 parent RSS、worker RSS、snapshot、temporary buffer、peak RSS 與 loaded cache 記憶體。
 - **G7 Protocol 與 JSON 序列化**：searchId、status（含 `cancelling`）、錯誤、取消、結果契約明確；worker→sidecar 只用 JSON，不用 pickle；只回傳 Top-N 50 與 `totalCount` 等必要 metadata，不傳 Top-N 前全部候選或 raw 陣列；`PATTERN_RESPONSE_MAX_BYTES = 4 MiB`，超限回 `PATTERN_RESPONSE_TOO_LARGE` 且不靜默截斷；以最壞 6×50 candidate payload 實測。
-- **G8 檔案搜尋期間外部修改**：main 偵測 fingerprint／stat 變更、取消或標記搜尋失效，不把舊世代結果套入新內容；UI 顯示檔案已變更提示。
-- **G9 Snapshot 建立失敗**：worker 回結構化錯誤、清理 active job 與資源，sidecar 仍可服務下一次搜尋。
-- **G10 Sidecar 關閉／SIGKILL 孤兒清理**：worker 以控制 pipe EOF／父程序連線失效 watcher 自行退出；`kill -9` sidecar 後在限定時間（≤1 秒目標，測試容忍值明列）確認 worker 消失；正常關閉 terminate／reap。
+- **G8 檔案搜尋期間外部修改（與正式 fingerprint 任務一起驗收，排除於 2.2 完成條件；detector 開始前仍必須通過）**：main/sidecar 偵測 fingerprint／stat 變更、取消或標記搜尋失效，不把舊世代結果套入新內容；UI 顯示檔案已變更提示；需有搜尋進行中檔案被修改的測試。
+- **G9 Snapshot 建立失敗**：worker 回結構化錯誤 `SNAPSHOT_FAILED`、清理 active job 與資源，sidecar 仍可服務下一次搜尋。
+- **G10 Sidecar 關閉／SIGKILL 孤兒清理**：worker 以控制 pipe EOF／父程序連線失效 watcher 自行退出；`kill -9` sidecar 後在限定時間（≤1 秒目標，正式測試重複 N≥5 並用寬鬆上限避免 flaky）確認 worker 消失；正常關閉 terminate／reap。
 - **G11 既有 EEG integration regression**：既有 `tests/integration/eeg-engine.test.ts`、`eeg-ipc.test.ts` 等 sidecar/EegEngine 測試通過。
-- **G12 Packaged macOS spawn**：`electron-builder.yml` 的 `extraResources` 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）；自動化資源清單檢查通過；以實際 build 的 macOS App 執行 packaged sidecar spawn／搜尋／取消／清理 smoke test。
-- **G13 Spike 退場**：Phase 1A 2.2 完成時刪除 `backend/eeg_patterns/spike.py`、`backend/eeg_patterns/spike_benchmark.py`、`backend/eeg_patterns/spike_validate.py`、spike commands／hook 與對應 spike tests（或移入明確封存位置），僅保留 `backend/eeg_patterns/PHASE_1A_2_1_SPIKE_REPORT.md` 與 `backend/eeg_patterns/PHASE_1A_2_2_PREREQ_VALIDATION.md`；確認正式 worker 與測試不依賴 spike 程式碼。
+- **G12 Packaged macOS spawn（完整安裝版）**：`electron-builder.yml` 的 `extraResources` 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）；自動化資源清單檢查通過；2.2 完成時以 **`npm run install:mac`** 走完整安裝流程後驗證 packaged sidecar 啟動 per-job process worker、搜尋、取消、清理與無 orphan（`--dir` 僅輔助）。
+- **G13 Spike 退場**：Phase 1A 2.2 完成時刪除 `backend/eeg_patterns/spike.py`、`spike_benchmark.py`、`spike_validate.py`、spike commands／hook 與對應 spike tests（或移入明確封存位置），僅保留 `PHASE_1A_2_1_SPIKE_REPORT.md` 與 `PHASE_1A_2_2_PREREQ_VALIDATION.md`；確認正式 worker 與測試不依賴 spike 程式碼。
+- **G14 偵測期間峰值記憶體（第一個 detector 後執行）**：第一個 priority detector 完成後，以接近 256 MiB 的合成檔重跑完整 snapshot＋detector 量測，分別報告 parent RSS、worker RSS、snapshot、detector intermediate buffers 與 peak RSS；初始 worker peak RSS 預算為 **512 MiB**（parent 另計）。超過時必須改為分通道／時間窗串流處理降低中間副本，或調降 snapshot 上限（需使用者確認）；G14 通過前不得繼續擴充其餘 detector。
 
 ### 10. 階段邊界與 OpenSpec 協調
 
@@ -165,7 +167,8 @@ Phase 1A 2.2 的正式 worker controller／協定實作完成後，**必須由�
 - **[Thread 的 GIL 競爭與不可中斷運算]** → Phase 1A 2.1 spike 已否決 thread 作正式架構：closed-loop signal 壓力下搜尋耗時 3.66 秒（process 646 ms）、取消停止 p95 483.94 ms 受不可分割運算限制。正式架構採 per-job process；thread 不採用。
 - **[Per-job process spawn 成本]** → spike 實測每次 spawn 約 127–222 ms，整體可接受；不預先實作 persistent worker。若後續基準證明成本影響體驗，才升級 persistent，且必須通過 lifecycle／crash／狀態機驗證；worker controller JSON 協定需兩者通用。
 - **[Worker crash／孤兒程序]** → worker 異常退出回 `PATTERN_WORKER_CRASHED`，不自動重跑，下一次搜尋重建；控制 pipe EOF watcher + terminate／reap；`kill -9` sidecar 測試確認無 orphan。
-- **[大檔案快照與暫存 buffer 記憶體]** → float32 snapshot 上限 256 MiB；另以 `SNAPSHOT_BLOCK_CHANNELS = 2`、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB` 管控讀取／轉換暫存；超限不配置並回 `PATTERN_INPUT_TOO_LARGE`；完成／取消／錯誤 finally 釋放，process 終止回收；near-256 MiB 測試報告 parent RSS、worker RSS、snapshot、temporary buffer、peak RSS。Phase 2 再實作長檔重疊分段／串流。
+- **[大檔案快照與暫存 buffer 記憶體／多檔快取]** → float32 snapshot 上限 256 MiB；另以 `SNAPSHOT_BLOCK_CHANNELS = 2`、`SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB` 管控讀取／轉換暫存；超限不配置並回 `PATTERN_INPUT_TOO_LARGE`；完成／取消／錯誤 finally 釋放，process 終止回收；near-256 MiB 測試報告 parent RSS、worker RSS、snapshot、temporary buffer、peak RSS。256 MiB snapshot 近上限實測約 worker 388.1 MiB + parent 60.9 MiB ≈ 449 MiB；正式 2.2 spawn 前須做可用記憶體 admission check 並計入 loaded cache（最多 4 筆，EEGLAB preload=True），不足回 `PATTERN_MEMORY_INSUFFICIENT`，Phase 1B 顯示專屬文案。Phase 2 再實作長檔重疊分段／串流。
+- **[Detector 中間陣列超出記憶體預算]** → 第一個 detector 完成後執行 G14 近上限實測；worker peak RSS 預算 512 MiB（parent 另計），超過須分通道／時間窗串流或調降 snapshot 上限（需使用者確認）；G14 通過前不得擴充其餘 detector。
 - **[JSON payload 過大]** → worker→sidecar 僅 JSON、只回傳 Top-N 50 + totalCount，不傳全部候選或 raw 陣列；`PATTERN_RESPONSE_MAX_BYTES = 4 MiB`，超限回 `PATTERN_RESPONSE_TOO_LARGE`，不靜默截斷必要欄位；以最壞 6×50 payload 實測。
 - **[SHA-256 背景計算成本與升級 race]** → 先 stat 顯示、背景 hash；以 loadGeneration 與 start/end stat 守衛，只有在同一載入世代且 stat 未變才 re-key，否則丟棄 hash 並依情況重新載入；卸載／關閉時取消或丟棄 pending hash，不留孤立快取。
 - **[載入快取沿用舊內容]** → `cmd_load` 重用前驗 fingerprint；搜尋前再驗一次；外部變更顯示明確提示並清舊結果。
@@ -180,9 +183,9 @@ Phase 1A 2.2 的正式 worker controller／協定實作完成後，**必須由�
 1. Phase 0 完成盤點、決策紀錄與資料授權／負責人確認；不修改其他 active changes。
 2. Phase 1A 先完成 per-job process worker controller／JSON 協定與 G1–G13 架構 Gate 驗證（2.2）；通過後才擴充 shared contract、fingerprint、detector、合成測試與效能基準。Spike 程式碼於 2.2 完成時退場，僅保留報告。
 3. `add-dicom-waveform-viewer` 收斂後，Phase 1B 接上 renderer API／store／共用搜尋 UI 與候選清單，Phase 1C 接上箭頭與導覽。
-4. Phase 1D 在授權資料核准後執行 baseline 報告與門檻修正；未完成前維持候選／實驗性定位。若 Phase 1A 完成時資料尚未核准，依 Phase 1D 資料閘門拆分為獨立 change，本 change 仍可於 1B／1C 與合成驗收後歸檔。Phase 2／3 依 backlog 執行，不重寫既有契約與 UI。
+4. Phase 1D 在授權資料核准後執行 baseline 報告與門檻修正；未完成前維持候選／實驗性定位。目前無資料負責人（僅開發者），依 Phase 1D 資料閘門於 Phase 1A 結束時拆分為獨立 change，本 change 仍可於 1B／1C 與合成驗收後歸檔。Phase 2／3 依 backlog 執行，不重寫既有契約與 UI。
 5. Rollback：所有新增能力在獨立模組與 search overlay state，不改原始 EDF／annotations；若停用可由 UI 隱藏搜尋圖層與停用 feature flag／回復對應 phase 的程式變更，既有波形與 annotation 功能不受影響。
 
 ## Open Questions
 
-- 公開標註資料（CHB-MIT、TUH EEG Events 等）的可用來源、授權條件與實際申請負責人，需在 Phase 0 確認；不確定前不納入實作或驗證資料。此問題不影響 Phase 1A／1B／1C 的規格與開發順序。
+- 公開標註資料（CHB-MIT、TUH EEG Events 等）目前無專責負責人（僅開發者）且未取得授權；依 2026-12-22 決策，Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog，不阻塞 1A–1C。此問題不影響 Phase 1A 的 worker／detector 合成驗證流程。

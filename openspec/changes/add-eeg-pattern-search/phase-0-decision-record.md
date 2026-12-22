@@ -149,3 +149,11 @@
 3. **資料申請負責人**：任務 1.3 保持未完成；需使用者指派後才可追蹤授權申請（不阻塞 1A／1B／1C，只影響 1D）。
 4. **Worker 快照取得方式**：Phase 1A 2.1 spike 需實測 preload=False 的 EDF 快照讀取與 signal p95，再決定 thread／process 實作細節；目前計畫維持 thread 優先、超標 process 的決策。
 5. **`PATTERN_INPUT_TOO_LARGE` UI 文案、cancel p95 量測細節、float32 容差**：已記錄於本文件，於 Phase 1B／1A 實作時納入任務與測試；本輪不改規劃文件。
+
+## 7. 2026-12-22 後續決策更新（取代上列部分歷史項目）
+
+- 正式 worker 架構改為 **per-job process 預設 → persistent 僅基準證明後升級 → thread 不採用**；上列第 4 點 thread 優先已由 `design.md` 更新取代。
+- Shared contract baseline 不阻塞 backend 2.2–2.5；但在 shared contract 任務（2.6）前必須先整理 PyTorch active changes 的未提交重疊。
+- 1.3 決策：**無專責資料負責人，目前僅開發者**；Phase 1D 於 Phase 1A 結束時拆分為獨立研究驗證 change／backlog。
+- 記憶體：接受 256 MiB snapshot 近上限對應約 449 MiB 程序總量的說明；正式 2.2 加入 spawn 前可用記憶體 admission check（`PATTERN_MEMORY_INSUFFICIENT`）、多檔 loaded cache 估算與 Phase 1B UI 文案；G14 第一個 detector 後重測偵測期峰值記憶體（初始 worker peak RSS 512 MiB 預算）。
+- G8 移到正式 fingerprint 任務驗收；2.2 完成不需 G8，但 detector 開始前 G1–G13 仍須全通過。G12 升級為 `npm run install:mac` 完整安裝版驗證。

@@ -114,6 +114,10 @@
 - **WHEN** 已載入檔案在磁碟上的 fingerprint 與目前快取不同
 - **THEN** 系統重新載入該檔、清除原搜尋結果與快取，並顯示「檔案已變更，已重新載入，原搜尋結果已清除」
 
+#### Scenario: 搜尋期間檔案被外部修改（G8）
+- **WHEN** 搜尋進行中檔案 fingerprint 或 stat 改變
+- **THEN** 系統取消或標記該搜尋失效，不把舊世代結果當成目前檔案有效結果；此驗收與正式 fingerprint 任務一起完成，detector 開始前必須通過
+
 ### Requirement: Fingerprint 升級安全與卸載清理
 
 背景 SHA-256 升級 MUST 綁定載入世代並比對 hash 開始與結束時的 stat；僅在檔案仍載入、fileId 與 stat 未變且原 stat key 快取存在時才可 re-key。卸載、關閉、切檔、重新載入或 stat 變更時 MUST 丟棄 hash 結果與暫存記錄，不得留下孤立快取或合併不同內容。
@@ -198,6 +202,22 @@ Worker 非正常退出時目前搜尋 MUST 回傳結構化 `PATTERN_WORKER_CRASH
 - **WHEN** 以合成或代表性 fixture 比較 float32 快照與 float64 參考結果
 - **THEN** 候選時間、數量、通道與排序在定義容差內一致，顯示波形不受影響
 
+### Requirement: 搜尋前記憶體准入與多檔快取
+
+正式 2.2 MUST 於 spawn worker 前檢查可用記憶體：估算需求包含 snapshot、transient buffer、worker／parent 基底安全餘量與已載入 preloaded cache（最多 4 筆；EEGLAB `.set` 為 preload=True，須估算或清理非使用中項目）。不足時 MUST 不 spawn 並回傳結構化 `PATTERN_MEMORY_INSUFFICIENT`（含 estimatedRequiredBytes、availableBytes、snapshotBytes、transientBudgetBytes）；UI（Phase 1B）MUST 有專屬文案。設計與報告 MUST 明列「256 MiB snapshot 近上限實測約對應 worker 388 MiB + parent 61 MiB ≈ 449 MiB 程序總量」。
+
+#### Scenario: 可用記憶體不足
+- **WHEN** spawn 前估算需求超過可用記憶體或安全餘量
+- **THEN** 回傳 PATTERN_MEMORY_INSUFFICIENT 與估算欄位，不啟動 worker、不讓系統開始 swap
+
+#### Scenario: 多個大檔載入時計入 cache
+- **WHEN** loaded cache 已有多個 preloaded EEG 檔案且準備搜尋
+- **THEN** 記憶體准入估算包含 preload cache 或先清理非使用中 entry，避免 worker 與 cache 同時超量
+
+#### Scenario: 256 MiB 非程序總量說明
+- **WHEN** 使用者或開發者檢視設計與記憶體報告
+- **THEN** 明確區分 snapshot 上限與程序總量，分開列出 parent RSS、worker RSS、snapshot、temporary buffer、peak RSS 與 loaded cache
+
 ### Requirement: 近上限快照量測
 
 Phase 1A 2.2 MUST 以接近 256 MiB 的合成檔實測快照建立與搜尋，並分別報告 parent RSS、worker RSS、snapshot bytes、temporary buffer bytes 與 peak RSS；量測須涵蓋 process 搜尋中 signal 延遲與取消停止。Phase 2 backlog MUST 保留長檔重疊分段／串流處理。
@@ -252,15 +272,27 @@ Worker→sidecar 通訊 MUST 使用 JSON，MUST NOT 使用 pickle 傳遞結果�
 
 ### Requirement: 封裝資源與 Packaged Spawn 驗證
 
-`electron-builder.yml` 的 `extraResources` MUST 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）。自動化資源清單檢查 MUST 通過，並 MUST 以實際 build 後 macOS App 驗證 packaged sidecar 能啟動 per-job process worker、完成搜尋、取消與清理。
+`electron-builder.yml` 的 `extraResources` MUST 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）。自動化資源清單檢查 MUST 通過；2.2 完成時 MUST 以 `npm run install:mac` 走完整安裝流程後驗證 packaged sidecar 能啟動 per-job process worker、完成搜尋、取消與清理；`--dir` smoke 只作輔助。
 
 #### Scenario: 資源清單自動檢查
 - **WHEN** 執行打包資源自動化檢查
 - **THEN** 確認 extraResources 包含 backend/eeg_patterns 且排除快取檔，缺漏時測試失敗
 
-#### Scenario: Packaged App spawn 驗證
-- **WHEN** 以實際 build 的 macOS App 啟動 packaged sidecar 並觸發 pattern 搜尋
+#### Scenario: 完整安裝版 Packaged App spawn 驗證
+- **WHEN** 以 npm run install:mac 安裝後的 macOS App 啟動 packaged sidecar 並觸發 pattern 搜尋
 - **THEN** per-job process worker 正常啟動、完成搜尋與取消，sidecar 關閉後無殘留子程序
+
+### Requirement: Detector 期間峰值記憶體（G14）
+
+第一個 priority detector 完成後 MUST 以接近 256 MiB 的合成檔重跑完整 snapshot＋detector 量測，分別報告 parent RSS、worker RSS、snapshot、detector intermediate buffers 與 peak RSS。初始 worker peak RSS 預算 MUST ≤512 MiB（parent 另計）；超過時 MUST 改為分通道／時間窗串流處理降低中間副本，或經使用者確認調降 snapshot 上限。G14 通過前 MUST NOT 繼續擴充其餘 detector。
+
+#### Scenario: 第一個 detector 近上限峰值量測
+- **WHEN** 第一個 priority detector 實作完成
+- **THEN** 以近 256 MiB 快照執行 detector 並記錄各記憶體欄位，worker peak RSS ≤512 MiB 才算通過
+
+#### Scenario: 超過 G14 預算
+- **WHEN** worker peak RSS 超過 512 MiB
+- **THEN** 先改為分通道／時間窗串流處理並重測；仍超過時提出調降 snapshot 上限方案，取得使用者確認前不得繼續其餘 detector
 
 ### Requirement: 搜尋狀態與單一執行限制
 
