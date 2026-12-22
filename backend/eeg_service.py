@@ -8,7 +8,7 @@ Speaks newline-delimited JSON over stdin/stdout (JSON Lines):
           | {"id": 1, "ok": false, "error": {"code": "...", "message": "..."}}
 
 Commands: ping, load, signal, psd, unload, shutdown.
-Experimental Phase 1A 2.1 spike commands (discardable): spike_detect, spike_cancel.
+Pattern worker commands (Phase 1A 2.2): detect_patterns, cancel_search.
 Only stdio is used; no network sockets are opened. Logs go to stderr.
 """
 
@@ -53,18 +53,18 @@ except Exception as _import_error:  # pragma: no cover - environment dependent
 
 mne.set_log_level("ERROR")
 
-# Phase 1A 2.1 experimental spike scaffolding (discardable; no detectors).
-# Loaded lazily so a packaged sidecar that does not ship `backend/eeg_patterns`
-# yet still starts and serves the regular commands.
-def _load_spike_api() -> tuple[Any, Any]:
+# Phase 1A pattern worker controller (backend-only, per-job process).
+# Loaded lazily so a packaged sidecar with a missing optional package still
+# starts and serves the regular commands.
+def _load_pattern_api() -> tuple[Any, Any]:
     try:
-        from eeg_patterns.spike import SpikeJobManager, dispatch_spike_message
+        from eeg_patterns.controller import DetectionController, dispatch_pattern_message
 
-        return SpikeJobManager, dispatch_spike_message
+        return DetectionController, dispatch_pattern_message
     except ImportError:
-        from backend.eeg_patterns.spike import SpikeJobManager, dispatch_spike_message
+        from backend.eeg_patterns.controller import DetectionController, dispatch_pattern_message
 
-        return SpikeJobManager, dispatch_spike_message
+        return DetectionController, dispatch_pattern_message
 
 
 SERVICE_VERSION = 1
@@ -588,14 +588,14 @@ def handle_request(service: EegService, message: Any) -> tuple[dict, bool]:
 
 def main() -> int:
     service = EegService()
-    spike_manager: Any | None = None
-    dispatch_spike_message: Any | None = None
+    pattern_controller: Any | None = None
+    dispatch_pattern_message: Any | None = None
     try:
-        spike_job_manager_cls, dispatch_spike_message = _load_spike_api()
-        spike_manager = spike_job_manager_cls(send)
+        controller_cls, dispatch_pattern_message = _load_pattern_api()
+        pattern_controller = controller_cls(send)
     except ImportError:
-        spike_manager = None
-        dispatch_spike_message = None
+        pattern_controller = None
+        dispatch_pattern_message = None
     try:
         for line in sys.stdin:
             text = line.strip()
@@ -607,12 +607,12 @@ def main() -> int:
                 send({"id": None, "ok": False, "error": {"code": "BAD_REQUEST", "message": f"無效的 JSON：{exc.msg}"}})
                 continue
             if (
-                spike_manager is not None
-                and dispatch_spike_message is not None
+                pattern_controller is not None
+                and dispatch_pattern_message is not None
                 and isinstance(message, dict)
-                and message.get("command") in ("spike_detect", "spike_cancel")
+                and message.get("command") in ("detect_patterns", "cancel_search")
             ):
-                response, should_exit = dispatch_spike_message(service, spike_manager, message)
+                response, should_exit = dispatch_pattern_message(service, pattern_controller, message)
                 if response is not None:
                     send(response)
                 if should_exit:
@@ -625,8 +625,8 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if spike_manager is not None:
-            spike_manager.shutdown()
+        if pattern_controller is not None:
+            pattern_controller.shutdown()
         service.shutdown_all()
     return 0
 

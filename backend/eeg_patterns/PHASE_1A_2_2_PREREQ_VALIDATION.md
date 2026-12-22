@@ -77,7 +77,40 @@
 
 ## 5. Regression 與目前狀態
 
-- `backend/tests/test_eeg_pattern_spike.py`：**13 passed**
+- `backend/tests/test_eeg_pattern_spike.py`：**13 passed**（spike 階段）
 - 既有 `tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts`：**15 passed**
 - `npm run package`：**通過**
 - 尚未實作（屬正式 2.2 範圍，不在本次 spike 實作）：正式 worker controller／正式 detect_patterns 契約、shared contract／IPC／preload／renderer、fingerprint 外部修改 during-search（G8）、正式 2.2 G1–G13 全數驗收與 spike 退場（G13）。本次補測只為 spike 層級的四項前置驗證與 crash／cancel／restart 證據；正式 2.2 任務（2.2、2.3）仍保持未完成，不得據此進入正式 detector（2.4+）。
+
+## 6. 正式 Phase 1A 2.2 Worker Controller 驗收（2026-12-22 後續完成）
+
+正式實作已建立於 `backend/eeg_patterns/`（`contracts.py`、`snapshot.py`、`worker.py`、`controller.py`），sidecar 正式命令為 `detect_patterns`／`cancel_search`；spike 程式碼與測試已依 G13 刪除，歷史報告保留。正式 worker 尚無 detector，`results` 為六個 kind 的空 group，待 2.6+ 填入。
+
+- 正式測試：`backend/tests/test_eeg_pattern_worker.py` **11 passed**
+- 既有 integration regression：`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts` **15 passed**
+- 正式 worker 模式：per-job process（`mode: "per-job-process"`）；persistent 未實作、thread 不採用。
+- 記憶體准入：spawn 前估算 `snapshotBytes + transientBudget + workerBase(96 MiB) + parentBase(64 MiB) + safety(64 MiB) + loadedCache`；`MIA_PATTERN_AVAILABLE_MEMORY_BYTES` 可由環境覆寫供測試；不足回傳 `PATTERN_MEMORY_INSUFFICIENT` 含 `estimatedRequiredBytes`／`availableBytes`／`snapshotBytes`／`transientBudgetBytes`，測試確認不 spawn worker。
+- 正式 G4／G6 近上限量測（64ch × 1,048,576 samples @128Hz、snapshot 268,435,456 bytes）：
+  - process search elapsed：**1,073.680 ms**；snapshotAcquire：約 978 ms
+  - idle signal（N=50）：p50 **7.274 ms**、p95 **8.217 ms**、max 8.349 ms
+  - 搜尋中 signal（N=130）：p50 **8.091 ms**、**p95 9.182 ms**、max 19.742 ms（≤200 ms 通過）
+  - snapshot：268,435,456 bytes、blockChannels=2、estimatedTransientBytes=41,943,040、transientBudget=67,108,864
+  - worker peak RSS：**406,929,408 bytes（388.1 MiB）**；parent peak RSS：**65,175,552 bytes（62.2 MiB）**；合計約 450.3 MiB
+  - admission：checked=true，available≈26.72 GB，estimatedRequiredBytes=545,259,520（520 MiB）
+- G1–G7、G9–G12 通過證據：
+  - G1 per-job process 模式（正式測試斷言 mode）
+  - G2 worker SIGKILL → `PATTERN_WORKER_CRASHED`，下一次搜尋重建成功
+  - G3 cancel ACK accepted→cancelled、舊 child 消失、重啟成功；busy 回 `PATTERN_SEARCH_BUSY`
+  - G4 signal p95 9.182 ms ≤200 ms（N=130）
+  - G5 完成／取消／錯誤／超限均清理 active job 與資源（正式測試）
+  - G6 near-cap memory／admission／loaded cache 估算與多檔估算測試；超限 `PATTERN_INPUT_TOO_LARGE`
+  - G7 JSON-only（無 pickle）、Top-N+totalCount only、worst-case 6×50 payload ≤4 MiB、超限 `PATTERN_RESPONSE_TOO_LARGE`
+  - G9 snapshot 建立失敗 → `SNAPSHOT_FAILED`，下一次有效檔案搜尋成功
+  - G10 sidecar SIGKILL orphan 測試重複 5 次，皆在 5 秒容忍值內退出（測試通過）
+  - G11 既有 EEG integration 15 passed
+  - G12 `electron-builder.yml` extraResources 含 `backend/eeg_patterns` 自動檢查通過；已執行 `npm run install:mac` 完整安裝流程（build、DMG/ZIP、簽章驗證、複製到 `/Applications`），並從 `/Applications/MIA Workstation.app/Contents/Resources/backend/eeg_service.py` 實測 packaged sidecar：ping／load ok、`detect_patterns` completed（per-job-process）、cancel ACK→cancelled、restart completed；resources 僅含正式 `eeg_patterns` 模組與兩份報告，無 spike 檔。
+  - G13 spike 退場：`spike.py`、`spike_benchmark.py`、`spike_validate.py`、`test_eeg_pattern_spike.py` 與 spike hook 已刪除；只保留兩份報告。
+- 尚未完成、依規格不屬 2.2 完成條件：
+  - **G8**：搜尋期間外部檔案修改失效，隨 2.5 正式 fingerprint 任務驗收；正式 detector 開始前仍必須通過。
+  - **G14**：第一個 priority detector 完成後以近 256 MiB 合成檔量測偵測期峰值記憶體（初始 worker peak RSS ≤512 MiB，parent 另計）；未通過不得進 2.9 其餘 detector。
+  - Shared contract／IPC／preload／renderer 尚未修改；正式 detector 尚未開始。

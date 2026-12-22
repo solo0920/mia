@@ -1,11 +1,13 @@
-"""PHASE 1A 2.1 EXPERIMENTAL SPIKE — discardable.
+"""EEG pattern search backend modules.
 
-This package currently contains only the backend-only asynchronous sidecar
-spike/benchmark scaffolding for ``add-eeg-pattern-search``. It deliberately
-contains no EEG pattern detectors. Formal detector, contract, and cache work
-belongs to later phases and must not import this spike blindly.
+Phase 1A 2.2 formal per-job process detection worker foundation:
+contracts, snapshot acquisition, worker entry, and process controller.
+No EEG pattern detectors are implemented yet; later Phase 1A tasks add
+quality, features, detectors, ranking, fingerprint, and shared contracts.
+Historical spike validation evidence is retained in the two PHASE_1A_2_*.md
+reports; the experimental spike scripts have been retired.
 """
 
 from __future__ import annotations
 
-SPIKE_PACKAGE_VERSION = "phase-1a-2.1"
+PATTERN_BACKEND_VERSION = "2.2.0"

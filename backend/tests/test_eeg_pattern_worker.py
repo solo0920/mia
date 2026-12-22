@@ -1,0 +1,471 @@
+"""Formal Phase 1A 2.2 worker controller tests (backend-only)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backend.eeg_patterns.contracts import (  # noqa: E402
+    AVAILABLE_MEMORY_ENV,
+    DEFAULT_TOP_N,
+    PATTERN_KINDS,
+    PATTERN_RESPONSE_MAX_BYTES,
+    PatternError,
+    admission_check,
+    encode_worker_message,
+    estimate_loaded_cache_bytes,
+    memory_estimate,
+)
+from backend.eeg_patterns.controller import _build_job_spec  # noqa: E402
+
+SCRIPT = ROOT / "backend" / "eeg_service.py"
+FIXTURE_EDF = ROOT / "tests" / "fixtures" / "eeg" / "fixture.edf"
+REAL_EDF = ROOT / "var" / "mia-data" / "raw" / "eegmmidb" / "1.0.0" / "S001" / "S001R04.edf"
+
+
+class _Pending:
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: dict[str, Any] | None = None
+
+
+class SidecarClient:
+    def __init__(self, env: dict[str, str] | None = None) -> None:
+        child_env = os.environ.copy()
+        if env:
+            child_env.update(env)
+        self.proc = subprocess.Popen(
+            [sys.executable, "-u", str(SCRIPT)],
+            cwd=str(ROOT),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=child_env,
+            text=True,
+            bufsize=1,
+        )
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._pending: dict[int, _Pending] = {}
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    def _read_loop(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            req_id = message.get("id")
+            if not isinstance(req_id, int):
+                continue
+            with self._lock:
+                pending = self._pending.pop(req_id, None)
+            if pending is not None:
+                pending.result = message
+                pending.event.set()
+
+    def send_async(self, command: str, params: dict[str, Any] | None = None) -> tuple[int, _Pending]:
+        with self._lock:
+            self._next_id += 1
+            req_id = self._next_id
+            pending = _Pending()
+            self._pending[req_id] = pending
+        payload = {"id": req_id, "command": command, "params": params or {}}
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        self.proc.stdin.flush()
+        return req_id, pending
+
+    def wait(self, pending: _Pending, timeout: float = 30.0) -> dict[str, Any]:
+        assert pending.event.wait(timeout), "sidecar request timed out"
+        assert pending.result is not None
+        return pending.result
+
+    def request(self, command: str, params: dict[str, Any] | None = None, timeout: float = 30.0) -> dict[str, Any]:
+        _, pending = self.send_async(command, params)
+        return self.wait(pending, timeout=timeout)
+
+    def close(self) -> None:
+        try:
+            if self.proc.poll() is None:
+                self.send_async("shutdown", {})
+                self.proc.wait(timeout=10.0)
+        except Exception:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=3.0)
+            except Exception:
+                self.proc.kill()
+        finally:
+            self._reader.join(timeout=2.0)
+            for stream in (self.proc.stdin, self.proc.stdout):
+                try:
+                    if stream is not None:
+                        stream.close()
+                except Exception:
+                    pass
+
+
+def _child_pids(parent_pid: int) -> list[int]:
+    output = subprocess.check_output(["ps", "-ax", "-o", "pid=,ppid=,command="], text=True)
+    children: list[int] = []
+    for line in output.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 2:
+            continue
+        try:
+            pid, ppid = int(parts[0]), int(parts[1])
+        except ValueError:
+            continue
+        command = parts[2] if len(parts) > 2 else ""
+        if ppid == parent_pid and "multiprocessing.spawn" in command:
+            children.append(pid)
+    return children
+
+
+def _wait_for_child(parent_pid: int, timeout: float = 10.0) -> int:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        children = _child_pids(parent_pid)
+        if children:
+            return children[0]
+        time.sleep(0.01)
+    raise AssertionError("pattern worker process did not appear")
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = subprocess.check_output(["ps", "-o", "stat=", "-p", str(pid)], text=True).strip()
+        return stat != "" and not stat.startswith("Z")
+    except subprocess.CalledProcessError:
+        return False
+
+
+def _wait_dead(pid: int, timeout: float = 5.0) -> bool:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.01)
+    return not _pid_alive(pid)
+
+
+def _start_client_and_load(path: Path, env: dict[str, str] | None = None) -> tuple[SidecarClient, dict[str, Any]]:
+    client = SidecarClient(env=env)
+    try:
+        loaded = client.request("load", {"path": str(path)})
+        assert loaded.get("ok") is True, loaded
+        return client, loaded["result"]
+    except Exception:
+        client.close()
+        raise
+
+
+def test_payload_limit_and_worst_case_candidate_json() -> None:
+    kinds = [kind for kind, _ in PATTERN_KINDS]
+    groups = []
+    for kind in kinds:
+        candidates = [
+            {
+                "id": f"{kind}-{idx}",
+                "kind": kind,
+                "maturity": "priority" if kind in kinds[:4] else "experimental",
+                "onsetSec": round(idx * 1.25, 3),
+                "durationSec": 0.5,
+                "channels": [f"EEG{i:02d}" for i in range(4)],
+                "peakChannel": f"EEG{idx % 4:02d}",
+                "peakTimeSec": round(idx * 1.25, 3),
+                "peakAmplitudeUv": 42.125,
+                "score": 0.87,
+                "features": {f"feature_{j}": round(j * 0.1, 3) for j in range(12)},
+                "qualityWarnings": ["warning-channel"] if idx == 0 else [],
+                "artifactEvidence": ["eye_movement_like"] if idx == 1 else [],
+            }
+            for idx in range(50)
+        ]
+        groups.append(
+            {
+                "kind": kind,
+                "maturity": "priority" if kind in kinds[:4] else "experimental",
+                "totalCount": 143,
+                "returnedCount": 50,
+                "truncated": True,
+                "candidates": candidates,
+            }
+        )
+    encoded = encode_worker_message({"type": "result", "result": {"results": groups}})
+    assert len(encoded) <= PATTERN_RESPONSE_MAX_BYTES
+    assert len(json.loads(encoded.decode("utf-8"))["result"]["results"]) == 6
+    with pytest.raises(PatternError) as exc_info:
+        encode_worker_message({"type": "result", "blob": "x" * (PATTERN_RESPONSE_MAX_BYTES + 1)})
+    assert exc_info.value.code == "PATTERN_RESPONSE_TOO_LARGE"
+
+
+def test_packaged_resource_list_includes_pattern_package() -> None:
+    config = (ROOT / "electron-builder.yml").read_text(encoding="utf-8")
+    assert "from: backend/eeg_patterns" in config
+    assert "to: backend/eeg_patterns" in config
+    start = config.index("from: backend/eeg_patterns")
+    block = config[start : start + 400]
+    assert "!**/__pycache__/**" in block
+    assert "!**/*.pyc" in block
+
+
+def test_memory_estimate_admission_and_loaded_cache_estimate() -> None:
+    preloaded = SimpleNamespace(
+        raw=SimpleNamespace(preload=True, ch_names=["a", "b"], n_times=1000)
+    )
+    lazy = SimpleNamespace(raw=SimpleNamespace(preload=False, ch_names=["a"], n_times=1000))
+    assert estimate_loaded_cache_bytes([preloaded, lazy]) == 2 * 1000 * 8
+
+    estimate = memory_estimate(
+        snapshot_bytes=256 * 1024 * 1024,
+        transient_bytes=40 * 1024 * 1024,
+        loaded_cache_bytes=16 * 1024 * 1024,
+    )
+    assert estimate["estimatedRequiredBytes"] > 256 * 1024 * 1024
+    with pytest.raises(PatternError) as exc_info:
+        admission_check(estimate, available_bytes=128 * 1024 * 1024)
+    assert exc_info.value.code == "PATTERN_MEMORY_INSUFFICIENT"
+    assert exc_info.value.details["availableBytes"] == 128 * 1024 * 1024
+    assert admission_check(estimate, available_bytes=None)["checked"] is False
+    assert admission_check(estimate, available_bytes=estimate["estimatedRequiredBytes"] + 1)["checked"] is True
+
+
+def test_build_job_spec_rejects_too_large_snapshot() -> None:
+    fake_loaded = SimpleNamespace(
+        file_id="f1",
+        path="/tmp/huge.edf",
+        scales=[1e6] * 64,
+        meta={"channels": [{"name": f"ch{i}"} for i in range(64)]},
+        raw=SimpleNamespace(ch_names=[f"ch{i}" for i in range(64)], n_times=1_100_000),
+    )
+    fake_service = SimpleNamespace(
+        _get_loaded=lambda file_id: fake_loaded,
+        cache={"f1": fake_loaded},
+    )
+    with pytest.raises(PatternError) as exc_info:
+        _build_job_spec(fake_service, {"searchId": "too-large", "fileId": "f1"})
+    assert exc_info.value.code == "PATTERN_INPUT_TOO_LARGE"
+
+
+def test_sidecar_memory_admission_insufficient_rejects_before_spawn() -> None:
+    client, meta = _start_client_and_load(
+        FIXTURE_EDF, env={AVAILABLE_MEMORY_ENV: str(1024 * 1024)}
+    )
+    try:
+        response = client.request(
+            "detect_patterns",
+            {"searchId": "mem-fail", "fileId": meta["fileId"]},
+        )
+        assert response.get("ok") is False, response
+        error = response["error"]
+        assert error["code"] == "PATTERN_MEMORY_INSUFFICIENT"
+        assert error["availableBytes"] == 1024 * 1024
+        assert error["estimatedRequiredBytes"] > 1024 * 1024
+        assert error["snapshotBytes"] > 0
+        assert error["transientBudgetBytes"] > 0
+        assert _child_pids(client.proc.pid) == []
+    finally:
+        client.close()
+
+
+def test_sidecar_process_search_contract_and_memory() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        response = client.request(
+            "detect_patterns",
+            {"searchId": "formal-1", "fileId": meta["fileId"], "topN": 50},
+            timeout=30.0,
+        )
+        assert response.get("ok") is True, response
+        result = response["result"]
+        assert result["mode"] == "per-job-process"
+        assert result["status"] == "completed"
+        assert result["searchId"] == "formal-1"
+        assert result["fileId"] == meta["fileId"]
+        assert result["algorithmVersion"] == "2.2.0-worker"
+        assert set(result["detectorVersions"]) == {kind for kind, _ in PATTERN_KINDS}
+        assert result["parameters"]["topN"] == 50
+        assert len(result["results"]) == 6
+        assert {group["kind"] for group in result["results"]} == {kind for kind, _ in PATTERN_KINDS}
+        assert all(group["totalCount"] == 0 and group["candidates"] == [] for group in result["results"])
+        assert result["snapshot"]["dtype"] == "float32"
+        assert result["snapshot"]["channels"] == 64
+        assert result["snapshot"]["samples"] == 20000
+        assert result["snapshot"]["bytes"] == 64 * 20000 * 4
+        assert result["snapshot"]["blockChannels"] == 2
+        assert result["memory"]["workerMaxRssBytes"] > 0
+        assert result["memory"]["parentMaxRssBytes"] > 0
+        assert result["memory"]["admission"]["checked"] is True
+    finally:
+        client.close()
+
+
+def test_sidecar_busy_cancel_and_restart() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        _, pending = client.send_async(
+            "detect_patterns",
+            {"searchId": "formal-cancel-1", "fileId": meta["fileId"]},
+        )
+        time.sleep(0.02)
+        busy = client.request(
+            "detect_patterns",
+            {"searchId": "formal-busy", "fileId": meta["fileId"]},
+        )
+        assert busy.get("ok") is False, busy
+        assert busy["error"]["code"] == "PATTERN_SEARCH_BUSY"
+        ack = client.request("cancel_search", {"searchId": "formal-cancel-1"})
+        assert ack.get("ok") is True, ack
+        assert ack["result"]["accepted"] is True
+        cancelled = client.wait(pending, timeout=15.0)
+        assert cancelled.get("ok") is True, cancelled
+        assert cancelled["result"]["status"] == "cancelled"
+        assert cancelled["result"]["cancel"]["requested"] is True
+        restarted = client.request(
+            "detect_patterns",
+            {"searchId": "formal-restart-1", "fileId": meta["fileId"]},
+            timeout=30.0,
+        )
+        assert restarted.get("ok") is True, restarted
+        assert restarted["result"]["status"] == "completed"
+    finally:
+        client.close()
+
+
+def test_sidecar_worker_crash_recovery() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        _, pending = client.send_async(
+            "detect_patterns",
+            {"searchId": "formal-crash-1", "fileId": meta["fileId"]},
+        )
+        child_pid = _wait_for_child(client.proc.pid)
+        os.kill(child_pid, signal.SIGKILL)
+        response = client.wait(pending, timeout=15.0)
+        assert response.get("ok") is False, response
+        assert response["error"]["code"] == "PATTERN_WORKER_CRASHED"
+        recovered = client.request(
+            "detect_patterns",
+            {"searchId": "formal-crash-recovered", "fileId": meta["fileId"]},
+            timeout=30.0,
+        )
+        assert recovered.get("ok") is True, recovered
+        assert recovered["result"]["status"] == "completed"
+    finally:
+        client.close()
+
+
+def test_sidecar_sigkill_exits_worker_orphan_repeated() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    latencies: list[float] = []
+    for index in range(5):
+        client, meta = _start_client_and_load(REAL_EDF)
+        child_pid: int | None = None
+        try:
+            client.send_async(
+                "detect_patterns",
+                {"searchId": f"formal-orphan-{index}", "fileId": meta["fileId"]},
+            )
+            child_pid = _wait_for_child(client.proc.pid)
+            started = time.perf_counter()
+            os.kill(client.proc.pid, signal.SIGKILL)
+            client.proc.wait(timeout=5.0)
+            assert _wait_dead(child_pid, timeout=5.0), "worker remained alive after sidecar SIGKILL"
+            latencies.append((time.perf_counter() - started) * 1000.0)
+        finally:
+            if child_pid is not None and _pid_alive(child_pid):
+                try:
+                    os.kill(child_pid, signal.SIGKILL)
+                except Exception:
+                    pass
+            client.close()
+    assert len(latencies) == 5
+    assert max(latencies) < 5000.0
+
+
+def test_sidecar_snapshot_failure_recovers(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    client, meta = _start_client_and_load(temp_file)
+    try:
+        temp_file.unlink()
+        failed = client.request(
+            "detect_patterns",
+            {"searchId": "formal-snapshot-fail", "fileId": meta["fileId"]},
+            timeout=30.0,
+        )
+        assert failed.get("ok") is False, failed
+        assert failed["error"]["code"] == "SNAPSHOT_FAILED"
+        loaded = client.request("load", {"path": str(FIXTURE_EDF)})
+        assert loaded.get("ok") is True, loaded
+        recovered = client.request(
+            "detect_patterns",
+            {"searchId": "formal-snapshot-recovered", "fileId": loaded["result"]["fileId"]},
+            timeout=30.0,
+        )
+        assert recovered.get("ok") is True, recovered
+        assert recovered["result"]["status"] == "completed"
+    finally:
+        client.close()
+
+
+def test_sidecar_signal_responsive_during_detection() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        channels = [ch["name"] for ch in meta["channels"][:4]]
+        _, pending = client.send_async(
+            "detect_patterns",
+            {"searchId": "formal-responsive", "fileId": meta["fileId"]},
+        )
+        time.sleep(0.02)
+        started = time.perf_counter()
+        signal_response = client.request(
+            "signal",
+            {"fileId": meta["fileId"], "channels": channels, "t0": 0, "t1": 10, "widthPx": 800},
+        )
+        signal_ms = (time.perf_counter() - started) * 1000.0
+        assert signal_response.get("ok") is True, signal_response
+        assert signal_ms < 500.0
+        response = client.wait(pending, timeout=30.0)
+        assert response.get("ok") is True, response
+        assert response["result"]["status"] == "completed"
+    finally:
+        client.close()
