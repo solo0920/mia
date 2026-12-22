@@ -265,6 +265,20 @@ def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "topN": int(spec.get("topN", DEFAULT_TOP_N)),
+        "blockChannels": int(spec.get("blockChannels", SNAPSHOT_BLOCK_CHANNELS)),
+        "transientBudgetBytes": int(
+            spec.get("transientBudgetBytes", SNAPSHOT_TRANSIENT_BUDGET_BYTES)
+        ),
+    }
+
+
+def pattern_parameters_hash(parameters: dict[str, Any]) -> str:
+    return sha256_hex(canonical_json(parameters))
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 

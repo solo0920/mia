@@ -25,6 +25,35 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Any
 
+try:
+    from eeg_patterns.contracts import (
+        DETECTOR_VERSIONS,
+        PATTERN_ALGORITHM_VERSION,
+        PatternError,
+    )
+    from eeg_patterns.fingerprint import (
+        SearchResultCache,
+        fingerprint_key,
+        hash_file_stream,
+        search_cache_key,
+        stat_fingerprint,
+        stat_matches_fingerprint,
+    )
+except ImportError:  # imported as backend.eeg_service from repo root
+    from backend.eeg_patterns.contracts import (
+        DETECTOR_VERSIONS,
+        PATTERN_ALGORITHM_VERSION,
+        PatternError,
+    )
+    from backend.eeg_patterns.fingerprint import (
+        SearchResultCache,
+        fingerprint_key,
+        hash_file_stream,
+        search_cache_key,
+        stat_fingerprint,
+        stat_matches_fingerprint,
+    )
+
 # Reserve the original stdout exclusively for protocol messages so stray
 # prints from third-party libraries can never corrupt the JSON stream.
 _PROTO_OUT = sys.stdout
@@ -98,13 +127,24 @@ class ServiceError(Exception):
 
 
 class LoadedFile:
-    def __init__(self, file_id: str, raw: Any, meta: dict, path: str) -> None:
+    def __init__(
+        self,
+        file_id: str,
+        raw: Any,
+        meta: dict,
+        path: str,
+        *,
+        fingerprint: dict | None = None,
+        load_generation: int = 0,
+    ) -> None:
         self.file_id = file_id
         self.raw = raw
         self.meta = meta
         self.path = path
         self.duration = float(meta["durationSec"])
         self.sfreq = float(meta["sfreq"])
+        self.fingerprint = fingerprint or {}
+        self.load_generation = int(load_generation)
         self.channel_index: dict[str, int] = {}
         for idx, ch in enumerate(meta["channels"]):
             name = ch["name"]
@@ -115,10 +155,25 @@ class LoadedFile:
             self.scales.append(1.0 if ch["type"] == "stim" else MICROVOLT_SCALE)
 
 
+class _HashJob:
+    def __init__(self, file_id: str, generation: int, path: str, fingerprint: dict) -> None:
+        self.file_id = file_id
+        self.generation = generation
+        self.path = path
+        self.fingerprint = dict(fingerprint)
+        self.cancel = threading.Event()
+        self.thread: threading.Thread | None = None
+
+
 class EegService:
     def __init__(self) -> None:
         self.cache: "OrderedDict[str, LoadedFile]" = OrderedDict()
         self._next_id = 0
+        self._next_generation = 0
+        self._state_lock = threading.RLock()
+        self._hash_jobs: dict[str, _HashJob] = {}
+        self.pattern_cache = SearchResultCache()
+        self.event_sink: Any = None
 
     # -- helpers ---------------------------------------------------------
 
@@ -134,10 +189,206 @@ class EegService:
         _, ext = os.path.splitext(lower)
         return ext
 
+    def _emit_pattern_event(self, event: str, payload: dict) -> None:
+        sink = self.event_sink
+        if sink is None:
+            return
+        try:
+            sink({"type": "eeg_pattern_event", "event": event, **payload})
+        except Exception:
+            pass
+
+    def _cancel_hash_job_locked(self, file_id: str) -> _HashJob | None:
+        job = self._hash_jobs.pop(file_id, None)
+        if job is not None:
+            job.cancel.set()
+        return job
+
+    def _discard_loaded_locked(self, loaded: LoadedFile) -> _HashJob | None:
+        job = self._cancel_hash_job_locked(loaded.file_id)
+        self.cache.pop(loaded.file_id, None)
+        self.pattern_cache.invalidate_file(loaded.file_id)
+        self._close_raw(loaded.raw)
+        return job
+
     def _evict_if_needed(self) -> None:
         while len(self.cache) > MAX_CACHE_ENTRIES:
             _, oldest = self.cache.popitem(last=False)
+            self._cancel_hash_job_locked(oldest.file_id)
+            self.pattern_cache.invalidate_file(oldest.file_id)
             self._close_raw(oldest.raw)
+
+    def _start_hash_job_locked(self, loaded: LoadedFile) -> None:
+        self._cancel_hash_job_locked(loaded.file_id)
+        job = _HashJob(
+            loaded.file_id,
+            loaded.load_generation,
+            loaded.path,
+            dict(loaded.fingerprint),
+        )
+        self._hash_jobs[loaded.file_id] = job
+
+        def run() -> None:
+            digest = hash_file_stream(job.path, job.cancel)
+            with self._state_lock:
+                if self._hash_jobs.get(job.file_id) is not job:
+                    return
+                self._hash_jobs.pop(job.file_id, None)
+                current = self.cache.get(job.file_id)
+                if (
+                    job.cancel.is_set()
+                    or current is not loaded
+                    or loaded.load_generation != job.generation
+                ):
+                    return
+                if not stat_matches_fingerprint(job.path, loaded.fingerprint):
+                    return
+                if digest is None:
+                    self._emit_pattern_event(
+                        "fingerprint_hash_failed",
+                        {
+                            "fileId": job.file_id,
+                            "path": job.path,
+                            "dataFingerprint": dict(loaded.fingerprint),
+                        },
+                    )
+                    return
+                old_fingerprint = dict(loaded.fingerprint)
+                new_fingerprint = {
+                    "sha256": digest,
+                    "sizeBytes": int(old_fingerprint.get("sizeBytes", 0)),
+                    "mtimeMs": int(old_fingerprint.get("mtimeMs", 0)),
+                    "source": "sha256",
+                }
+                old_key = fingerprint_key(old_fingerprint)
+                new_key = fingerprint_key(new_fingerprint)
+                loaded.fingerprint = new_fingerprint
+                loaded.meta["dataFingerprint"] = dict(new_fingerprint)
+                rekeyed = self.pattern_cache.rekey_file(
+                    job.file_id, old_key, new_key, new_fingerprint
+                )
+                self._emit_pattern_event(
+                    "fingerprint_upgraded",
+                    {
+                        "fileId": job.file_id,
+                        "path": job.path,
+                        "dataFingerprint": dict(new_fingerprint),
+                        "loadGeneration": job.generation,
+                        "rekeyedCacheEntries": rekeyed,
+                    },
+                )
+
+        job.thread = threading.Thread(
+            target=run,
+            name=f"eeg-fingerprint-{loaded.file_id}",
+            daemon=True,
+        )
+        job.thread.start()
+
+    def _invalidate_loaded_locked(self, loaded: LoadedFile, reason: str) -> None:
+        self._discard_loaded_locked(loaded)
+        self._emit_pattern_event(
+            "file_changed",
+            {
+                "fileId": loaded.file_id,
+                "path": loaded.path,
+                "reason": reason,
+                "message": "檔案已變更，原搜尋結果已清除，請重新載入",
+            },
+        )
+
+    def verify_loaded_fresh(self, loaded: LoadedFile) -> None:
+        with self._state_lock:
+            current = self.cache.get(loaded.file_id)
+            if current is not loaded:
+                raise PatternError(
+                    "FILE_NOT_LOADED",
+                    f"檔案尚未載入或已卸載：{loaded.file_id}",
+                )
+            if not stat_matches_fingerprint(loaded.path, loaded.fingerprint):
+                self._invalidate_loaded_locked(loaded, "fingerprint-changed")
+                raise PatternError(
+                    "PATTERN_FILE_CHANGED",
+                    "檔案已變更，原搜尋結果已清除，請重新載入",
+                    details={"fileId": loaded.file_id, "path": loaded.path},
+                )
+
+    def get_loaded_file(self, file_id: Any) -> LoadedFile:
+        with self._state_lock:
+            return self._get_loaded(file_id)
+
+    def is_job_file_current(self, spec: dict) -> bool:
+        with self._state_lock:
+            loaded = self.cache.get(spec.get("fileId"))
+            if loaded is None:
+                return False
+            if loaded.load_generation != spec.get("loadGeneration"):
+                return False
+            return stat_matches_fingerprint(loaded.path, loaded.fingerprint)
+
+    def invalidate_job_file(self, spec: dict, reason: str) -> None:
+        with self._state_lock:
+            loaded = self.cache.get(spec.get("fileId"))
+            if loaded is not None:
+                self._invalidate_loaded_locked(loaded, reason)
+
+    def current_result_fingerprint(self, spec: dict) -> dict | None:
+        with self._state_lock:
+            loaded = self.cache.get(spec.get("fileId"))
+            if loaded is None or loaded.load_generation != spec.get("loadGeneration"):
+                return None
+            if not stat_matches_fingerprint(loaded.path, loaded.fingerprint):
+                return None
+            return {
+                "dataFingerprint": dict(loaded.fingerprint),
+                "loadGeneration": loaded.load_generation,
+            }
+
+    def get_cached_pattern_result(self, spec: dict) -> dict | None:
+        with self._state_lock:
+            loaded = self.cache.get(spec.get("fileId"))
+            if loaded is None or loaded.load_generation != spec.get("loadGeneration"):
+                return None
+            key = search_cache_key(
+                spec["fileId"],
+                loaded.fingerprint,
+                PATTERN_ALGORITHM_VERSION,
+                DETECTOR_VERSIONS,
+                spec["parametersHash"],
+            )
+            return self.pattern_cache.get(key)
+
+    def cache_pattern_result(self, spec: dict, result: dict) -> None:
+        with self._state_lock:
+            loaded = self.cache.get(spec.get("fileId"))
+            if loaded is None or loaded.load_generation != spec.get("loadGeneration"):
+                return
+            if not stat_matches_fingerprint(loaded.path, loaded.fingerprint):
+                return
+            key = search_cache_key(
+                spec["fileId"],
+                loaded.fingerprint,
+                PATTERN_ALGORITHM_VERSION,
+                DETECTOR_VERSIONS,
+                spec["parametersHash"],
+            )
+            self.pattern_cache.put(key, result)
+
+    def cmd_get_file_fingerprint(self, params: dict) -> dict:
+        file_id = params.get("fileId")
+        if not isinstance(file_id, str) or file_id == "":
+            raise ServiceError("BAD_REQUEST", "缺少 fileId")
+        with self._state_lock:
+            loaded = self.cache.get(file_id)
+            if loaded is None:
+                raise ServiceError("FILE_NOT_LOADED", f"檔案尚未載入或已卸載：{file_id}")
+            return {
+                "fileId": file_id,
+                "path": loaded.path,
+                "dataFingerprint": dict(loaded.fingerprint),
+                "loadGeneration": loaded.load_generation,
+                "pendingHash": file_id in self._hash_jobs,
+            }
 
     @staticmethod
     def _close_raw(raw: Any) -> None:
@@ -326,33 +577,85 @@ class EegService:
         if not os.path.isfile(path):
             raise ServiceError("FILE_NOT_FOUND", f"找不到檔案：{path}")
         ext = self._ext_of(path)
+        with self._state_lock:
+            existing = next((entry for entry in self.cache.values() if entry.path == path), None)
+            old_file_id: str | None = None
+            if existing is not None:
+                if stat_matches_fingerprint(path, existing.fingerprint):
+                    self.cache.move_to_end(existing.file_id)
+                    return existing.meta
+                old_file_id = existing.file_id
+                self._discard_loaded_locked(existing)
 
-        # Reuse an already-loaded entry for the same absolute path.
-        for existing in self.cache.values():
-            if existing.path == path:
-                self.cache.move_to_end(existing.file_id)
-                return existing.meta
+            raw = None
+            fingerprint: dict | None = None
+            for attempt in range(2):
+                try:
+                    pre_stat = stat_fingerprint(path)
+                except OSError:
+                    raise ServiceError("FILE_NOT_FOUND", f"找不到檔案：{path}")
+                try:
+                    raw = self._open_raw(path, ext)
+                except ServiceError:
+                    raise
+                except Exception as exc:
+                    message = str(exc).strip().replace("\n", " ")
+                    if ext not in _READER_BY_EXT:
+                        raise ServiceError("UNSUPPORTED_FORMAT", f"不支援的 EEG 檔案格式：{ext}")
+                    raise ServiceError("LOAD_FAILED", f"無法讀取 EEG 檔案：{message[:300]}")
+                try:
+                    post_stat = stat_fingerprint(path)
+                except OSError:
+                    self._close_raw(raw)
+                    raise ServiceError("FILE_NOT_FOUND", f"找不到檔案：{path}")
+                if (
+                    pre_stat["sizeBytes"] == post_stat["sizeBytes"]
+                    and pre_stat["mtimeMs"] == post_stat["mtimeMs"]
+                ):
+                    fingerprint = post_stat
+                    break
+                self._close_raw(raw)
+                raw = None
+                if attempt == 1:
+                    raise ServiceError("LOAD_FAILED", "檔案在載入期間發生變更，請重試")
+            if raw is None or fingerprint is None:
+                raise ServiceError("LOAD_FAILED", "無法載入檔案")
 
-        try:
-            raw = self._open_raw(path, ext)
-        except ServiceError:
-            raise
-        except Exception as exc:
-            message = str(exc).strip().replace("\n", " ")
-            if ext not in _READER_BY_EXT:
-                raise ServiceError("UNSUPPORTED_FORMAT", f"不支援的 EEG 檔案格式：{ext}")
-            raise ServiceError("LOAD_FAILED", f"無法讀取 EEG 檔案：{message[:300]}")
+            try:
+                meta = self._build_metadata(self._new_file_id(), path, ext, raw)
+            except Exception as exc:
+                self._close_raw(raw)
+                raise ServiceError("LOAD_FAILED", f"無法解析 EEG 中繼資料：{str(exc)[:300]}")
 
-        try:
-            meta = self._build_metadata(self._new_file_id(), path, ext, raw)
-        except Exception as exc:
-            self._close_raw(raw)
-            raise ServiceError("LOAD_FAILED", f"無法解析 EEG 中繼資料：{str(exc)[:300]}")
-
-        loaded = LoadedFile(meta["fileId"], raw, meta, path)
-        self.cache[loaded.file_id] = loaded
-        self._evict_if_needed()
-        return meta
+            self._next_generation += 1
+            generation = self._next_generation
+            meta["dataFingerprint"] = dict(fingerprint)
+            meta["loadGeneration"] = generation
+            loaded = LoadedFile(
+                meta["fileId"],
+                raw,
+                meta,
+                path,
+                fingerprint=fingerprint,
+                load_generation=generation,
+            )
+            self.cache[loaded.file_id] = loaded
+            self._evict_if_needed()
+            self._start_hash_job_locked(loaded)
+            if old_file_id is not None:
+                self._emit_pattern_event(
+                    "file_changed",
+                    {
+                        "fileId": loaded.file_id,
+                        "oldFileId": old_file_id,
+                        "newFileId": loaded.file_id,
+                        "path": path,
+                        "reason": "fingerprint-changed",
+                        "dataFingerprint": dict(fingerprint),
+                        "message": "檔案已變更，已重新載入，原搜尋結果已清除",
+                    },
+                )
+            return meta
 
     def cmd_signal(self, params: dict) -> dict:
         loaded = self._get_loaded(params.get("fileId"))
@@ -502,15 +805,28 @@ class EegService:
         file_id = params.get("fileId")
         if not isinstance(file_id, str) or file_id == "":
             raise ServiceError("BAD_REQUEST", "缺少 fileId")
-        entry = self.cache.pop(file_id, None)
-        if entry is not None:
-            self._close_raw(entry.raw)
-        return {"unloaded": entry is not None}
+        with self._state_lock:
+            entry = self.cache.pop(file_id, None)
+            if entry is not None:
+                self._cancel_hash_job_locked(file_id)
+                self.pattern_cache.invalidate_file(file_id)
+                self._close_raw(entry.raw)
+            return {"unloaded": entry is not None}
 
     def shutdown_all(self) -> None:
-        while self.cache:
-            _, entry = self.cache.popitem(last=False)
-            self._close_raw(entry.raw)
+        jobs: list[_HashJob] = []
+        with self._state_lock:
+            jobs = list(self._hash_jobs.values())
+            for job in jobs:
+                job.cancel.set()
+            self._hash_jobs.clear()
+            while self.cache:
+                _, entry = self.cache.popitem(last=False)
+                self._close_raw(entry.raw)
+            self.pattern_cache.clear()
+        for job in jobs:
+            if job.thread is not None and job.thread.is_alive():
+                job.thread.join(timeout=1.0)
 
 
 def _json_safe(value: Any) -> Any:
@@ -566,6 +882,7 @@ def handle_request(service: EegService, message: Any) -> tuple[dict, bool]:
         "signal": service.cmd_signal,
         "psd": service.cmd_psd,
         "unload": service.cmd_unload,
+        "get_file_fingerprint": service.cmd_get_file_fingerprint,
     }
     if command == "shutdown":
         return {"id": req_id, "ok": True, "result": {"bye": True}}, True
@@ -588,11 +905,12 @@ def handle_request(service: EegService, message: Any) -> tuple[dict, bool]:
 
 def main() -> int:
     service = EegService()
+    service.event_sink = send
     pattern_controller: Any | None = None
     dispatch_pattern_message: Any | None = None
     try:
         controller_cls, dispatch_pattern_message = _load_pattern_api()
-        pattern_controller = controller_cls(send)
+        pattern_controller = controller_cls(send, service=service)
     except ImportError:
         pattern_controller = None
         dispatch_pattern_message = None

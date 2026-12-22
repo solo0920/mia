@@ -111,6 +111,15 @@
   - G12 `electron-builder.yml` extraResources 含 `backend/eeg_patterns` 自動檢查通過；已執行 `npm run install:mac` 完整安裝流程（build、DMG/ZIP、簽章驗證、複製到 `/Applications`），並從 `/Applications/MIA Workstation.app/Contents/Resources/backend/eeg_service.py` 實測 packaged sidecar：ping／load ok、`detect_patterns` completed（per-job-process）、cancel ACK→cancelled、restart completed；resources 僅含正式 `eeg_patterns` 模組與兩份報告，無 spike 檔。
   - G13 spike 退場：`spike.py`、`spike_benchmark.py`、`spike_validate.py`、`test_eeg_pattern_spike.py` 與 spike hook 已刪除；只保留兩份報告。
 - 尚未完成、依規格不屬 2.2 完成條件：
-  - **G8**：搜尋期間外部檔案修改失效，隨 2.5 正式 fingerprint 任務驗收；正式 detector 開始前仍必須通過。
+  - **G8**：搜尋期間外部檔案修改失效（已於 2026-12-22 2.5 完成），隨 fingerprint 任務驗收；正式 detector 開始前仍必須通過（現已通過）。
   - **G14**：第一個 priority detector 完成後以近 256 MiB 合成檔量測偵測期峰值記憶體（初始 worker peak RSS ≤512 MiB，parent 另計）；未通過不得進 2.9 其餘 detector。
   - Shared contract／IPC／preload／renderer 尚未修改；正式 detector 尚未開始。
+
+## 7. 正式 Phase 1A 2.5 Fingerprint／Cache 與 G8 驗收（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/fingerprint.py`；`EegService` 整合 stat fingerprint、背景 streaming SHA-256、`loadGeneration`、搜尋快取 re-key／失效、`eeg_pattern_event`（`fingerprint_upgraded`、`fingerprint_hash_failed`、`file_changed`）、`get_file_fingerprint` 後端查詢。
+- 搜尋快取 key：`fileId|fingerprintKey|algorithmVersion|canonical(detectorVersions)|parametersHash`；相同內容重複搜尋回 `cacheHit: true`（更新 `searchId`、`cachedSearchId`）且不 spawn worker。
+- G8：`detect_patterns` 前檢查 stat，搜尋進行中 monitor 每輪檢查 stat；檔案被外部修改時 terminate worker、回 `PATTERN_FILE_CHANGED`、清 active job／loaded／pattern cache 並發 `file_changed` 事件；`_finish_job` 再檢查 fingerprint，不把舊世代結果寫入快取。
+- 背景 hash 升級：以 `loadGeneration` + stat 守衛原子 re-key 快取並更新 result `dataFingerprint`；卸載／關閉／重新載入／stat 改變時取消或丟棄 hash，不留孤立快取。
+- 測試：`backend/tests/test_eeg_pattern_worker.py` 16 passed（含 fingerprint 升級 re-key 不重跑、unload mid-hash、stat 變更 reload 清快取、G8 搜尋期間外部修改、fallback、cache key/失效）。
+- 狀態：G1–G13 全部通過；G14 尚待第一個 detector 後量測；shared contract（2.6）仍待 PyTorch shared baseline 協調；正式 detector 尚未開始。

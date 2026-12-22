@@ -32,6 +32,13 @@ from backend.eeg_patterns.contracts import (  # noqa: E402
     memory_estimate,
 )
 from backend.eeg_patterns.controller import _build_job_spec  # noqa: E402
+from backend.eeg_patterns.fingerprint import (  # noqa: E402
+    SearchResultCache,
+    fingerprint_key,
+    hash_file_stream,
+    search_cache_key,
+    stat_fingerprint,
+)
 
 SCRIPT = ROOT / "backend" / "eeg_service.py"
 FIXTURE_EDF = ROOT / "tests" / "fixtures" / "eeg" / "fixture.edf"
@@ -63,6 +70,8 @@ class SidecarClient:
         self._lock = threading.Lock()
         self._next_id = 0
         self._pending: dict[int, _Pending] = {}
+        self.events: list[dict[str, Any]] = []
+        self._event_cond = threading.Condition()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
 
@@ -76,6 +85,11 @@ class SidecarClient:
                 message = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if isinstance(message, dict) and message.get("type") == "eeg_pattern_event":
+                with self._event_cond:
+                    self.events.append(message)
+                    self._event_cond.notify_all()
+                continue
             req_id = message.get("id")
             if not isinstance(req_id, int):
                 continue
@@ -84,6 +98,28 @@ class SidecarClient:
             if pending is not None:
                 pending.result = message
                 pending.event.set()
+
+    def wait_event(
+        self,
+        event_name: str,
+        *,
+        timeout: float = 5.0,
+        predicate: Any | None = None,
+    ) -> dict[str, Any]:
+        deadline = time.perf_counter() + timeout
+        with self._event_cond:
+            while True:
+                for event in self.events:
+                    if event.get("event") != event_name:
+                        continue
+                    if predicate is None or predicate(event):
+                        return event
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    raise AssertionError(
+                        f"event {event_name} not received; events={self.events}"
+                    )
+                self._event_cond.wait(timeout=remaining)
 
     def send_async(self, command: str, params: dict[str, Any] | None = None) -> tuple[int, _Pending]:
         with self._lock:
@@ -424,7 +460,9 @@ def test_sidecar_snapshot_failure_recovers(tmp_path: Path) -> None:
     shutil.copyfile(FIXTURE_EDF, temp_file)
     client, meta = _start_client_and_load(temp_file)
     try:
-        temp_file.unlink()
+        # chmod does not change size/mtime, so this exercises snapshot failure
+        # rather than the G8 pre-search stat-change invalidation path.
+        os.chmod(temp_file, 0)
         failed = client.request(
             "detect_patterns",
             {"searchId": "formal-snapshot-fail", "fileId": meta["fileId"]},
@@ -432,15 +470,203 @@ def test_sidecar_snapshot_failure_recovers(tmp_path: Path) -> None:
         )
         assert failed.get("ok") is False, failed
         assert failed["error"]["code"] == "SNAPSHOT_FAILED"
-        loaded = client.request("load", {"path": str(FIXTURE_EDF)})
-        assert loaded.get("ok") is True, loaded
+        os.chmod(temp_file, 0o644)
         recovered = client.request(
             "detect_patterns",
-            {"searchId": "formal-snapshot-recovered", "fileId": loaded["result"]["fileId"]},
+            {"searchId": "formal-snapshot-recovered", "fileId": meta["fileId"]},
             timeout=30.0,
         )
         assert recovered.get("ok") is True, recovered
         assert recovered["result"]["status"] == "completed"
+    finally:
+        try:
+            os.chmod(temp_file, 0o644)
+        except Exception:
+            pass
+        client.close()
+
+
+def test_fingerprint_helpers_cache_rekey_and_fallback() -> None:
+    old_fp = {
+        "sha256": None,
+        "sizeBytes": 10,
+        "mtimeMs": 1000,
+        "source": "stat-fallback",
+    }
+    new_fp = {
+        "sha256": "a" * 64,
+        "sizeBytes": 10,
+        "mtimeMs": 1000,
+        "source": "sha256",
+    }
+    old_key = fingerprint_key(old_fp)
+    new_key = fingerprint_key(new_fp)
+    assert old_key == "stat:10:1000"
+    assert new_key == "sha256:" + "a" * 64
+    old_cache_key = search_cache_key("f1", old_fp, "alg", {"k": "v"}, "params")
+    new_cache_key = search_cache_key("f1", new_fp, "alg", {"k": "v"}, "params")
+    cache = SearchResultCache()
+    cache.put(old_cache_key, {"searchId": "s1", "dataFingerprint": old_fp, "x": 1})
+    assert cache.rekey_file("f1", old_key, new_key, new_fp) == 1
+    assert cache.get(old_cache_key) is None
+    moved = cache.get(new_cache_key)
+    assert moved is not None
+    assert moved["dataFingerprint"] == new_fp
+    assert moved["x"] == 1
+    assert cache.invalidate_file("f1") == 1
+    assert len(cache) == 0
+    assert hash_file_stream("/definitely/missing/file.edf", None) is None
+
+
+def test_sidecar_fingerprint_upgrade_rekeys_cache_without_redetect(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    env = {
+        "MIA_PATTERN_HASH_CHUNK_BYTES": "512",
+        "MIA_PATTERN_HASH_CHUNK_DELAY_MS": "30",
+    }
+    client, meta = _start_client_and_load(temp_file, env=env)
+    try:
+        fp = meta["dataFingerprint"]
+        assert fp["source"] == "stat-fallback"
+        assert fp["sha256"] is None
+        assert meta["loadGeneration"] >= 1
+        first = client.request(
+            "detect_patterns",
+            {"searchId": "fp-cache-1", "fileId": meta["fileId"]},
+            timeout=30.0,
+        )
+        assert first.get("ok") is True, first
+        assert first["result"]["cacheHit"] is False
+        assert first["result"]["dataFingerprint"]["source"] == "stat-fallback"
+
+        upgraded = client.wait_event("fingerprint_upgraded", timeout=10.0)
+        assert upgraded["fileId"] == meta["fileId"]
+        assert upgraded["dataFingerprint"]["source"] == "sha256"
+        assert len(upgraded["dataFingerprint"]["sha256"]) == 64
+        assert upgraded["rekeyedCacheEntries"] >= 1
+
+        current = client.request("get_file_fingerprint", {"fileId": meta["fileId"]})
+        assert current.get("ok") is True, current
+        assert current["result"]["dataFingerprint"]["source"] == "sha256"
+        assert current["result"]["pendingHash"] is False
+
+        cached = client.request(
+            "detect_patterns",
+            {"searchId": "fp-cache-2", "fileId": meta["fileId"]},
+            timeout=10.0,
+        )
+        assert cached.get("ok") is True, cached
+        assert cached["result"]["cacheHit"] is True
+        assert cached["result"]["searchId"] == "fp-cache-2"
+        assert cached["result"]["cachedSearchId"] == "fp-cache-1"
+        assert cached["result"]["dataFingerprint"]["source"] == "sha256"
+        assert _child_pids(client.proc.pid) == []
+    finally:
+        client.close()
+
+
+def test_sidecar_unload_mid_hash_leaves_no_orphan_cache(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    env = {
+        "MIA_PATTERN_HASH_CHUNK_BYTES": "512",
+        "MIA_PATTERN_HASH_CHUNK_DELAY_MS": "25",
+    }
+    client, meta = _start_client_and_load(temp_file, env=env)
+    try:
+        assert meta["dataFingerprint"]["source"] == "stat-fallback"
+        unloaded = client.request("unload", {"fileId": meta["fileId"]})
+        assert unloaded.get("ok") is True, unloaded
+        time.sleep(0.8)
+        assert not any(
+            event.get("event") == "fingerprint_upgraded"
+            and event.get("fileId") == meta["fileId"]
+            for event in client.events
+        )
+        missing = client.request("get_file_fingerprint", {"fileId": meta["fileId"]})
+        assert missing.get("ok") is False
+        assert missing["error"]["code"] == "FILE_NOT_LOADED"
+    finally:
+        client.close()
+
+
+def test_sidecar_fingerprint_change_on_load_reloads_and_invalidates_cache(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    client, meta = _start_client_and_load(temp_file)
+    try:
+        fp = meta["dataFingerprint"]
+        assert client.request(
+            "detect_patterns",
+            {"searchId": "reload-cache-1", "fileId": meta["fileId"]},
+            timeout=30.0,
+        ).get("ok") is True
+        # Change stat fingerprint without corrupting the EDF content.
+        stat = os.stat(temp_file)
+        os.utime(temp_file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+        reloaded = client.request("load", {"path": str(temp_file)})
+        assert reloaded.get("ok") is True, reloaded
+        new_meta = reloaded["result"]
+        assert new_meta["fileId"] != meta["fileId"]
+        assert new_meta["loadGeneration"] > meta["loadGeneration"]
+        assert new_meta["dataFingerprint"]["sizeBytes"] == fp["sizeBytes"]
+        changed_event = client.wait_event(
+            "file_changed",
+            timeout=5.0,
+            predicate=lambda event: event.get("newFileId") == new_meta["fileId"],
+        )
+        assert changed_event["oldFileId"] == meta["fileId"]
+        assert "原搜尋結果已清除" in changed_event["message"]
+        old_fp = client.request("get_file_fingerprint", {"fileId": meta["fileId"]})
+        assert old_fp.get("ok") is False
+        assert old_fp["error"]["code"] == "FILE_NOT_LOADED"
+        fresh = client.request(
+            "detect_patterns",
+            {"searchId": "reload-cache-2", "fileId": new_meta["fileId"]},
+            timeout=30.0,
+        )
+        assert fresh.get("ok") is True, fresh
+        assert fresh["result"]["cacheHit"] is False
+    finally:
+        client.close()
+
+
+def test_sidecar_g8_external_modification_during_search_invalidates_result(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    client, meta = _start_client_and_load(temp_file)
+    try:
+        _, pending = client.send_async(
+            "detect_patterns",
+            {"searchId": "g8-search", "fileId": meta["fileId"]},
+        )
+        _wait_for_child(client.proc.pid)
+        stat = os.stat(temp_file)
+        os.utime(temp_file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+        response = client.wait(pending, timeout=30.0)
+        assert response.get("ok") is False, response
+        assert response["error"]["code"] == "PATTERN_FILE_CHANGED"
+        changed = client.wait_event(
+            "file_changed",
+            timeout=5.0,
+            predicate=lambda event: event.get("fileId") == meta["fileId"],
+        )
+        assert changed["reason"] == "fingerprint-changed-during-search"
+        old_fp = client.request("get_file_fingerprint", {"fileId": meta["fileId"]})
+        assert old_fp.get("ok") is False
+        assert old_fp["error"]["code"] == "FILE_NOT_LOADED"
+        reloaded = client.request("load", {"path": str(temp_file)})
+        assert reloaded.get("ok") is True, reloaded
+        new_meta = reloaded["result"]
+        assert new_meta["fileId"] != meta["fileId"]
+        fresh = client.request(
+            "detect_patterns",
+            {"searchId": "g8-search-after-reload", "fileId": new_meta["fileId"]},
+            timeout=30.0,
+        )
+        assert fresh.get("ok") is True, fresh
+        assert fresh["result"]["cacheHit"] is False
     finally:
         client.close()
 

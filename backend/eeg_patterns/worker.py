@@ -15,7 +15,6 @@ import time
 from typing import Any
 
 from .contracts import (
-    DEFAULT_TOP_N,
     DETECTOR_VERSIONS,
     PATTERN_ALGORITHM_VERSION,
     PATTERN_PROTOCOL_VERSION,
@@ -23,7 +22,8 @@ from .contracts import (
     PatternError,
     empty_groups_payload,
     encode_worker_message,
-    sha256_hex,
+    pattern_parameters,
+    pattern_parameters_hash,
     utc_now_iso,
 )
 from .snapshot import acquire_snapshot
@@ -45,24 +45,20 @@ def build_empty_result(
     snapshot_info: dict[str, Any],
     memory: dict[str, int],
 ) -> dict[str, Any]:
-    parameters = {
-        "topN": int(spec.get("topN", DEFAULT_TOP_N)),
-        "blockChannels": int(spec.get("blockChannels", 2)),
-        "transientBudgetBytes": int(spec.get("transientBudgetBytes", 0)),
-    }
+    parameters = pattern_parameters(spec)
     return {
         "spike": False,
         "protocol": PATTERN_PROTOCOL_VERSION,
         "searchId": spec["searchId"],
         "fileId": spec["fileId"],
         "dataFingerprint": spec.get("dataFingerprint"),
+        "loadGeneration": spec.get("loadGeneration"),
         "mode": PATTERN_WORKER_MODE,
         "status": status,
+        "cacheHit": False,
         "algorithmVersion": PATTERN_ALGORITHM_VERSION,
         "detectorVersions": DETECTOR_VERSIONS,
-        "parametersHash": sha256_hex(
-            "|".join(f"{key}={value}" for key, value in sorted(parameters.items()))
-        ),
+        "parametersHash": pattern_parameters_hash(parameters),
         "parameters": parameters,
         "searchedAt": utc_now_iso(),
         "quality": {"channels": [], "warnings": []},

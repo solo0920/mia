@@ -22,6 +22,8 @@ from .contracts import (
     error_payload,
     estimate_loaded_cache_bytes,
     memory_estimate,
+    pattern_parameters,
+    pattern_parameters_hash,
 )
 from .snapshot import ext_of_path, maxrss_bytes
 from .worker import worker_entry
@@ -47,8 +49,13 @@ class _ActiveJob:
 class DetectionController:
     """Coordinates at most one per-job detection process per sidecar."""
 
-    def __init__(self, send_callback: Callable[[dict[str, Any]], None]) -> None:
+    def __init__(
+        self,
+        send_callback: Callable[[dict[str, Any]], None],
+        service: Any | None = None,
+    ) -> None:
         self._send = send_callback
+        self._service = service
         self._lock = threading.Lock()
         self._active: _ActiveJob | None = None
         self._shutdown = False
@@ -105,6 +112,32 @@ class DetectionController:
 
     def _finish_job(self, job: _ActiveJob, response: dict[str, Any]) -> None:
         if response.get("ok") is True and isinstance(response.get("result"), dict):
+            result = response["result"]
+            service = self._service
+            if service is not None and result.get("status") == "completed":
+                current = service.current_result_fingerprint(job.spec)
+                if current is None:
+                    service.invalidate_job_file(
+                        job.spec, "fingerprint-changed-during-search"
+                    )
+                    response = {
+                        "id": job.req_id,
+                        "ok": False,
+                        "error": error_payload(
+                            "PATTERN_FILE_CHANGED",
+                            "搜尋期間檔案已變更，搜尋結果已作廢",
+                            details={
+                                "fileId": job.spec.get("fileId"),
+                                "path": job.spec.get("path"),
+                            },
+                        ),
+                    }
+                else:
+                    result["dataFingerprint"] = current["dataFingerprint"]
+                    result["loadGeneration"] = current["loadGeneration"]
+                    result["cacheHit"] = False
+                    service.cache_pattern_result(job.spec, result)
+        if response.get("ok") is True and isinstance(response.get("result"), dict):
             memory = response["result"].setdefault("memory", {})
             parent_rss = maxrss_bytes()
             memory["parentMaxRssBytes"] = parent_rss
@@ -149,6 +182,21 @@ class DetectionController:
         error: dict[str, Any] | None = None
         try:
             while True:
+                if self._service is not None and not self._service.is_job_file_current(job.spec):
+                    job.cancel_stage = job.current_stage
+                    self._terminate_process(process)
+                    self._service.invalidate_job_file(
+                        job.spec, "fingerprint-changed-during-search"
+                    )
+                    error = error_payload(
+                        "PATTERN_FILE_CHANGED",
+                        "搜尋期間檔案已變更，搜尋結果已作廢",
+                        details={
+                            "fileId": job.spec.get("fileId"),
+                            "path": job.spec.get("path"),
+                        },
+                    )
+                    break
                 if conn is not None and conn.poll(0.02):
                     try:
                         raw = conn.recv_bytes(PATTERN_RESPONSE_MAX_BYTES + 4096)
@@ -311,7 +359,13 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
     block_requested = _parse_int(
         params.get("blockChannels"), "blockChannels", 1, MAX_BLOCK_CHANNELS, 2
     )
-    loaded = service._get_loaded(file_id)  # noqa: SLF001 - internal sidecar contract
+    loaded = (
+        service.get_loaded_file(file_id)
+        if hasattr(service, "get_loaded_file")
+        else service._get_loaded(file_id)  # noqa: SLF001 - unit-test fake service
+    )
+    if hasattr(service, "verify_loaded_fresh"):
+        service.verify_loaded_fresh(loaded)
     n_channels = len(loaded.meta.get("channels", [])) or len(getattr(loaded.raw, "ch_names", []))
     n_times = int(getattr(loaded.raw, "n_times", 0))
     fit = ensure_snapshot_fits(
@@ -327,6 +381,13 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         loaded_cache_bytes=loaded_cache_bytes,
     )
     admission = admission_check(estimate, available_bytes=available_memory_bytes())
+    spec_base = {
+        "topN": top_n,
+        "blockChannels": fit["blockChannels"],
+        "transientBudgetBytes": fit["transientBudgetBytes"],
+    }
+    parameters = pattern_parameters(spec_base)
+    fingerprint = dict(getattr(loaded, "fingerprint", {}) or {})
     return {
         "protocol": PATTERN_PROTOCOL_VERSION,
         "searchId": search_id.strip(),
@@ -346,6 +407,10 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         "loadedCacheEstimateBytes": loaded_cache_bytes,
         "memoryEstimate": estimate,
         "memoryAdmission": admission,
+        "dataFingerprint": fingerprint,
+        "loadGeneration": int(getattr(loaded, "load_generation", 0)),
+        "parameters": parameters,
+        "parametersHash": pattern_parameters_hash(parameters),
     }
 
 
@@ -379,6 +444,14 @@ def dispatch_pattern_message(
     if command == "detect_patterns":
         try:
             spec = _build_job_spec(service, params)
+            if hasattr(service, "get_cached_pattern_result"):
+                cached = service.get_cached_pattern_result(spec)
+                if cached is not None:
+                    original_search_id = cached.get("searchId")
+                    cached["searchId"] = spec["searchId"]
+                    cached["cacheHit"] = True
+                    cached["cachedSearchId"] = original_search_id
+                    return {"id": req_id, "ok": True, "result": cached}, False
             controller.start(req_id, spec)
             return None, False
         except PatternError as exc:
