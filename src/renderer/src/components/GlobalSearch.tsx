@@ -9,7 +9,7 @@ import {
 import { getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
 import { useDicomStore } from '../store/dicom-store'
-import { useEegStore } from '../store/eeg-store'
+import { openEegForViewing } from '../store/eeg-workbench-store'
 import { useLayoutStore } from '../store/layout-store'
 import { useUpdateStore } from '../store/update-store'
 
@@ -73,8 +73,7 @@ export function GlobalSearch(): React.JSX.Element {
           void useDicomStore.getState().importViaDialog('folder')
           break
         case 'open-eeg-file':
-          app.setActiveModule('eeg')
-          void useEegStore.getState().openViaDialog()
+          void openEegForViewing({ kind: 'dialog' })
           break
         case 'toggle-side-pane':
           useLayoutStore.getState().toggleSidePane()

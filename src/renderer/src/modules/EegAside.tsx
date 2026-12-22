@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { LibraryPickerButton } from '../components/LibraryPickerDialog'
 import { useAppLocations } from '../lib/use-app-locations'
 import { useEegStore } from '../store/eeg-store'
+import { openEegForViewing } from '../store/eeg-workbench-store'
 
 export function EegAside(): React.JSX.Element {
   const files = useEegStore((s) => s.files)
@@ -10,9 +11,6 @@ export function EegAside(): React.JSX.Element {
   const selectedChannel = useEegStore((s) => s.selectedChannel)
   const openError = useEegStore((s) => s.openError)
   const opening = useEegStore((s) => s.opening)
-  const openViaDialog = useEegStore((s) => s.openViaDialog)
-  const loadPath = useEegStore((s) => s.loadPath)
-  const selectFile = useEegStore((s) => s.selectFile)
   const locations = useAppLocations()
   const toggleChannel = useEegStore((s) => s.toggleChannel)
   const showAllChannels = useEegStore((s) => s.showAllChannels)
@@ -33,7 +31,7 @@ export function EegAside(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={opening}
-          onClick={() => void openViaDialog()}
+          onClick={() => void openEegForViewing({ kind: 'dialog' })}
         >
           {opening ? '開啟中…' : '開啟 EEG 檔案'}
         </button>
@@ -62,7 +60,12 @@ export function EegAside(): React.JSX.Element {
                   type="button"
                   className="btn btn-small"
                   disabled={opening || !locations.eegSampleExists}
-                  onClick={() => void loadPath(locations.eegSamplePath)}
+                  onClick={() =>
+                    void openEegForViewing({
+                      kind: 'paths',
+                      paths: [locations.eegSamplePath]
+                    })
+                  }
                 >
                   {locations.eegSampleExists
                     ? '載入 T0 合成 EEG'
@@ -81,7 +84,7 @@ export function EegAside(): React.JSX.Element {
                     type="button"
                     className={`eeg-file-row${activeFile ? ' selected' : ''}`}
                     aria-current={activeFile ? 'true' : undefined}
-                    onClick={() => selectFile(file.fileId)}
+                    onClick={() => void openEegForViewing({ kind: 'file', fileId: file.fileId })}
                   >
                     <span className="eeg-file-name">{file.name}</span>
                     <span className="muted small">

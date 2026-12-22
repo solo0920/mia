@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EegStreamStatus, Result } from '../../../shared/types'
 import {
   drawEegStreamWaveforms,
@@ -7,6 +7,10 @@ import {
   type EegStreamDrawResult
 } from '../lib/eeg-draw'
 import { getMia, errorText } from '../lib/mia'
+import {
+  deriveStreamIndicator,
+  STREAM_INDICATOR_LABELS
+} from '../store/stream-store'
 import {
   attachStreamListeners,
   detachStreamListeners,
@@ -23,11 +27,20 @@ function measureWidth(el: HTMLElement | null): number {
   if (!el) return FALLBACK_WIDTH
   let width = 0
   try {
-    width = Math.floor(el.getBoundingClientRect().width)
+    // Measure the content box so borders and any vertical scrollbar are excluded;
+    // otherwise the canvas is wider than its scroll container and always shows a
+    // horizontal scrollbar.
+    width = Math.floor(el.clientWidth)
+    if (width <= 0) {
+      const rect = el.getBoundingClientRect()
+      const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null
+      const borderLeft = Number.parseFloat(style?.borderLeftWidth ?? '0') || 0
+      const borderRight = Number.parseFloat(style?.borderRightWidth ?? '0') || 0
+      width = Math.floor(rect.width - borderLeft - borderRight)
+    }
   } catch {
     width = 0
   }
-  if (width <= 0) width = el.clientWidth
   return width > 0 ? width : FALLBACK_WIDTH
 }
 
@@ -103,10 +116,12 @@ function overallStatusText(status: EegStreamStatus): string {
   return sessionLabel(status.sessionState)
 }
 
-function EegStreamCanvas({
-  amplitudeUv
+export function EegStreamCanvas({
+  amplitudeUv,
+  active = true
 }: {
   amplitudeUv: number
+  active?: boolean
 }): React.JSX.Element {
   const chunks = useStreamStore((s) => s.chunks)
   const channelNames = useStreamStore((s) => s.channels)
@@ -116,15 +131,27 @@ function EegStreamCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [widthPx, setWidthPx] = useState(FALLBACK_WIDTH)
   const lastDrawRef = useRef<EegStreamDrawResult | null>(null)
+  const lastMeasuredRef = useRef<number | null>(null)
   const canvasHeight = eegCanvasHeight(STREAM_CANVAS_ROWS, EEG_ROW_HEIGHT)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!active) {
+      lastMeasuredRef.current = null
+      return
+    }
     const el = wrapperRef.current
-    const update = (): void => setWidthPx(measureWidth(el))
+    const update = (): void => {
+      if (!active) return
+      const next = measureWidth(el)
+      lastMeasuredRef.current = next
+      setWidthPx(next)
+    }
     update()
     let observer: ResizeObserver | null = null
     if (typeof ResizeObserver !== 'undefined' && el) {
-      observer = new ResizeObserver(() => update())
+      observer = new ResizeObserver(() => {
+        if (active) update()
+      })
       observer.observe(el)
     }
     window.addEventListener('resize', update)
@@ -132,9 +159,11 @@ function EegStreamCanvas({
       observer?.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [])
+  }, [active])
 
   useEffect(() => {
+    if (!active) return
+    if (lastMeasuredRef.current === null || widthPx !== lastMeasuredRef.current) return
     const canvas = canvasRef.current
     if (!canvas) return
     const dpr =
@@ -170,7 +199,7 @@ function EegStreamCanvas({
     canvas.dataset.drawnChunks = String(result.drawnChunks)
     canvas.dataset.windowStartSample = String(result.windowStartSample)
     canvas.dataset.windowEndSample = String(result.windowEndSample)
-  }, [amplitudeUv, canvasHeight, channelNames, chunks, gaps, samplingRate, widthPx])
+  }, [active, amplitudeUv, canvasHeight, channelNames, chunks, gaps, samplingRate, widthPx])
 
   return (
     <div ref={wrapperRef} className="eeg-stream-canvas-wrap">
@@ -195,7 +224,11 @@ function speedLabel(speed: number): string {
   return `${speed.toFixed(decimals).replace(/\.0$/, '')}×`
 }
 
-export function EegStreamPanel(): React.JSX.Element {
+export function EegStreamPanel({
+  active = true
+}: {
+  active?: boolean
+} = {}): React.JSX.Element {
   const state = useStreamStore()
   const [actionError, setActionError] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<string | null>(null)
@@ -404,13 +437,25 @@ export function EegStreamPanel(): React.JSX.Element {
     state.connectionState !== 'stale' &&
     state.connectionState !== 'failed' &&
     state.sessionState !== 'FAILED'
+  const indicator = deriveStreamIndicator(state)
+  const indicatorLabel = STREAM_INDICATOR_LABELS[indicator]
 
   return (
     <section className="eeg-stream-panel" aria-label="即時 EEG 串流面板">
       <div className="eeg-stream-head">
-        <h2>即時 EEG 串流（內建 fixture）</h2>
+        <div className="eeg-stream-heading-row">
+          <h2>即時 EEG 串流（內建 fixture）</h2>
+          <span
+            className="eeg-simulated-badge"
+            role="note"
+            data-testid="eeg-stream-simulated-badge"
+            title="內建 fixture 重播，非真實裝置擷取"
+          >
+            模擬資料
+          </span>
+        </div>
         <p className="muted small">
-          本機重播 4 通道 256 Hz、10 秒 fixture；每塊 32 samples，共 80 chunks；速度只影響播放節奏，不改變訊號時間軸。
+          模擬資料：內建 fixture 重播，非裝置擷取。本機重播 4 通道 256 Hz、10 秒 fixture；每塊 32 samples，共 80 chunks；速度只影響播放節奏，不改變訊號時間軸。
         </p>
       </div>
 
@@ -479,6 +524,20 @@ export function EegStreamPanel(): React.JSX.Element {
       </div>
 
       <div className="eeg-stream-status-line">
+        <span
+          className="eeg-stream-status-indicator"
+          data-testid="eeg-stream-status-indicator"
+          data-state={indicator}
+        >
+          <span
+            className="eeg-stream-status-dot"
+            role="img"
+            aria-label={`串流狀態：${indicatorLabel}`}
+            title={`串流狀態：${indicatorLabel}`}
+            data-state={indicator}
+          />
+          <span className="eeg-stream-status-text">串流狀態：{indicatorLabel}</span>
+        </span>
         <span className="eeg-stream-status-badge" data-state={state.connectionState}>
           {overallStatusText(state)}
         </span>
@@ -527,7 +586,7 @@ export function EegStreamPanel(): React.JSX.Element {
         </div>
       ) : null}
 
-      <EegStreamCanvas amplitudeUv={amplitudeUv} />
+      <EegStreamCanvas amplitudeUv={amplitudeUv} active={active} />
 
       <dl className="eeg-stream-metrics" aria-label="即時串流監控">
         <div>

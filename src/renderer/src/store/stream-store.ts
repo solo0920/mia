@@ -18,6 +18,48 @@ export interface StreamGapMarker {
   missingCount: number
 }
 
+export type StreamIndicatorState =
+  | 'failed'
+  | 'reconnecting'
+  | 'paused'
+  | 'playing'
+  | 'connecting'
+  | 'stopped'
+
+export const STREAM_INDICATOR_LABELS: Record<StreamIndicatorState, string> = {
+  failed: '失敗',
+  reconnecting: '重連中',
+  paused: '暫停',
+  playing: '播放中',
+  connecting: '連線中',
+  stopped: '停止'
+}
+
+export function deriveStreamIndicator(
+  status: Pick<StreamStoreState, 'connectionState' | 'sessionState'> & { pendingStart?: boolean }
+): StreamIndicatorState {
+  if (
+    status.connectionState === 'failed' ||
+    status.connectionState === 'unavailable' ||
+    status.connectionState === 'stale' ||
+    status.sessionState === 'FAILED'
+  ) {
+    return 'failed'
+  }
+  if (status.connectionState === 'reconnecting') return 'reconnecting'
+  if (status.connectionState === 'connected' && status.sessionState === 'PAUSED') return 'paused'
+  if (status.connectionState === 'connected' && status.sessionState === 'RUNNING') return 'playing'
+  if (
+    status.connectionState === 'connecting' ||
+    status.pendingStart === true ||
+    (status.connectionState === 'connected' &&
+      (status.sessionState === 'CREATED' || status.sessionState === 'READY'))
+  ) {
+    return 'connecting'
+  }
+  return 'stopped'
+}
+
 export interface StreamStoreState {
   sessionId: string | null
   streamId: string | null

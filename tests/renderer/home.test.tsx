@@ -68,9 +68,11 @@ describe('Home dashboard', () => {
 
   it('opens the EEG dialog from the EEG shortcut and navigates to PACS/settings shortcuts', async () => {
     await renderHome()
+    mia.eegPickPath = '/data/eeg/home-shortcut.edf'
     fireEvent.click(screen.getByRole('button', { name: /開啟 EEG/ }))
     await waitFor(() => expect(mia.api.eeg.pickFile).toHaveBeenCalledTimes(1))
-    expect(useAppStore.getState().activeModule).toBe('eeg')
+    await waitFor(() => expect(useAppStore.getState().activeModule).toBe('eeg'))
+    expect(useEegStore.getState().activeFileId).not.toBeNull()
     expect(screen.getByRole('heading', { name: 'EEG 檔案與通道' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '首頁' }))

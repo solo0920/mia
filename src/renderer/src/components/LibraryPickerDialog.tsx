@@ -9,6 +9,7 @@ import { basename, getMia } from '../lib/mia'
 import { recordRecent, useAppStore } from '../store/app-store'
 import { useDicomStore } from '../store/dicom-store'
 import { useEegStore } from '../store/eeg-store'
+import { openEegForViewing } from '../store/eeg-workbench-store'
 import { useLibraryStore } from '../store/library-store'
 import { formatBytes, LibraryFilePreview } from './LibraryFilePreview'
 
@@ -144,16 +145,15 @@ export function LibraryPickerDialog(): React.JSX.Element | null {
     try {
       if (file.previewKind === 'eeg') {
         const loaded = useEegStore.getState().files.find((item) => item.path === localPath)
-        if (loaded) {
-          useEegStore.getState().selectFile(loaded.fileId)
-        } else {
-          const ok = await useEegStore.getState().loadPath(localPath)
-          if (!ok) {
-            setActionError(useEegStore.getState().openError ?? '無法開啟 EEG 檔案')
-            return
-          }
+        const ok = await openEegForViewing(
+          loaded
+            ? { kind: 'file', fileId: loaded.fileId }
+            : { kind: 'paths', paths: [localPath] }
+        )
+        if (!ok) {
+          setActionError(useEegStore.getState().openError ?? '無法開啟 EEG 檔案')
+          return
         }
-        useAppStore.getState().setActiveModule('eeg')
         onClose()
         return
       }

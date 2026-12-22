@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { drawEegStreamWaveforms } from '../../src/renderer/src/lib/eeg-draw'
+import { drawEegStreamWaveforms, EEG_LABEL_WIDTH } from '../../src/renderer/src/lib/eeg-draw'
 import { EegStreamPanel } from '../../src/renderer/src/modules/EegStreamPanel'
 import { useEegStore } from '../../src/renderer/src/store/eeg-store'
 import {
@@ -80,7 +80,9 @@ async function renderEeg() {
   clickNav('EEG')
   const main = document.querySelector('[data-module="eeg"]') as HTMLElement
   await waitFor(() => expect(main).not.toHaveAttribute('hidden'))
-  return { main, panel: within(main).getByRole('region', { name: '即時 EEG 串流面板' }) }
+  fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+  const panel = within(main).getByRole('region', { name: '即時 EEG 串流面板' })
+  return { main, panel }
 }
 
 async function setupRunning(overrides: Partial<EegStreamStatus> = {}) {
@@ -227,8 +229,10 @@ describe('renderer streaming panel, canvas, metrics and controls', () => {
     const fns = mockFns(mia.api)
     installMia(mia.api)
     const { main, panel } = await renderEeg()
-    // Existing offline empty content remains available in the module.
-    expect(within(main).getByRole('heading', { name: '尚未開啟 EEG 檔案' })).toBeInTheDocument()
+    // Existing offline empty content remains mounted (hidden) in the file-viewer panel.
+    expect(
+      within(main).getByRole('heading', { name: '尚未開啟 EEG 檔案', hidden: true })
+    ).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '開始' })).toBeEnabled()
     expect(within(panel).getByRole('button', { name: '暫停' })).toBeDisabled()
     expect(within(panel).getByRole('button', { name: '繼續' })).toBeDisabled()
@@ -262,7 +266,9 @@ describe('renderer streaming panel, canvas, metrics and controls', () => {
     expect(unavailableAlerts).toContain('找不到 .venv')
     expect(unavailableAlerts).toContain('既有離線 EEG 仍可使用')
     expect(within(panel).getByRole('button', { name: '開始' })).toBeEnabled()
-    expect(within(main).getByRole('heading', { name: '尚未開啟 EEG 檔案' })).toBeInTheDocument()
+    expect(
+      within(main).getByRole('heading', { name: '尚未開啟 EEG 檔案', hidden: true })
+    ).toBeInTheDocument()
     const panelText = panel.textContent ?? ''
     for (const forbidden of ['token', 'ticket', '127.0.0.1', 'ws://', 'http://']) {
       expect(panelText.toLowerCase()).not.toContain(forbidden)
@@ -398,7 +404,7 @@ describe('renderer streaming panel, canvas, metrics and controls', () => {
     // the last sample of seq 9 to the first sample of seq 12.
     const t0 = 0
     const t1 = (12 * 32 + 32) / 256
-    const expectedX = 104 + ((12 * 32) / 256 / (t1 - t0)) * (800 - 104 - 12)
+    const expectedX = EEG_LABEL_WIDTH + ((12 * 32) / 256 / (t1 - t0)) * (800 - EEG_LABEL_WIDTH - 12)
     const newSubpath = mock.calls.some(
       (call) =>
         call.method === 'moveTo' &&
@@ -407,7 +413,7 @@ describe('renderer streaming panel, canvas, metrics and controls', () => {
     )
     expect(newSubpath).toBe(true)
     // No lineTo directly connecting seq 9 last sample (sample 319) to seq 12 first sample (384).
-    const x9Last = 104 + ((9 * 32 + 31) / 256 / (t1 - t0)) * (800 - 104 - 12)
+    const x9Last = EEG_LABEL_WIDTH + ((9 * 32 + 31) / 256 / (t1 - t0)) * (800 - EEG_LABEL_WIDTH - 12)
     const broken = mock.calls.some(
       (call) =>
         call.method === 'lineTo' &&
@@ -679,9 +685,8 @@ describe('renderer streaming cleanup, StrictMode and non-regression', () => {
       ok: true as const,
       data: samplePsd(fileId, channel)
     })
-    // Open offline EEG through the existing T0 button flow.
-    const locations = (window as unknown as { mia?: unknown }).mia
-    void locations
+    // Open offline EEG through the existing T0 button flow in the file-viewer tab.
+    fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
     const sampleButton = within(main).getByRole('button', { name: /載入 T0 合成 EEG/ })
     if (!sampleButton.hasAttribute('disabled')) {
       fireEvent.click(sampleButton)
@@ -716,14 +721,16 @@ describe('renderer streaming cleanup, StrictMode and non-regression', () => {
       signal: before.signal
     }
     expect(offlineSnapshot.activeFileId).toBe('offline-1')
-    // Enter live stream panel and run/stop it.
-    fireEvent.click(within(panel).getByRole('button', { name: '開始' }))
-    await waitFor(() => expect(within(panel).getByRole('status')).toHaveTextContent('播放中'))
+    // Enter live stream tab and run/stop it.
+    fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    const livePanel = within(main).getByRole('region', { name: '即時 EEG 串流面板' })
+    fireEvent.click(within(livePanel).getByRole('button', { name: '開始' }))
+    await waitFor(() => expect(within(livePanel).getByRole('status')).toHaveTextContent('播放中'))
     act(() => {
       mia.emitStreamChunk(chunk(0))
     })
-    fireEvent.click(within(panel).getByRole('button', { name: '停止' }))
-    await waitFor(() => expect(within(panel).getByRole('status')).toHaveTextContent('已停止'))
+    fireEvent.click(within(livePanel).getByRole('button', { name: '停止' }))
+    await waitFor(() => expect(within(livePanel).getByRole('status')).toHaveTextContent('已停止'))
     const after = useEegStore.getState()
     expect(after.files).toBe(offlineSnapshot.files)
     expect(after.activeFileId).toBe('offline-1')
@@ -732,6 +739,171 @@ describe('renderer streaming cleanup, StrictMode and non-regression', () => {
     expect(after.windowSec).toBe(offlineSnapshot.windowSec)
     expect(after.psd).toBe(offlineSnapshot.psd)
     expect(after.signal).toBe(offlineSnapshot.signal)
+    fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
     expect(within(main).getByRole('region', { name: 'EEG 波形檢視器' })).toBeInTheDocument()
+  })
+})
+
+describe('EEG workbench tab keep-alive during streaming', () => {
+  it('keeps the session, sequence and counters running across repeated tab switches without start/stop/reset', async () => {
+    const { mia, panel, main } = await setupRunning()
+    const startSpy = mia.api.eegStream.start as unknown as ReturnType<typeof vi.fn>
+    const stopSpy = mia.api.eegStream.stop as unknown as ReturnType<typeof vi.fn>
+    const onChunkSpy = mia.api.eegStream.onChunk as unknown as ReturnType<typeof vi.fn>
+    const onStatusSpy = mia.api.eegStream.onStatus as unknown as ReturnType<typeof vi.fn>
+    const chunkSubscriptions = onChunkSpy.mock.calls.length
+    const statusSubscriptions = onStatusSpy.mock.calls.length
+    const startCalls = startSpy.mock.calls.length
+    expect(startCalls).toBe(1)
+
+    act(() => {
+      mia.emitStreamChunk(chunk(0))
+    })
+    await waitFor(() => expect(useStreamStore.getState().receivedChunks).toBe(1))
+    const sessionId = useStreamStore.getState().sessionId
+    expect(sessionId).toBe('sess-1')
+    expect(useStreamStore.getState().lastSequence).toBe(0)
+
+    fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
+    expect(panel.closest('[role="tabpanel"]')).toHaveAttribute('hidden')
+    act(() => {
+      mia.emitStreamChunk(chunk(1))
+    })
+    await waitFor(() => expect(useStreamStore.getState().receivedChunks).toBe(2))
+    expect(useStreamStore.getState().lastSequence).toBe(1)
+
+    fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    act(() => {
+      mia.emitStreamChunk(chunk(2))
+    })
+    await waitFor(() => expect(useStreamStore.getState().lastSequence).toBe(2))
+    fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
+    fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    act(() => {
+      mia.emitStreamChunk(chunk(3))
+    })
+    await waitFor(() => expect(useStreamStore.getState().receivedChunks).toBe(4))
+
+    const final = useStreamStore.getState()
+    expect(final.sessionId).toBe(sessionId)
+    expect(final.streamId).toBe('stream-1')
+    expect(final.lastSequence).toBe(3)
+    expect(final.receivedChunks).toBe(4)
+    expect(final.chunks).toHaveLength(4)
+    expect(final.connectionState).toBe('connected')
+    expect(final.sessionState).toBe('RUNNING')
+    expect(startSpy.mock.calls.length).toBe(startCalls)
+    expect(stopSpy).not.toHaveBeenCalled()
+    expect(onChunkSpy.mock.calls.length).toBe(chunkSubscriptions)
+    expect(onStatusSpy.mock.calls.length).toBe(statusSubscriptions)
+  })
+
+  it('keeps PAUSED and STOPPED sessions unchanged across tab switches without resuming or restarting', async () => {
+    const { mia, fns, panel, main } = await setupRunning()
+    const startSpy = mia.api.eegStream.start as unknown as ReturnType<typeof vi.fn>
+    const stopSpy = mia.api.eegStream.stop as unknown as ReturnType<typeof vi.fn>
+    const resumeSpy = mia.api.eegStream.resume as unknown as ReturnType<typeof vi.fn>
+    const pauseSpy = mia.api.eegStream.pause as unknown as ReturnType<typeof vi.fn>
+    fns.eegStreamPause = async () => ({
+      ok: true as const,
+      data: sessionStatus({
+        sessionState: 'PAUSED',
+        userPauseIntent: true,
+        reason: 'user',
+        pausePending: false
+      })
+    })
+    fns.eegStreamStop = async () => ({
+      ok: true as const,
+      data: sessionStatus({
+        connectionState: 'stopped',
+        sessionState: 'STOPPED',
+        reason: 'user'
+      })
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: '暫停' }))
+    await waitFor(() => expect(useStreamStore.getState().sessionState).toBe('PAUSED'))
+    const paused = useStreamStore.getState()
+    const startCallsPaused = startSpy.mock.calls.length
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
+      fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    }
+    const afterPaused = useStreamStore.getState()
+    expect(afterPaused.sessionId).toBe(paused.sessionId)
+    expect(afterPaused.connectionState).toBe('connected')
+    expect(afterPaused.sessionState).toBe('PAUSED')
+    expect(afterPaused.lastSequence).toBe(paused.lastSequence)
+    expect(afterPaused.receivedChunks).toBe(paused.receivedChunks)
+    expect(afterPaused.chunks).toBe(paused.chunks)
+    expect(startSpy.mock.calls.length).toBe(startCallsPaused)
+    expect(resumeSpy).not.toHaveBeenCalled()
+    expect(pauseSpy).toHaveBeenCalledTimes(1)
+    expect(stopSpy).not.toHaveBeenCalled()
+
+    fireEvent.click(within(panel).getByRole('button', { name: '停止' }))
+    await waitFor(() => expect(useStreamStore.getState().sessionState).toBe('STOPPED'))
+    const stopped = useStreamStore.getState()
+    const startCallsStopped = startSpy.mock.calls.length
+    const stopCallsStopped = stopSpy.mock.calls.length
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(within(main).getByRole('tab', { name: '檔案檢視' }))
+      fireEvent.click(within(main).getByRole('tab', { name: '即時串流' }))
+    }
+    const afterStopped = useStreamStore.getState()
+    expect(afterStopped.sessionId).toBe(stopped.sessionId)
+    expect(afterStopped.connectionState).toBe('stopped')
+    expect(afterStopped.sessionState).toBe('STOPPED')
+    expect(afterStopped.lastSequence).toBe(stopped.lastSequence)
+    expect(afterStopped.receivedChunks).toBe(stopped.receivedChunks)
+    expect(afterStopped.chunks).toBe(stopped.chunks)
+    expect(startSpy.mock.calls.length).toBe(startCallsStopped)
+    expect(stopSpy.mock.calls.length).toBe(stopCallsStopped)
+    expect(resumeSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('simulated data label and stream status presentation', () => {
+  it('keeps the simulated-data label visible in the tab and panel through every stream state', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    const { main, panel } = await renderEeg()
+    const liveTab = within(main).getByRole('tab', { name: '即時串流' })
+    const assertSimulated = (): void => {
+      expect(within(liveTab).getByText('模擬資料')).toBeInTheDocument()
+      expect(within(panel).getByTestId('eeg-stream-simulated-badge')).toHaveTextContent('模擬資料')
+      expect(panel.textContent).toContain('內建 fixture 重播，非裝置擷取')
+    }
+    assertSimulated()
+
+    const cases = [
+      { state: 'playing', connectionState: 'connected', sessionState: 'RUNNING', pendingStart: false, label: '播放中' },
+      { state: 'paused', connectionState: 'connected', sessionState: 'PAUSED', pendingStart: false, label: '暫停' },
+      { state: 'reconnecting', connectionState: 'reconnecting', sessionState: 'RUNNING', pendingStart: false, label: '重連中' },
+      { state: 'stopped', connectionState: 'stopped', sessionState: 'STOPPED', pendingStart: false, label: '停止' },
+      { state: 'failed', connectionState: 'failed', sessionState: 'FAILED', pendingStart: false, label: '失敗' },
+      { state: 'connecting', connectionState: 'connecting', sessionState: 'CREATED', pendingStart: true, label: '連線中' }
+    ] as const
+    for (const item of cases) {
+      act(() => {
+        useStreamStore.setState({
+          connectionState: item.connectionState,
+          sessionState: item.sessionState,
+          pendingStart: item.pendingStart
+        })
+      })
+      await waitFor(() =>
+        expect(within(panel).getByTestId('eeg-stream-status-indicator')).toHaveAttribute(
+          'data-state',
+          item.state
+        )
+      )
+      expect(within(liveTab).getByTestId('eeg-tab-stream-status')).toHaveAttribute('data-state', item.state)
+      expect(within(liveTab).getByLabelText(`串流狀態：${item.label}`)).toBeInTheDocument()
+      expect(within(panel).getByLabelText(`串流狀態：${item.label}`)).toBeInTheDocument()
+      expect(panel.textContent).toContain(`串流狀態：${item.label}`)
+      assertSimulated()
+    }
   })
 })

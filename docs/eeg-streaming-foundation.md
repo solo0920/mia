@@ -229,7 +229,7 @@ npm run build && npm run test:e2e
 1. 確認專案 `.venv` 存在且包含 FastAPI、uvicorn、NumPy、MNE、pytest：
    `.venv/bin/python -c "import fastapi, uvicorn, numpy, mne, pytest"`。
 2. 啟動開發版應用程式：`npm run dev`（或先 `npm run build` 後 `npm start`）。主程序在尚未操作即時串流前不會啟動本機 FastAPI 子程序。
-3. 在導覽列選擇「EEG」。即時串流面板顯示於 EEG 模組內，既有離線 EEG 檔案開啟、波形、通道、時間軸與 PSD 仍照常使用。
+3. 在導覽列選擇「EEG」（導覽維持「EEG」，主區域為 EEG 工作台），預設顯示「檔案檢視」頁籤；切至「即時串流」頁籤操作串流面板（面板與頁籤持續標示「模擬資料」、內建 fixture 重播而非裝置擷取）。既有離線 EEG 檔案開啟、波形、通道、時間軸與 PSD 於檔案檢視照常使用，切換頁籤不中斷或重置進行中的串流。
 4. 按「開始」：主程序延遲啟動本機 `.venv` FastAPI 子程序（`127.0.0.1` 動態埠、stdin 隨機 Token）、建立 fixture 工作階段、申請單次 ticket，並以實際 Electron runtime 內建 WebSocket（`Origin: mia-electron-main://eeg-stream`、subprotocol `mia.v1`＋`mia-ticket.<ticket>`）連線後送出 `start`。面板顯示連線中→就緒→播放中。
 5. 播放中可選速度 0.5×／1×／2×／4×（僅改變發送節奏，不改變波形時間軸或訊號時間）。按「暫停」後伺服器等待目前 in-flight 完整 chunk 完成才回 ack，未送出緩衝保留；按「繼續」先續送緩衝再恢復生產，不補播。按「停止」進入 `STOPPED`（reason `user`）並清空佇列/緩衝；可再次按「開始」建立新工作階段。
 6. 監控列顯示連線、工作階段、速度、延遲（ms）、最後 sequence、已接收 chunks／樣本、`totalChunks`／`totalSamples`、`missingTailChunks`、`incomplete`、伺服器 `droppedChunks`／`droppedSamples`、代理 `proxyDroppedChunks`／`proxyDroppedSamples`、`missedChunks`／`duplicateChunks` 與暫停意圖。任何缺口／丟棄會顯示警示，canvas 於缺口邊界中斷波形並標示「缺口」。

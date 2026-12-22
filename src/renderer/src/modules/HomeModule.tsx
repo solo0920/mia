@@ -3,6 +3,7 @@ import { formatDateTime, getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
 import { useDicomStore } from '../store/dicom-store'
 import { useEegStore } from '../store/eeg-store'
+import { openEegForViewing } from '../store/eeg-workbench-store'
 import { ENGINE_STATE_LABELS, useEngineStore } from '../store/engine-store'
 
 export function HomeModule(): React.JSX.Element {
@@ -33,8 +34,7 @@ export function HomeModule(): React.JSX.Element {
   }
 
   const openEeg = (): void => {
-    setActiveModule('eeg')
-    void useEegStore.getState().openViaDialog()
+    void openEegForViewing({ kind: 'dialog' })
   }
 
   const goSettings = (category: 'general' | 'eeg' | 'about' = 'general'): void => {
@@ -51,8 +51,7 @@ export function HomeModule(): React.JSX.Element {
       setActiveModule('dicom')
       void useDicomStore.getState().importPaths([item.path])
     } else {
-      setActiveModule('eeg')
-      void useEegStore.getState().loadPath(item.path)
+      void openEegForViewing({ kind: 'paths', paths: [item.path] })
     }
   }
 
