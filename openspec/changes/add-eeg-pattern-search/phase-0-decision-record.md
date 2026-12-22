@@ -191,3 +191,20 @@
       - `npm test` → **714 passed / 3 skipped tests**（91 files passed、2 skipped；93 files total，全綠）
       - EEG Pattern tests **36 passed**；既有 EEG integration tests **15 passed**（重跑通過）
   - 最終 baseline gate：通過（`fd08af5`）。`scripts/install-local-mac.sh` 已於 2.6 開工前還原；2.6 開工基準為 `769e18d`（最新驗證 HEAD；整合基準 `f65fa82`、測試修正 `fd08af5`）。
+
+## 9. 2026-12-22 2.6 Shared Contract 與 IPC／Preload（完成）
+
+- Commit：`118f0a1` `feat(eeg): add pattern search shared contract and IPC`（單獨 commit）。
+- 範圍（additive；未修改 renderer UI 或 pattern backend）：
+  - `src/shared/types.ts`：`EegFileFingerprint`、`EegFileFingerprintResult`、`EegPatternKind`／`Maturity`／`Status`（含 `cancelling`）、`EegPatternSearchRequest`、`EegPatternCancelResult`、quality／detector candidate／group／result／snapshot／memory／timing／cancel 型別、`EegPatternEvent` 聯集、`EegPatternErrorCode`；`EegMetadata` additive 加入 `dataFingerprint?`／`loadGeneration?`；`MiaApi.eeg` 新增 `detectPatterns`、`cancelPatternSearch`、`getFileFingerprint`、`onPatternEvent`。
+  - `src/shared/validation.ts`：`validateEegPatternSearchId`、`validateEegFileId`、`validateEegPatternSearchRequest`、`validateEegFileFingerprint`、`validateEegPatternEvent`（僅允許 `fingerprint_upgraded`／`fingerprint_hash_failed`／`file_changed`，驗證欄位並重建輸出，不原樣轉發）。
+  - `src/shared/channels.ts`：新增 `eegPatternDetect` (`eeg:detect-patterns`)、`eegPatternCancel` (`eeg:cancel-search`)、`eegPatternFingerprint` (`eeg:get-file-fingerprint`) 與 event `eegPatternEvent` (`eeg:pattern-event`) 至 allowlist。
+  - `src/main/eeg/engine.ts`：解析並驗證 sidecar `{"type":"eeg_pattern_event",...}`，只轉發通過 validation 的 typed event；新增 `onPatternEvent` callback 機制。
+  - `src/main/eeg/service.ts`：`onPatternEvent`、`detectPatterns`（專用 timeout `EEG_PATTERN_SEARCH_TIMEOUT_MS = 120000`；timeout 會送 `cancel_search` 後回 `TIMEOUT`；active search guard 回 `PATTERN_SEARCH_BUSY` 並避免重複/並行 id 干擾；sidecar 退出映射 `PATTERN_WORKER_CRASHED`）、`cancelPatternSearch`、`getFileFingerprint`；validation 錯誤回 `VALIDATION_ERROR`。
+  - `src/main/ipc-handlers.ts`：三個 pattern IPC handlers（參數驗證與 service delegation；結構化錯誤碼保留）。
+  - `src/main/index.ts`：`eeg.onPatternEvent` 第二段 validation 後才 `sendToRenderer(IPC.eegPatternEvent, validated)`。
+  - `src/preload/bridge.ts`：固定 `eeg` pattern methods 與 validated `onPatternEvent` subscription（allowlist channel）。
+  - `tests/renderer/helpers/mock-mia.ts`：補齊新 `MiaApi.eeg` methods 與事件 emitter。
+- 測試新增／更新：`validation.test.ts`（搜尋 id/request、fingerprint、event allowlist/欄位）、`preload-bridge.test.ts`（pattern methods/event validation/unsubscribe）、`security.test.ts`（pattern 安全邊界）、`ipc-handlers.test.ts`（validation/delegation/error code 傳遞）、`tests/integration/eeg-engine.test.ts`（search/fingerprint/busy/cancel/timeout 送 cancel_search/sidecar crash 映射/event validation）、`tests/integration/eeg-ipc.test.ts`（fingerprint/detect/cancel IPC 整合）。
+- Gate：`npm run typecheck` 通過；`npm test` **724 passed / 3 skipped**（91 files passed、2 skipped；93 files total）；既有 EEG integration tests **20 passed**（原 15 + 新 5）；`test_eeg_pattern_worker.py` **16 passed**；全部 pattern tests **36 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。工作樹於 commit 後 clean（`scripts/install-local-mac.sh` 已還原）。
+- 未開始 2.7；下一步為 2.7 detector／Channel Quality 實作。
