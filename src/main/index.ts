@@ -5,6 +5,7 @@ import { IPC } from '../shared/channels'
 import { buildCsp } from '../shared/csp'
 import { validateEegPatternEvent } from '../shared/validation'
 import type { AppInfo, AppLocations, MenuAction, Result } from '../shared/types'
+import { resolveDicomDialogDefaultPath } from './dicom/dialog-default-path'
 import { GoogleAuthConfigStore } from './auth/google-auth-config-store'
 import { GoogleAuthService } from './auth/google-auth-service'
 import { BackendConfigStore } from './backend/config-store'
@@ -499,8 +500,10 @@ async function start(): Promise<void> {
     openspecService,
     pickDicomFiles: async () => {
       const parent = dialogParent()
+      const defaultPath = resolveDicomDialogDefaultPath(getLocations().dataRoot)
       const options: Electron.OpenDialogOptions = {
         title: '開啟 DICOM 檔案',
+        ...(defaultPath ? { defaultPath } : {}),
         properties: ['openFile', 'multiSelections'],
         filters: [
           { name: 'DICOM 影像', extensions: ['dcm', 'dicom', 'ima'] },
@@ -512,8 +515,10 @@ async function start(): Promise<void> {
     },
     pickDicomFolder: async () => {
       const parent = dialogParent()
+      const defaultPath = resolveDicomDialogDefaultPath(getLocations().dataRoot)
       const options: Electron.OpenDialogOptions = {
         title: '開啟 DICOM 資料夾',
+        ...(defaultPath ? { defaultPath } : {}),
         properties: ['openDirectory']
       }
       const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
