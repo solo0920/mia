@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { EegPatternSearchBar } from '../components/EegPatternSearchBar'
 import { formatBytes, LibraryFilePreview } from '../components/LibraryFilePreview'
 import { useLibraryStore } from '../store/library-store'
 import { useAppStore } from '../store/app-store'
@@ -76,8 +77,13 @@ export function LibraryModule(): React.JSX.Element {
           {record.derived ? <span className="library-badge derived">衍生</span> : null}
           {!file.present ? <span className="library-badge warning">檔案缺失</span> : null}
         </div>
-        <div className="library-file-meta muted small">
-          {file.name} · {file.format} · {formatBytes(file.sizeBytes)} · 角色：{file.role}
+        <div className="library-file-meta-row">
+          <div className="library-file-meta muted small">
+            {file.name} · {file.format} · {formatBytes(file.sizeBytes)} · 角色：{file.role}
+          </div>
+          {file.previewKind === 'eeg' && file.present && file.localPath ? (
+            <EegPatternSearchBar expectedPath={file.localPath} />
+          ) : null}
         </div>
         {record.files.length > 1 ? (
           <div className="library-file-tabs" role="tablist" aria-label="資料項目檔案">

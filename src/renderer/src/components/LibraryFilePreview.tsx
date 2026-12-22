@@ -220,7 +220,7 @@ export function LibraryFilePreview({
       {!previewError && !previewLoading ? (
         file.previewKind === 'eeg' ? (
           activeEegMatches && activeEeg ? (
-            <EegViewer meta={activeEeg} />
+            <EegViewer meta={activeEeg} showPatternSearch={false} />
           ) : (
             <div className="empty-state library-preview-empty">
               <h2>EEG 預覽等待載入</h2>

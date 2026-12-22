@@ -12,6 +12,7 @@ import { useEegStore } from '../store/eeg-store'
 import { openEegForViewing } from '../store/eeg-workbench-store'
 import { useLibraryStore } from '../store/library-store'
 import { formatBytes, LibraryFilePreview } from './LibraryFilePreview'
+import { EegPatternSearchBar } from './EegPatternSearchBar'
 
 type PickerCategory = LibraryCategory | 'all'
 
@@ -333,18 +334,23 @@ export function LibraryPickerDialog(): React.JSX.Element | null {
                     ) : null}
                   </div>
                   {file ? (
-                    <div className="library-file-meta muted small">
-                      {file.name} · {file.format} · {formatBytes(file.sizeBytes)} · 角色：
-                      {file.role}
+                    <div className="library-file-meta-row">
+                      <div className="library-file-meta-block">
+                        <div className="library-file-meta muted small">
+                          {file.name} · {file.format} · {formatBytes(file.sizeBytes)} · 角色：
+                          {file.role}
+                        </div>
+                        <p className="muted small mono break-all">
+                          {file.localPath ?? file.relativePath}
+                        </p>
+                      </div>
+                      {file.previewKind === 'eeg' && file.present && file.localPath ? (
+                        <EegPatternSearchBar expectedPath={file.localPath} />
+                      ) : null}
                     </div>
                   ) : (
                     <p className="muted small">此項目沒有可預覽的檔案。</p>
                   )}
-                  {file ? (
-                    <p className="muted small mono break-all">
-                      {file.localPath ?? file.relativePath}
-                    </p>
-                  ) : null}
                   {record.files.length > 1 ? (
                     <div className="library-file-tabs" role="tablist" aria-label="資料項目檔案">
                       {record.files.map((item) => (

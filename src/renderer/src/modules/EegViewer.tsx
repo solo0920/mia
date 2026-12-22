@@ -6,6 +6,7 @@ import {
   EEG_TOP_PADDING
 } from '../lib/eeg-draw'
 import { getMia } from '../lib/mia'
+import { EegPatternSearchBar } from '../components/EegPatternSearchBar'
 import {
   EEG_AMPLITUDE_MAX,
   EEG_AMPLITUDE_MIN,
@@ -44,10 +45,12 @@ function measureWidth(el: HTMLElement | null): number {
 
 export function EegViewer({
   meta,
-  active = true
+  active = true,
+  showPatternSearch = true
 }: {
   meta: EegMetadata
   active?: boolean
+  showPatternSearch?: boolean
 }): React.JSX.Element {
   const visibleChannels = useEegStore((s) => s.visibleChannels)
   const t0 = useEegStore((s) => s.t0)
@@ -400,6 +403,12 @@ export function EegViewer({
             {signalLoading ? '訊號載入中…' : ''} 鍵盤：←/→ 平移、+/- 縮放
           </span>
         </div>
+
+        {showPatternSearch ? (
+          <div className="eeg-viewer-pattern-search">
+            <EegPatternSearchBar expectedPath={meta.path} />
+          </div>
+        ) : null}
 
         {signalError ? (
           <div className="error-box eeg-signal-error" role="alert">

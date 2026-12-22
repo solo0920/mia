@@ -1,17 +1,66 @@
 import type {
   EegFileFingerprint,
   EegPatternKind,
+  EegPatternMaturity,
   EegPatternSearchResult
 } from '../../../shared/types'
 
-export const EEG_PATTERN_KINDS: readonly EegPatternKind[] = [
-  'spike_sharp',
-  'focal_delta',
-  'generalized_slow',
-  'low_voltage_flat',
-  'spike_wave_3hz',
-  'burst_suppression'
+export interface EegPatternOption {
+  kind: EegPatternKind
+  label: string
+  maturity: EegPatternMaturity
+  experimental: boolean
+  description: string
+}
+
+export const EEG_PATTERN_OPTIONS: readonly EegPatternOption[] = [
+  {
+    kind: 'spike_sharp',
+    label: '棘波／尖波',
+    maturity: 'priority',
+    experimental: false,
+    description: '突發尖銳波形樣態候選'
+  },
+  {
+    kind: 'focal_delta',
+    label: '局部 Delta 慢波',
+    maturity: 'priority',
+    experimental: false,
+    description: '局部持續 Delta 慢波候選區段'
+  },
+  {
+    kind: 'generalized_slow',
+    label: '廣泛慢波',
+    maturity: 'priority',
+    experimental: false,
+    description: '廣泛慢波樣態候選區段'
+  },
+  {
+    kind: 'low_voltage_flat',
+    label: '低電位／平坦候選區段',
+    maturity: 'priority',
+    experimental: false,
+    description: '多通道低電位或平坦樣態候選區段'
+  },
+  {
+    kind: 'spike_wave_3hz',
+    label: '3 Hz 棘-慢波',
+    maturity: 'experimental',
+    experimental: true,
+    description: '實驗性 3 Hz 棘-慢波樣態候選區段'
+  },
+  {
+    kind: 'burst_suppression',
+    label: '爆發-抑制',
+    maturity: 'experimental',
+    experimental: true,
+    description: '實驗性爆發與低振幅交替樣態候選區段'
+  }
 ]
+
+export const EEG_PATTERN_KINDS: readonly EegPatternKind[] = EEG_PATTERN_OPTIONS.map(
+  (option) => option.kind
+)
 
 export const EEG_PATTERN_DEFAULT_TOP_N = 50
 
