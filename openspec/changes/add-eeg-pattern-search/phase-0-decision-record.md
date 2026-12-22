@@ -170,6 +170,7 @@
   - `32516f5` `feat(eeg): establish EEG workbench navigation baseline`（D2；含 file/stream tabs、navigation routing、stream indicator、tests/docs/specs/archive）
   - `fc83ad2` `feat(openspec): refine change review UI`（D3；無對應 OpenSpec change，內容為 tooltip／waterfall 收合精簡）
   - `f65fa82` `chore: establish shared integration baseline`（C；23 個 shared／mixed 檔案整檔納入，不做 hunk split；feature commits 均標註 intermediate，需依賴本 commit 才可獨立 build/typecheck）
+  - `fd08af5` `test(eeg): align packaged resources simulation with extraResources`（測試模擬修正：packaged resources 複製清單改由 `electron-builder.yml` extraResources 推導並補入 `backend/eeg_patterns/`、排除 `__pycache__`／`.pyc`；只改 test 檔）
 - 排除項目：`scripts/install-local-mac.sh`（移除 `killall Dock`）依裁決**不納入 baseline、不還原**，維持 working tree modified，待日後單獨處理。
 - 歷史順序：現有 `add-eeg-pattern-search` 2.2–2.11 commits 已在 baseline 之前；依決策不改寫歷史，baseline commit 訊息已註明其為共同 baseline 整合點。`add-eeg-pattern-search` 未提交新功能為 0 項、未重複納入。
 - Gate（於 shared integration baseline `f65fa82` 後執行）：
@@ -180,7 +181,11 @@
   - EEG Pattern regression：`test_eeg_pattern_*.py` → **36 passed**；`npx vitest run tests/integration/eeg-engine.test.ts tests/integration/eeg-ipc.test.ts` → **15 passed**。
   - Dockerfile：`docker build --check -f backend/Dockerfile .` 完成，僅有既有 base image platform 警告（amd64 vs arm64）；所有 COPY 來源目錄均存在（`backend/eeg_dicom`、`backend/ai_platform`、`backend/pytorch_models`、`backend/pytorch_workbench`、`backend/training`、`models`）；未拉取完整 base image layers 執行完整 Docker build。
   - `openspec validate add-eeg-pattern-search --strict`：通過。
-  - `npm test`：**1 failed / 713 passed / 3 skipped tests**（90 files passed、1 failed、2 skipped；93 files total）。
+  - `npm test`：baseline `f65fa82` 時 **1 failed / 713 passed / 3 skipped tests**（90 files passed、1 failed、2 skipped；93 files total）。
     - 失敗：`tests/unit/eeg-stream-service.test.ts` > `packaged resources without Python/.venv fail clearly without spawning or opening a port, while offline EEG still works` → `EegServiceError: EEG 引擎無法啟動：ModuleNotFoundError: No module named 'backend'`。
     - 原因研判：該測試模擬 packaged resources 時只複製 `backend/eeg_service.py`、`requirements.txt`、`streaming/`、fixtures，未複製 `backend/eeg_patterns/`；`backend/eeg_service.py` 自 `fef3cdc`／`a5d3a78` 起在頂層匯入 `eeg_patterns.contracts`／`fingerprint`，在模擬資源缺少時 fallback 至 `backend.eeg_patterns` 仍失敗。`electron-builder.yml` 實際已納入 `backend/eeg_patterns`；`backup/pre-baseline-2026-12-22..f65fa82` 未修改 `backend/eeg_service.py` 或 `tests/unit/eeg-stream-service.test.ts`，屬 baseline 前已存在的測試模擬落差，非本次 baseline commits 引入。
-  - 未解決：上述 `npm test` 1 failure 尚未修正；依指示 gate 未全綠前不開始 2.6。可能修正方向（待裁決，不在本輪授權範圍）：更新 `tests/unit/eeg-stream-service.test.ts` 的 packaged resources 模擬以複製 `backend/eeg_patterns/`（符合實際 `extraResources`），或讓 `backend/eeg_service.py` 的 pattern imports 延遲至 pattern 指令使用時才載入（會觸及 add-eeg-pattern-search 既有後端程式碼）。
+    - 修正與最終 gate：`fd08af5` 更新測試模擬（由 `electron-builder.yml` 推導複製清單、納入 `backend/eeg_patterns/`、排除 `__pycache__`／`.pyc`），未修改 `backend/eeg_service.py` 或任何產品程式碼。修正後：
+      - `npx vitest run tests/unit/eeg-stream-service.test.ts` → **11 passed**
+      - `npm test` → **714 passed / 3 skipped tests**（91 files passed、2 skipped；93 files total，全綠）
+      - EEG Pattern tests **36 passed**；既有 EEG integration tests **15 passed**（重跑通過）
+  - 最終 baseline gate：通過（`fd08af5`）。`scripts/install-local-mac.sh` 仍為 working tree 唯一未提交修改，待獨立處理；2.6 尚未開始，待使用者在 gate 回報後另行啟動。
