@@ -246,3 +246,16 @@
   - `tests/renderer/eeg-pattern-store.test.ts`：19 tests，覆蓋搜尋 metadata／cache、重複點擊與 pendingKind、Top-N 快取分離、各檔快取並存與切回沿用、切檔取消丟棄與不自動搜尋、切檔後立即搜尋新檔、busy queued 重試、cancelling／cancelled、搜尋識別與 fingerprint 不符丟棄、PATTERN_FILE_CHANGED 清除提示、結構化錯誤重試、fingerprint 升級 re-key、hash fallback、事件 attach／detach、file_changed（含 old／new fileId remap 與他檔保留）、進行中搜尋 file_changed 丟棄晚到回應、Library→EEG 工作台快取沿用、notice dismiss。
 - Gate：`npm run typecheck` 通過；`npm test` **743 passed／3 skipped**（92 files passed、2 skipped；原 724＋新增 19）；EEG integration `tests/integration/eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過；worktree clean。Tasks 進度：18/32。
 - 後續：3.3 共用 `EegPatternSearchBar` 與三處掛載（沿用本 store 狀態與事件訂閱）。
+
+## 13. 2026-12-22 3.3 共用 EegPatternSearchBar 與三處掛載（完成）
+
+- Commit：`1d095cc` `feat(eeg): add shared pattern search bar UI`（單獨 commit）。
+- 範圍：
+  - 新增 `src/renderer/src/components/EegPatternSearchBar.tsx`：共用搜尋列，六個按鈕（`spike_sharp`、`focal_delta`、`generalized_slow`、`low_voltage_flat`、`spike_wave_3hz`、`burst_suppression`）各含依 kind 變化的 waveform SVG、名稱、實驗性 badge（`spike_wave_3hz`／`burst_suppression`）與數量（`totalCount`；未搜尋 `—`、0 筆顯示 `0`），全部畫面（含窄版）皆顯示數量；非診斷文案「異常波形候選搜尋」「僅供研究／教學參考」，低電位按鈕使用規定文案「低電位／平坦候選區段」。狀態涵蓋未搜尋、等待／載入中（`expectedPath` 與 active EEG 不符或 `opening` 時所有按鈕 disabled）、搜尋中／queued（pending 按鈕 disabled／`aria-busy`、可點選其他選項更新 `pendingKind`、顯示取消搜尋）、`cancelling`、失敗（`PATTERN_INPUT_TOO_LARGE` 與 `PATTERN_MEMORY_INSUFFICIENT` 專屬文案、錯誤細節、重試）、0 筆（明確「目前沒有符合條件的候選（0 筆）」訊息）、品質警告與可關閉 `patternNotice`。容器以 `ResizeObserver`／resize 量測 <560px 加 `is-narrow`／`data-compact` 雙欄精簡 layout，保留全部名稱、數量與實驗性資訊。
+  - `src/renderer/src/lib/eeg-pattern.ts`：新增 `EegPatternOption`／`EEG_PATTERN_OPTIONS`（label、maturity、experimental、description），`EEG_PATTERN_KINDS` 由其衍生維持既有順序。
+  - `src/renderer/src/modules/LibraryModule.tsx`、`src/renderer/src/components/LibraryPickerDialog.tsx`：搜尋列置於 `.library-file-meta-row` 右側，僅 EEG preview 檔案顯示；Picker 等待載入或 active EEG 路徑不符時停用；Library preview header 與 Picker 預覽共享同一 store 狀態。
+  - `src/renderer/src/modules/EegViewer.tsx`：meta 區掛載搜尋列；新增 `showPatternSearch` prop（預設 true）。`src/renderer/src/components/LibraryFilePreview.tsx` 僅在嵌入 EegViewer 時傳 `showPatternSearch={false}`，避免 Library 預覽與外層 header 重複同一搜尋列，不改既有預覽行為。
+  - `src/renderer/src/styles.css`：搜尋列、按鈕、實驗性 badge、count、狀態／錯誤／品質警告／notice、窄版 grid、library meta row 樣式；未新增工作台根層頁籤或分析入口。
+  - `tests/renderer/eeg-pattern-search-bar.test.tsx`：8 tests，覆蓋搜尋中 pending kind／取消確認、錯誤專屬文案與重試、記憶體錯誤文案、fingerprint notice 關閉、窄版／寬版 responsive、LibraryModule 掛載與 Library→EEG 快取沿用、LibraryPicker 等待／mismatch 停用與載入後啟用、EegViewer meta 區掛載與 0 筆訊息；三處皆以同一 helper 驗證六按鈕、SVG、名稱、實驗性 badge 數量 2、全部 count 顯示與中性文案；確認搜尋不改 amplitude／annotations。
+- Gate：`npm run typecheck` 通過；`npm test` **751 passed／3 skipped**（93 files passed、2 skipped；原 743＋新增 8）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過；worktree clean。Tasks 進度：19/32。
+- 後續：3.4 結果摘要與候選清單（沿用本元件與 store 狀態），3.5 文件與回歸。
