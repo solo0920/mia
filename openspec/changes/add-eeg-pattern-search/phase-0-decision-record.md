@@ -207,4 +207,15 @@
   - `tests/renderer/helpers/mock-mia.ts`：補齊新 `MiaApi.eeg` methods 與事件 emitter。
 - 測試新增／更新：`validation.test.ts`（搜尋 id/request、fingerprint、event allowlist/欄位）、`preload-bridge.test.ts`（pattern methods/event validation/unsubscribe）、`security.test.ts`（pattern 安全邊界）、`ipc-handlers.test.ts`（validation/delegation/error code 傳遞）、`tests/integration/eeg-engine.test.ts`（search/fingerprint/busy/cancel/timeout 送 cancel_search/sidecar crash 映射/event validation）、`tests/integration/eeg-ipc.test.ts`（fingerprint/detect/cancel IPC 整合）。
 - Gate：`npm run typecheck` 通過；`npm test` **724 passed / 3 skipped**（91 files passed、2 skipped；93 files total）；既有 EEG integration tests **20 passed**（原 15 + 新 5）；`test_eeg_pattern_worker.py` **16 passed**；全部 pattern tests **36 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。工作樹於 commit 後 clean（`scripts/install-local-mac.sh` 已還原）。
-- 未開始 2.7；下一步為 2.7 detector／Channel Quality 實作。
+- 後續為 2.12 Phase 1D 拆分決策（2.7–2.11 已於先前完成並驗收）。
+
+## 10. 2026-12-22 2.12 Phase 1D 資料閘門正式拆分決策
+
+- 依據：1.3 決策（無另指派專責資料負責人，由開發者本人負責；目前僅開發者、未取得公開標註異常 EEG 資料授權）與 §7。
+- Phase 1A 狀態：2.1–2.11（含 worker、fingerprint、quality、六種 detector、ranking、benchmark、shared contract 2.6）已完成；Phase 1D 拆分於 Phase 1A 結束時正式生效。
+- 拆分結果：原 `add-eeg-pattern-search` 的 Phase 1D tasks 5.1–5.3 移轉至獨立研究驗證 backlog：
+  - 文件：`docs/eeg-pattern-research-validation-backlog.md`
+  - 未來 change 名稱：`add-eeg-pattern-research-validation`（尚未建立 OpenSpec change 目錄；取得授權資料並決定執行時再建立）
+  - 治理前提：未取得 CHB-MIT／TUH EEG Events 等授權前不得下載、納入 fixture 或產生準確度結論；S001R04 僅效能／偽影觀察。
+- 原 change 可於 Phase 1B／1C 與人工驗收完成後歸檔；Phase 1D 不再阻擋原 change 歸檔。結果維持「候選／實驗性」，不宣稱臨床診斷、敏感度、特異度或真實誤報率。
+- 後續 change 連結與驗證：`docs/eeg-pattern-research-validation-backlog.md` 已列出來源 change、移轉三項任務、資料治理前提與啟動條件；無模糊未決狀態。

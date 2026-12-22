@@ -22,7 +22,7 @@
 - [x] 2.9 完成其餘五個 pattern detector（局部 Delta、廣泛慢波、低電位／平坦為 priority；3 Hz 棘-慢波、爆發-抑制為 experimental），不得加入三相波；所有 detector 遵循 G14 後續可串流／分塊設計，輸出必要候選欄位、成熟度與參數。驗證：新增 `backend/tests/test_eeg_pattern_detectors.py` 6 passed（五種 kind 合成正例定位／必要欄位／maturity 與無 pattern／無慢波／單側／頻率不符／單一 burst／壞通道／warning 通道／低電位多通道條件負例）；`test_eeg_pattern_quality.py` 3 + `test_eeg_pattern_spike_sharp.py` 3 + `test_eeg_pattern_worker.py` 16 + detectors 6 合計 **28 passed**；`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts` 15 passed；`openspec validate add-eeg-pattern-search --strict` 通過；`DETECTOR_VERSIONS` 六種皆為 `<kind>-1.0.0`，`parameters` 納入 quality/detectors 門檻；G14 追加全 detector near-cap 量測 worker peak RSS **435.1 MiB ≤512 MiB**、parent 65.5 MiB、六組 totalCount 0（無誤報），G14 紀錄已存在。
 - [x] 2.10 實作 Candidate Ranking & Dedupe：同 kind NMS 預設（point-like 0.10 s／channel overlap 0.5；interval-like time overlap 0.5／channel overlap 0.5）、不同 kind 不合併、score 同 kind 排序、穩定排序、Top-N 50、`totalCount`／`returnedCount`／`truncated`、`parameters`／`parametersHash`／`detectorVersions`。驗證：新增 `backend/tests/test_eeg_pattern_ranking.py` **6 passed**（合併欄位／邊界／transitive merge、不合併、Top-N 截斷、tie-break、重複執行穩定與輸入不變、NMS 參數曝光）；`nms` 參數納入 `parameters`／`parametersHash`；連同 pattern tests 合計 **34 passed**、既有 EEG integration **15 passed**、`openspec validate add-eeg-pattern-search --strict` 通過；worker 六組候選排序、IDs 與契約檢查通過。
 - [x] 2.11 完成 Phase 1A 合成測試、float32 精度比較與效能基準報告：以 float64 參考驗證候選定位／數量／通道／排序容差；覆蓋六種 detector、NMS、Top-N、低電位品質、fingerprint、async/cancel、資源釋放；報告記錄機器型號／Apple Silicon、RAM、OS、Python／MNE／NumPy／SciPy 版本、fixture 名稱與 fingerprint、每 kind 搜尋時間、parent／worker peak RSS、snapshot／暫存 bytes、搜尋中 signal 樣本數／p50／p95／max、取消 ACK 與實際停止延遲、正式 worker 模式（per-job process）；更新相關技術文件。驗證：新增 `backend/tests/test_eeg_pattern_precision.py` 2 passed 與 `phase1a_benchmark.py`／`PHASE_1A_2_11_BENCHMARK_REPORT.md`；全部 pattern tests **36 passed**、既有 integration **15 passed**、`npm run typecheck` 通過；報告含 S001R04 fingerprint、每 kind 時間、worker RSS 70.812 MiB／parent 67.875 MiB、snapshot 4.883 MiB、signal p95 8.405 ms（N=50）、cancel ACK p95 0.321 ms／stop p95 27.245 ms 與 near-cap 435.1 MiB 參考，欄位齊全可重現。
-- [ ] 2.12 Phase 1D 資料閘門決策：依 1.3 決策（目前無專責負責人、僅開發者、未取得授權），Phase 1A 結束時正式將 Phase 1D 拆分為獨立研究驗證 change／backlog，記錄本 change 可在 Phase 1B／1C 與合成驗收完成後歸檔且結果維持候選／實驗性。驗證：決策紀錄含無負責人／未授權狀態、Phase 1D 拆分結果與後續 change 連結，無模糊未決狀態。
+- [x] 2.12 Phase 1D 資料閘門決策：依 1.3 決策（目前無另指派專責資料負責人、由開發者本人負責、未取得授權），Phase 1A 結束時正式將 Phase 1D 拆分為獨立研究驗證 change／backlog，記錄本 change 可在 Phase 1B／1C 與合成驗收完成後歸檔且結果維持候選／實驗性。驗證：`phase-0-decision-record.md` §10 與 `docs/eeg-pattern-research-validation-backlog.md` 已記錄無另指派專責負責人（開發者本人負責）／未授權狀態、Phase 1D tasks 5.1–5.3 移轉、後續 change `add-eeg-pattern-research-validation` 連結與啟動前提；無模糊未決狀態。
 
 ## 3. Phase 1B：搜尋 API、快取、Store 與共用搜尋 UI（等 `add-dicom-waveform-viewer` 收斂）
 
@@ -40,11 +40,9 @@
 
 ## 5. Phase 1D、Phase 2 與 Phase 3
 
-### Phase 1D：公開標註資料 baseline（獨立研究驗證）
+### Phase 1D：公開標註資料 baseline（已於 2.12 拆分至獨立 backlog）
 
-- [ ] 5.1 完成 Phase 1D 資料授權、使用條款、標註定義與治理審查，記錄資料版本、SHA-256、申請負責人與核准狀態；未核准前不得下載或納入驗證。驗證：治理紀錄與核准憑證完整，未核准資料不出現在測試 fixture 或報告。
-- [ ] 5.2 建立 Phase 1D 評估流程與腳本：event-level sensitivity、precision、每小時誤報數、interval overlap／duration error、subject／record 分割、按 kind／品質分組，記錄環境與參數版本；S001R04 僅列 UI／效能／偽影觀察。驗證：以小型核准 fixture 執行 smoke test 並產生可重現報告，S001R04 未被用於準確度結論。
-- [ ] 5.3 產出 Phase 1D baseline 報告與門檻修正提案，評估兩個 experimental pattern 是否維持 experimental；若依 2.12 決策拆分為獨立 change，本項移轉至該 change 並記錄連結；無可用資料時明確記錄 blocker 與不得宣稱的指標。驗證：報告含所有指標與版本／參數，審閱紀錄確認無臨床準確度或診斷宣稱。
+- 原 Phase 1D tasks 5.1–5.3 已移轉至 `docs/eeg-pattern-research-validation-backlog.md`（未來 change：`add-eeg-pattern-research-validation`）；本 change 不再追蹤，待取得授權資料並啟動獨立變更時再建立 OpenSpec artifacts。
 
 ### Phase 2：準確度、操作與功能擴充
 
@@ -65,4 +63,4 @@
 
 ## Workflow follow-up
 
-- 只有完成專案審核、Phase 1A 資料閘門決策與人工驗收後才可 archive 本 change；Phase 1B／1C 不得在 `add-dicom-waveform-viewer` 收斂前開始實作。若 2.12 決議將 Phase 1D 拆分為獨立 change，Phase 1D 任務移轉後才可歸檔本 change。2.2 完成條件（G1–G7、G9–G13）與 detector 開始條件（G1–G13 全部通過）不同，不得混用；G14 未通過不得進入 2.9。
+- 只有完成專案審核、Phase 1A 資料閘門決策與人工驗收後才可 archive 本 change；Phase 1B／1C 不得在 `add-dicom-waveform-viewer` 收斂前開始實作。若 2.12 決議將 Phase 1D 拆分為獨立 change，Phase 1D 任務移轉後才可歸檔本 change。**已於 2026-12-22 2.12 拆分至 `docs/eeg-pattern-research-validation-backlog.md`（未來 change `add-eeg-pattern-research-validation`）；Phase 1D 不再阻擋本 change 歸檔。** 2.2 完成條件（G1–G7、G9–G13）與 detector 開始條件（G1–G13 全部通過）不同，不得混用；G14 未通過不得進入 2.9。
