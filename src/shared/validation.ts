@@ -2,6 +2,10 @@ import type {
   BackendConfigInput,
   DicomRenderRequest,
   DicomWaveformEnvelopeRequest,
+  EegFileFingerprint,
+  EegPatternEvent,
+  EegPatternKind,
+  EegPatternSearchRequest,
   GoogleAuthConfigInput,
   EegSignalRequest,
   FieldError,
@@ -41,6 +45,20 @@ export const PACS_TIMEOUT_DEFAULT = 10000
 export const EEG_WINDOW_MIN = 1
 export const EEG_WINDOW_MAX = 60
 export const EEG_WINDOW_DEFAULT = 10
+export const EEG_PATTERN_SEARCH_ID_MAX_LENGTH = 128
+export const EEG_PATTERN_FILE_ID_MAX_LENGTH = 256
+export const EEG_PATTERN_TOP_N_MIN = 1
+export const EEG_PATTERN_TOP_N_MAX = 1000
+const EEG_PATTERN_KINDS: readonly EegPatternKind[] = [
+  'spike_sharp',
+  'focal_delta',
+  'generalized_slow',
+  'low_voltage_flat',
+  'spike_wave_3hz',
+  'burst_suppression'
+]
+const EEG_PATTERN_SEARCH_ID_PATTERN = /^[A-Za-z0-9._:-]+$/
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
 export const MODULES: ModuleId[] = [
   'home',
   'dicom',
@@ -419,6 +437,291 @@ export function validateEegSignalRequest(raw: unknown): ValidationResult<EegSign
       t0: t0 as number,
       t1: t1 as number,
       widthPx: widthPx as number
+    }
+  }
+}
+
+export function validateEegPatternSearchId(raw: unknown): ValidationResult<string> {
+  if (typeof raw !== 'string') {
+    return { ok: false, errors: [{ field: 'searchId', message: 'searchId 必須是字串' }] }
+  }
+  if (raw.length === 0 || raw.length > EEG_PATTERN_SEARCH_ID_MAX_LENGTH) {
+    return {
+      ok: false,
+      errors: [
+        {
+          field: 'searchId',
+          message: `searchId 長度必須介於 1–${EEG_PATTERN_SEARCH_ID_MAX_LENGTH}`
+        }
+      ]
+    }
+  }
+  if (!EEG_PATTERN_SEARCH_ID_PATTERN.test(raw)) {
+    return {
+      ok: false,
+      errors: [{ field: 'searchId', message: 'searchId 格式無效（僅允許英數與 . _ : -）' }]
+    }
+  }
+  return { ok: true, value: raw }
+}
+
+export function validateEegFileId(raw: unknown): ValidationResult<string> {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return { ok: false, errors: [{ field: 'fileId', message: '缺少 fileId' }] }
+  }
+  const value = raw.trim()
+  if (value.length > EEG_PATTERN_FILE_ID_MAX_LENGTH) {
+    return { ok: false, errors: [{ field: 'fileId', message: 'fileId 過長' }] }
+  }
+  return { ok: true, value }
+}
+
+export function validateEegPatternSearchRequest(
+  raw: unknown
+): ValidationResult<EegPatternSearchRequest> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'pattern 搜尋請求必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  for (const key of Object.keys(raw)) {
+    if (!['searchId', 'fileId', 'kinds', 'topN'].includes(key)) {
+      errors.push({ field: key, message: `不支援的搜尋欄位：${key}` })
+    }
+  }
+  const searchIdCheck = validateEegPatternSearchId(raw.searchId)
+  if (!searchIdCheck.ok) errors.push(...searchIdCheck.errors)
+  const fileIdCheck = validateEegFileId(raw.fileId)
+  if (!fileIdCheck.ok) errors.push(...fileIdCheck.errors)
+  let kinds: EegPatternKind[] | undefined
+  if (raw.kinds !== undefined) {
+    if (!Array.isArray(raw.kinds) || raw.kinds.length === 0 || raw.kinds.length > EEG_PATTERN_KINDS.length) {
+      errors.push({ field: 'kinds', message: 'kinds 必須是非空且不重複的 pattern 陣列' })
+    } else {
+      const selected: EegPatternKind[] = []
+      const seen = new Set<string>()
+      for (let index = 0; index < raw.kinds.length; index++) {
+        const value = raw.kinds[index]
+        if (typeof value !== 'string' || !EEG_PATTERN_KINDS.includes(value as EegPatternKind)) {
+          errors.push({ field: `kinds[${index}]`, message: '不支援的 pattern kind' })
+        } else if (seen.has(value)) {
+          errors.push({ field: `kinds[${index}]`, message: `pattern kind 重複：${value}` })
+        } else {
+          seen.add(value)
+          selected.push(value as EegPatternKind)
+        }
+      }
+      if (selected.length === raw.kinds.length) kinds = selected
+    }
+  }
+  let topN: number | undefined
+  if (raw.topN !== undefined) {
+    if (
+      !isFiniteNumber(raw.topN) ||
+      !Number.isInteger(raw.topN) ||
+      raw.topN < EEG_PATTERN_TOP_N_MIN ||
+      raw.topN > EEG_PATTERN_TOP_N_MAX
+    ) {
+      errors.push({
+        field: 'topN',
+        message: `topN 必須是 ${EEG_PATTERN_TOP_N_MIN}–${EEG_PATTERN_TOP_N_MAX} 的整數`
+      })
+    } else {
+      topN = raw.topN
+    }
+  }
+  if (errors.length > 0 || !searchIdCheck.ok || !fileIdCheck.ok) {
+    return { ok: false, errors }
+  }
+  return {
+    ok: true,
+    value: {
+      searchId: searchIdCheck.value,
+      fileId: fileIdCheck.value,
+      ...(kinds !== undefined ? { kinds } : {}),
+      ...(topN !== undefined ? { topN } : {})
+    }
+  }
+}
+
+export function validateEegFileFingerprint(raw: unknown): ValidationResult<EegFileFingerprint> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: 'dataFingerprint', message: 'dataFingerprint 必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  for (const key of Object.keys(raw)) {
+    if (!['sha256', 'sizeBytes', 'mtimeMs', 'source'].includes(key)) {
+      errors.push({ field: `dataFingerprint.${key}`, message: `不支援的 fingerprint 欄位：${key}` })
+    }
+  }
+  const source = raw.source
+  if (source !== 'sha256' && source !== 'stat-fallback') {
+    errors.push({ field: 'dataFingerprint.source', message: 'fingerprint source 無效' })
+  }
+  let sha256: string | null = null
+  if (raw.sha256 === null || raw.sha256 === undefined) {
+    sha256 = null
+  } else if (typeof raw.sha256 === 'string' && SHA256_HEX_PATTERN.test(raw.sha256)) {
+    sha256 = raw.sha256
+  } else {
+    errors.push({ field: 'dataFingerprint.sha256', message: 'sha256 必須是 null 或 64 位小寫十六進位' })
+  }
+  if (source === 'sha256' && sha256 === null) {
+    errors.push({ field: 'dataFingerprint.sha256', message: 'sha256 source 必須提供 sha256' })
+  }
+  const sizeBytes = raw.sizeBytes
+  if (!isFiniteNumber(sizeBytes) || !Number.isInteger(sizeBytes) || sizeBytes < 0) {
+    errors.push({ field: 'dataFingerprint.sizeBytes', message: 'sizeBytes 必須是非負整數' })
+  }
+  const mtimeMs = raw.mtimeMs
+  if (!isFiniteNumber(mtimeMs) || mtimeMs < 0) {
+    errors.push({ field: 'dataFingerprint.mtimeMs', message: 'mtimeMs 必須是非負數字' })
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      sha256,
+      sizeBytes: sizeBytes as number,
+      mtimeMs: mtimeMs as number,
+      source: source as EegFileFingerprint['source']
+    }
+  }
+}
+
+function validatePatternEventText(
+  raw: unknown,
+  field: string,
+  errors: FieldError[],
+  maxLength = 4096
+): string | null {
+  if (typeof raw !== 'string' || raw.trim() === '' || raw.length > maxLength) {
+    errors.push({ field, message: `${field} 必須是非空字串` })
+    return null
+  }
+  return raw
+}
+
+export function validateEegPatternEvent(raw: unknown): ValidationResult<EegPatternEvent> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'pattern 事件必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  if (raw.type !== undefined && raw.type !== 'eeg_pattern_event') {
+    errors.push({ field: 'type', message: 'pattern 事件類型無效' })
+  }
+  const event = raw.event
+  if (
+    event !== 'fingerprint_upgraded' &&
+    event !== 'fingerprint_hash_failed' &&
+    event !== 'file_changed'
+  ) {
+    return {
+      ok: false,
+      errors: [...errors, { field: 'event', message: '不支援的 pattern 事件' }]
+    }
+  }
+  const fileId = validatePatternEventText(raw.fileId, 'fileId', errors, EEG_PATTERN_FILE_ID_MAX_LENGTH)
+  const path = validatePatternEventText(raw.path, 'path', errors)
+  if (event === 'fingerprint_upgraded' || event === 'fingerprint_hash_failed') {
+    const fingerprintCheck = validateEegFileFingerprint(raw.dataFingerprint)
+    if (!fingerprintCheck.ok) {
+      errors.push(
+        ...fingerprintCheck.errors.map((entry) => ({
+          ...entry,
+          field: entry.field ? `dataFingerprint` : 'dataFingerprint'
+        }))
+      )
+    }
+    if (event === 'fingerprint_upgraded') {
+      const loadGeneration = raw.loadGeneration
+      const rekeyed = raw.rekeyedCacheEntries
+      if (
+        !isFiniteNumber(loadGeneration) ||
+        !Number.isInteger(loadGeneration) ||
+        loadGeneration < 0
+      ) {
+        errors.push({ field: 'loadGeneration', message: 'loadGeneration 必須是非負整數' })
+      }
+      if (!isFiniteNumber(rekeyed) || !Number.isInteger(rekeyed) || rekeyed < 0) {
+        errors.push({ field: 'rekeyedCacheEntries', message: 'rekeyedCacheEntries 必須是非負整數' })
+      }
+      if (errors.length > 0 || !fileId || !path || !fingerprintCheck.ok) {
+        return { ok: false, errors }
+      }
+      return {
+        ok: true,
+        value: {
+          event: 'fingerprint_upgraded',
+          fileId,
+          path,
+          dataFingerprint: fingerprintCheck.value,
+          loadGeneration: loadGeneration as number,
+          rekeyedCacheEntries: rekeyed as number
+        }
+      }
+    }
+    if (errors.length > 0 || !fileId || !path || !fingerprintCheck.ok) {
+      return { ok: false, errors }
+    }
+    return {
+      ok: true,
+      value: {
+        event: 'fingerprint_hash_failed',
+        fileId,
+        path,
+        dataFingerprint: fingerprintCheck.value
+      }
+    }
+  }
+  const reason = validatePatternEventText(raw.reason, 'reason', errors, 256)
+  const message = validatePatternEventText(raw.message, 'message', errors)
+  let oldFileId: string | undefined
+  if (raw.oldFileId !== undefined) {
+    if (
+      typeof raw.oldFileId !== 'string' ||
+      raw.oldFileId.trim() === '' ||
+      raw.oldFileId.length > EEG_PATTERN_FILE_ID_MAX_LENGTH
+    ) {
+      errors.push({ field: 'oldFileId', message: 'oldFileId 無效' })
+    } else {
+      oldFileId = raw.oldFileId
+    }
+  }
+  let newFileId: string | undefined
+  if (raw.newFileId !== undefined) {
+    if (
+      typeof raw.newFileId !== 'string' ||
+      raw.newFileId.trim() === '' ||
+      raw.newFileId.length > EEG_PATTERN_FILE_ID_MAX_LENGTH
+    ) {
+      errors.push({ field: 'newFileId', message: 'newFileId 無效' })
+    } else {
+      newFileId = raw.newFileId
+    }
+  }
+  let fingerprint: EegFileFingerprint | undefined
+  if (raw.dataFingerprint !== undefined) {
+    const fingerprintCheck = validateEegFileFingerprint(raw.dataFingerprint)
+    if (!fingerprintCheck.ok) {
+      errors.push(...fingerprintCheck.errors.map((entry) => ({ ...entry, field: 'dataFingerprint' })))
+    } else {
+      fingerprint = fingerprintCheck.value
+    }
+  }
+  if (errors.length > 0 || !fileId || !path || !reason || !message) {
+    return { ok: false, errors }
+  }
+  return {
+    ok: true,
+    value: {
+      event: 'file_changed',
+      fileId,
+      path,
+      reason,
+      message,
+      ...(oldFileId !== undefined ? { oldFileId } : {}),
+      ...(newFileId !== undefined ? { newFileId } : {}),
+      ...(fingerprint !== undefined ? { dataFingerprint: fingerprint } : {})
     }
   }
 }

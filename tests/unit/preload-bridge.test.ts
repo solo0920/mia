@@ -54,7 +54,21 @@ describe('createMiaBridge', () => {
         'retrieveDimse',
         'onTransferProgress'
       ],
-      eeg: ['getStatus', 'testEngine', 'restart', 'pickFile', 'load', 'signal', 'psd', 'unload', 'onStatusChanged'],
+      eeg: [
+        'getStatus',
+        'testEngine',
+        'restart',
+        'pickFile',
+        'load',
+        'signal',
+        'psd',
+        'unload',
+        'detectPatterns',
+        'cancelPatternSearch',
+        'getFileFingerprint',
+        'onStatusChanged',
+        'onPatternEvent'
+      ],
       eegStream: ['getStatus', 'start', 'pause', 'resume', 'stop', 'setSpeed', 'onChunk', 'onStatus'],
       backend: ['saveConfig', 'testConnection', 'analyzeEeg'],
       datasets: ['list', 'verify'],
@@ -321,6 +335,71 @@ describe('createMiaBridge', () => {
     })
     const api = createMiaBridge(deps)
     expect(api.dicom.getPathForFile(new File(['x'], 'x.dcm'))).toBe('')
+  })
+
+  it('exposes fixed EEG pattern methods and validates allowlisted pattern events', async () => {
+    const { deps, calls, listeners, on } = makeDeps()
+    const api = createMiaBridge(deps)
+    expect(Object.isFrozen(api.eeg)).toBe(true)
+    const request = { searchId: 'search-1', fileId: 'f1', topN: 50 }
+    await api.eeg.detectPatterns(request)
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegPatternDetect, args: [request] })
+    await api.eeg.cancelPatternSearch('search-1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegPatternCancel, args: ['search-1'] })
+    await api.eeg.getFileFingerprint('f1')
+    expect(calls.at(-1)).toEqual({ channel: IPC.eegPatternFingerprint, args: ['f1'] })
+
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternDetect)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternCancel)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternFingerprint)
+    expect(EVENT_CHANNELS).toContain(IPC.eegPatternEvent)
+    expect(isAllowedInvokeChannel(IPC.eegPatternEvent)).toBe(false)
+    expect(isAllowedEventChannel(IPC.eegPatternDetect)).toBe(false)
+    for (const channel of [
+      'eeg:pattern-spawn',
+      'eeg:pattern-token',
+      'eeg:pattern-arbitrary'
+    ]) {
+      expect(isAllowedInvokeChannel(channel)).toBe(false)
+      expect(isAllowedEventChannel(channel)).toBe(false)
+    }
+
+    const received: unknown[] = []
+    const off = api.eeg.onPatternEvent((event) => received.push(event))
+    expect(on).toHaveBeenCalledWith(IPC.eegPatternEvent, expect.any(Function))
+    const fingerprint = {
+      sha256: 'a'.repeat(64),
+      sizeBytes: 10,
+      mtimeMs: 20,
+      source: 'sha256' as const
+    }
+    const validEvent = {
+      type: 'eeg_pattern_event',
+      event: 'fingerprint_upgraded',
+      fileId: 'f1',
+      path: '/tmp/a.edf',
+      dataFingerprint: fingerprint,
+      loadGeneration: 1,
+      rekeyedCacheEntries: 2,
+      extra: 'must-not-pass'
+    }
+    for (const fn of listeners.get(IPC.eegPatternEvent) ?? []) {
+      fn(validEvent)
+      fn({ type: 'eeg_pattern_event', event: 'unknown_event', fileId: 'f1' })
+      fn({ type: 'eeg_pattern_event', event: 'file_changed', fileId: 'f1' })
+    }
+    expect(received).toEqual([
+      {
+        event: 'fingerprint_upgraded',
+        fileId: 'f1',
+        path: '/tmp/a.edf',
+        dataFingerprint: fingerprint,
+        loadGeneration: 1,
+        rekeyedCacheEntries: 2
+      }
+    ])
+    off()
+    expect(listeners.get(IPC.eegPatternEvent)?.size ?? 0).toBe(0)
   })
 
   it('exposes the frozen eegAnalysis allowlist API and rejects non-allowlisted channels', async () => {

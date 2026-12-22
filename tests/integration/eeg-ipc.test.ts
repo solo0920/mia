@@ -12,7 +12,9 @@ import { SettingsStore } from '../../src/main/store/settings-store'
 import { makeTestUpdateService } from '../helpers/fake-update-service'
 import { IPC } from '../../src/shared/channels'
 import type {
+  EegFileFingerprintResult,
   EegMetadata,
+  EegPatternSearchResult,
   EegPsdResult,
   EegSignalResult,
   EngineStatus,
@@ -199,5 +201,41 @@ describe('EEG IPC handlers with the real Python/MNE sidecar', () => {
     // Main engine remains not started after a test probe.
     const status = unwrap<EngineStatus>(await handlers[IPC.eegGetStatus]!())
     expect(status.state).toBe('not-started')
+  })
+
+  it('exposes fingerprint and pattern search handlers through IPC validation', async () => {
+    const { handlers } = makeHandlers()
+    const edf = unwrap<EegMetadata>(await handlers[IPC.eegLoad]!(EDF))
+    const fingerprint = unwrap<EegFileFingerprintResult>(
+      await handlers[IPC.eegPatternFingerprint]!(edf.fileId)
+    )
+    expect(fingerprint.fileId).toBe(edf.fileId)
+    expect(fingerprint.dataFingerprint.sizeBytes).toBeGreaterThan(0)
+    const invalid = await handlers[IPC.eegPatternFingerprint]!('')
+    expect(invalid.ok).toBe(false)
+    if (!invalid.ok) expect(invalid.error.code).toBe('VALIDATION_ERROR')
+
+    const result = unwrap<EegPatternSearchResult>(
+      await handlers[IPC.eegPatternDetect]!({
+        searchId: 'ipc-pattern-1',
+        fileId: edf.fileId,
+        topN: 10
+      })
+    )
+    expect(result.searchId).toBe('ipc-pattern-1')
+    expect(result.status).toBe('completed')
+    expect(result.results).toHaveLength(6)
+    expect(result.dataFingerprint).toBeTruthy()
+    const badRequest = await handlers[IPC.eegPatternDetect]!({
+      searchId: 'bad id',
+      fileId: edf.fileId
+    })
+    expect(badRequest.ok).toBe(false)
+    if (!badRequest.ok) expect(badRequest.error.code).toBe('VALIDATION_ERROR')
+    const cancel = unwrap<{ searchId: string; accepted: boolean }>(
+      await handlers[IPC.eegPatternCancel]!('ipc-pattern-1')
+    )
+    expect(cancel.searchId).toBe('ipc-pattern-1')
+    expect(cancel.accepted).toBe(false)
   })
 })

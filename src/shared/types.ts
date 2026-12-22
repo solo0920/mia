@@ -1292,6 +1292,10 @@ export interface EegMetadata {
   nAnnotations: number
   /** Optional SHA-256 supplied by analysis source info. */
   sha256?: string
+  /** Sidecar fingerprint for the loaded source file (Phase 1A 2.5). */
+  dataFingerprint?: EegFileFingerprint
+  /** Sidecar load generation used to guard fingerprint updates. */
+  loadGeneration?: number
 }
 
 export interface EegSignalRequest {
@@ -1324,6 +1328,267 @@ export interface EegPsdResult {
   psdDb: number[]
   peakFrequency: number
 }
+
+// ---------------------------------------------------------------------------
+// EEG pattern search contracts (Phase 1A 2.6, backend-only shared contract)
+// ---------------------------------------------------------------------------
+
+export type EegFileFingerprintSource = 'sha256' | 'stat-fallback'
+
+export interface EegFileFingerprint {
+  sha256: string | null
+  sizeBytes: number
+  mtimeMs: number
+  source: EegFileFingerprintSource
+}
+
+export interface EegFileFingerprintResult {
+  fileId: string
+  path: string
+  dataFingerprint: EegFileFingerprint
+  loadGeneration: number
+  pendingHash: boolean
+}
+
+export type EegPatternKind =
+  | 'spike_sharp'
+  | 'focal_delta'
+  | 'generalized_slow'
+  | 'low_voltage_flat'
+  | 'spike_wave_3hz'
+  | 'burst_suppression'
+
+export type EegPatternMaturity = 'priority' | 'experimental'
+
+export type EegPatternStatus =
+  | 'queued'
+  | 'running'
+  | 'cancelling'
+  | 'completed'
+  | 'cancelled'
+  | 'failed'
+
+export interface EegPatternSearchRequest {
+  searchId: string
+  fileId: string
+  kinds?: EegPatternKind[]
+  topN?: number
+}
+
+export interface EegPatternCancelRequest {
+  searchId: string
+}
+
+export interface EegPatternCancelResult {
+  searchId: string
+  accepted: boolean
+  alreadyRequested?: boolean
+  reason?: string
+}
+
+export type EegPatternChannelStatus = 'good' | 'warning' | 'bad'
+
+export interface EegPatternChannelFeatures {
+  channel: string
+  type: string
+  unit: string
+  scale: number | null
+  gainVerified: boolean | null
+  rawUnitCode: number | null
+  calibration: number | null
+  range: number | null
+  samples: number
+  sfreq: number
+  meanUv: number
+  stdUv: number
+  rmsUv: number
+  minUv: number
+  maxUv: number
+  peakToPeakUv: number
+  absMaxUv: number
+  maxSlopeUvPerSample: number
+  zeroFraction: number
+  extremeFraction: number
+  lowFrequencyRatio: number
+  highFrequencyRatio: number
+  lineNoiseRatio: number
+  lineNoiseFrequencyHz: number | null
+  [key: string]: unknown
+}
+
+export interface EegPatternChannelQuality {
+  channel: string
+  status: EegPatternChannelStatus
+  reasons: string[]
+  features?: EegPatternChannelFeatures
+}
+
+export interface EegPatternQualitySettings {
+  sfreq: number
+  highpassHz: number | null
+  lowpassHz: number | null
+  notchHz: number[] | null
+  reference: string
+  unit: string
+}
+
+export interface EegPatternArtifactEvidence {
+  tag: string
+  channels: string[]
+  evidence: Record<string, unknown>
+  note: string
+}
+
+export interface EegPatternQualityReport {
+  channels: EegPatternChannelQuality[]
+  warnings: string[]
+  settings?: EegPatternQualitySettings
+  artifactEvidence?: EegPatternArtifactEvidence[]
+}
+
+export interface EegPatternCandidate {
+  id: string
+  kind: EegPatternKind
+  maturity: EegPatternMaturity
+  onsetSec: number
+  durationSec: number
+  channels: string[]
+  peakChannel: string
+  peakTimeSec: number
+  peakAmplitudeUv: number
+  score: number
+  features: Record<string, unknown>
+  qualityWarnings: string[]
+  artifactEvidence: string[]
+}
+
+export interface EegPatternGroup {
+  kind: EegPatternKind
+  maturity: EegPatternMaturity
+  totalCount: number
+  returnedCount: number
+  truncated: boolean
+  candidates: EegPatternCandidate[]
+}
+
+export interface EegPatternSnapshotInfo {
+  dtype: string
+  channels: number | null
+  samples: number | null
+  bytes: number
+  maxBytes: number | null
+  blockChannels: number | null
+  blockChannelsRequested: number | null
+  estimatedTransientBytes: number | null
+  transientBudgetBytes: number | null
+}
+
+export interface EegPatternMemoryEstimate {
+  snapshotBytes: number
+  transientBudgetBytes: number
+  estimatedTransientBytes: number
+  loadedCacheEstimateBytes: number
+  workerBaseEstimateBytes: number
+  parentBaseEstimateBytes: number
+  safetyMarginBytes: number
+  estimatedRequiredBytes: number
+}
+
+export interface EegPatternMemoryAdmission {
+  checked: boolean
+  availableBytes: number | null
+  estimatedRequiredBytes: number
+  reason?: string
+}
+
+export interface EegPatternMemoryInfo {
+  maxRssBytes: number
+  workerMaxRssBytes: number
+  parentMaxRssBytes?: number
+  admission?: EegPatternMemoryAdmission
+  estimate?: EegPatternMemoryEstimate
+}
+
+export interface EegPatternTiming {
+  total: number
+  snapshotAcquire: number
+  workload: number
+}
+
+export interface EegPatternCancelInfo {
+  requested: boolean
+  observedStage: string | null
+  stopMs: number | null
+}
+
+export interface EegPatternSearchResult {
+  spike?: boolean
+  protocol?: number
+  searchId: string
+  fileId: string
+  dataFingerprint: EegFileFingerprint | null
+  loadGeneration: number | null
+  mode: string
+  status: EegPatternStatus
+  cacheHit: boolean
+  cachedSearchId?: string
+  algorithmVersion: string
+  detectorVersions: Record<string, string>
+  parametersHash: string
+  parameters: Record<string, unknown>
+  searchedAt: string
+  quality: EegPatternQualityReport
+  results: EegPatternGroup[]
+  timingMs: EegPatternTiming
+  snapshot: EegPatternSnapshotInfo
+  memory: EegPatternMemoryInfo
+  environment?: { platform: string; python: string }
+  cancel?: EegPatternCancelInfo
+}
+
+export interface EegPatternFingerprintUpgradedEvent {
+  event: 'fingerprint_upgraded'
+  fileId: string
+  path: string
+  dataFingerprint: EegFileFingerprint
+  loadGeneration: number
+  rekeyedCacheEntries: number
+}
+
+export interface EegPatternFingerprintHashFailedEvent {
+  event: 'fingerprint_hash_failed'
+  fileId: string
+  path: string
+  dataFingerprint: EegFileFingerprint
+}
+
+export interface EegPatternFileChangedEvent {
+  event: 'file_changed'
+  fileId: string
+  path: string
+  reason: string
+  message: string
+  oldFileId?: string
+  newFileId?: string
+  dataFingerprint?: EegFileFingerprint
+}
+
+export type EegPatternEvent =
+  | EegPatternFingerprintUpgradedEvent
+  | EegPatternFingerprintHashFailedEvent
+  | EegPatternFileChangedEvent
+
+export type EegPatternErrorCode =
+  | 'PATTERN_MEMORY_INSUFFICIENT'
+  | 'PATTERN_INPUT_TOO_LARGE'
+  | 'PATTERN_RESPONSE_TOO_LARGE'
+  | 'PATTERN_SEARCH_BUSY'
+  | 'PATTERN_FILE_CHANGED'
+  | 'PATTERN_WORKER_CRASHED'
+  | 'SNAPSHOT_FAILED'
+  | 'ENGINE_SHUTDOWN'
+  | 'TIMEOUT'
+  | 'VALIDATION_ERROR'
 
 // ---------------------------------------------------------------------------
 // Local EEG streaming foundation
@@ -1889,7 +2154,11 @@ export interface MiaApi {
     signal(request: EegSignalRequest): Promise<Result<EegSignalResult>>
     psd(fileId: string, channel: string): Promise<Result<EegPsdResult>>
     unload(fileId: string): Promise<Result<null>>
+    detectPatterns(request: EegPatternSearchRequest): Promise<Result<EegPatternSearchResult>>
+    cancelPatternSearch(searchId: string): Promise<Result<EegPatternCancelResult>>
+    getFileFingerprint(fileId: string): Promise<Result<EegFileFingerprintResult>>
     onStatusChanged(callback: (status: EngineStatus) => void): Unsubscribe
+    onPatternEvent(callback: (event: EegPatternEvent) => void): Unsubscribe
   }
   backend: {
     saveConfig(input: BackendConfigInput): Promise<Result<SettingsSnapshot>>

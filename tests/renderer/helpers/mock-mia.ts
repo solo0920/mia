@@ -31,7 +31,12 @@ import type {
   DicomRenderResult,
   DicomWaveformEnvelopeRequest,
   DicomWaveformEnvelopeResult,
+  EegFileFingerprintResult,
   EegMetadata,
+  EegPatternCancelResult,
+  EegPatternEvent,
+  EegPatternSearchRequest,
+  EegPatternSearchResult,
   EegPsdResult,
   EegSignalRequest,
   EegSignalResult,
@@ -738,6 +743,7 @@ export interface MockMiaController {
   emitDevTools(state: DevToolsState): void
   emitMenu(action: MenuAction): void
   emitEngineStatus(status: EngineStatus): void
+  emitPatternEvent(event: EegPatternEvent): void
   emitStreamStatus(status: EegStreamStatus): void
   emitStreamChunk(chunk: EegStreamChunkEvent): void
   emitJobEvent(event: AnalysisJobEvent): void
@@ -778,6 +784,7 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
   const devtoolsEmitter = new Emitter<DevToolsState>()
   const menuEmitter = new Emitter<MenuAction>()
   const engineEmitter = new Emitter<EngineStatus>()
+  const patternEventEmitter = new Emitter<EegPatternEvent>()
   const streamStatusEmitter = new Emitter<EegStreamStatus>()
   const streamChunkEmitter = new Emitter<EegStreamChunkEvent>()
   const progressEmitter = new Emitter<PacsTransferProgress>()
@@ -835,6 +842,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     emitEngineStatus(status) {
       controller.engineStatus = status
       engineEmitter.emit(status)
+    },
+    emitPatternEvent(event) {
+      patternEventEmitter.emit(event)
     },
     emitStreamStatus(status) {
       controller.streamStatus = status
@@ -906,6 +916,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     eegSignal?: (request: EegSignalRequest) => Promise<Result<EegSignalResult>>
     eegPsd?: (fileId: string, channel: string) => Promise<Result<EegPsdResult>>
     eegUnload?: (fileId: string) => Promise<Result<null>>
+    eegDetectPatterns?: (request: EegPatternSearchRequest) => Promise<Result<EegPatternSearchResult>>
+    eegCancelPatternSearch?: (searchId: string) => Promise<Result<EegPatternCancelResult>>
+    eegGetFileFingerprint?: (fileId: string) => Promise<Result<EegFileFingerprintResult>>
     accountGetState?: () => Promise<Result<AccountState>>
     accountGetGoogleConfig?: () => Promise<Result<GoogleAuthConfigState>>
     accountSaveGoogleConfig?: (input: GoogleAuthConfigInput) => Promise<Result<GoogleAuthConfigState>>
@@ -1219,8 +1232,57 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         if (renderFns.eegUnload) return renderFns.eegUnload(fileId)
         return ok(null)
       }),
+      detectPatterns: vi.fn((request: EegPatternSearchRequest) => {
+        if (renderFns.eegDetectPatterns) return renderFns.eegDetectPatterns(request)
+        return ok({
+          searchId: request.searchId,
+          fileId: request.fileId,
+          dataFingerprint: null,
+          loadGeneration: null,
+          mode: 'per-job-process',
+          status: 'completed',
+          cacheHit: false,
+          algorithmVersion: '2.2.0-worker',
+          detectorVersions: {},
+          parametersHash: '0'.repeat(64),
+          parameters: {},
+          searchedAt: new Date(0).toISOString(),
+          quality: { channels: [], warnings: [] },
+          results: [],
+          timingMs: { total: 0, snapshotAcquire: 0, workload: 0 },
+          snapshot: {
+            dtype: 'float32',
+            channels: 0,
+            samples: 0,
+            bytes: 0,
+            maxBytes: null,
+            blockChannels: null,
+            blockChannelsRequested: null,
+            estimatedTransientBytes: null,
+            transientBudgetBytes: null
+          },
+          memory: { maxRssBytes: 0, workerMaxRssBytes: 0 }
+        } satisfies EegPatternSearchResult)
+      }),
+      cancelPatternSearch: vi.fn((searchId: string) => {
+        if (renderFns.eegCancelPatternSearch) return renderFns.eegCancelPatternSearch(searchId)
+        return ok({ searchId, accepted: false, reason: 'not_found' } satisfies EegPatternCancelResult)
+      }),
+      getFileFingerprint: vi.fn((fileId: string) => {
+        if (renderFns.eegGetFileFingerprint) return renderFns.eegGetFileFingerprint(fileId)
+        return ok({
+          fileId,
+          path: '',
+          dataFingerprint: { sha256: null, sizeBytes: 0, mtimeMs: 0, source: 'stat-fallback' },
+          loadGeneration: 1,
+          pendingHash: false
+        } satisfies EegFileFingerprintResult)
+      }),
       onStatusChanged: vi.fn((callback: (status: EngineStatus) => void) =>
         engineEmitter.subscribe(callback)
+      ),
+      onPatternEvent: vi.fn((callback: (event: EegPatternEvent) => void) =>
+        patternEventEmitter.subscribe(callback)
       )
     },
     eegStream: {

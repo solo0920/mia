@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import type { EngineStatus } from '../../shared/types'
+import type { EegPatternEvent, EngineStatus } from '../../shared/types'
+import { validateEegPatternEvent } from '../../shared/validation'
 import type { PythonResolution } from './interpreter'
 
 export class EegEngineError extends Error {
@@ -100,6 +101,7 @@ export class EegEngine {
   private readonly restartWindowMs: number
   private readonly maxRestarts: number
   private readonly now: () => number
+  private readonly patternEventListeners = new Set<(event: EegPatternEvent) => void>()
 
   constructor(private readonly options: EegEngineOptions) {
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS
@@ -116,6 +118,23 @@ export class EegEngine {
 
   get isActive(): boolean {
     return this.status.state !== 'not-started'
+  }
+
+  onPatternEvent(listener: (event: EegPatternEvent) => void): () => void {
+    this.patternEventListeners.add(listener)
+    return () => {
+      this.patternEventListeners.delete(listener)
+    }
+  }
+
+  private emitPatternEvent(event: EegPatternEvent): void {
+    for (const listener of [...this.patternEventListeners]) {
+      try {
+        listener(event)
+      } catch {
+        /* ignore listener failures */
+      }
+    }
   }
 
   getStatus(): EngineStatus {
@@ -333,10 +352,17 @@ export class EegEngine {
     }
     if (!message || typeof message !== 'object') return
     const payload = message as {
+      type?: unknown
+      event?: unknown
       id?: unknown
       ok?: unknown
       result?: unknown
       error?: { code?: unknown; message?: unknown }
+    }
+    if (payload.type === 'eeg_pattern_event') {
+      const validation = validateEegPatternEvent(payload)
+      if (validation.ok) this.emitPatternEvent(validation.value)
+      return
     }
     if (typeof payload.id === 'number') {
       const entry = this.pending.get(payload.id)

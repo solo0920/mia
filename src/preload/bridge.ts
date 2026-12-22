@@ -1,5 +1,6 @@
 import { EVENT_CHANNELS, INVOKE_CHANNELS, IPC } from '../shared/channels'
 import { toAppError } from '../shared/errors'
+import { validateEegPatternEvent } from '../shared/validation'
 import type {
   AnalysisCancelJobResult,
   AnalysisExportResult,
@@ -46,7 +47,12 @@ import type {
   DicomRenderResult,
   DicomWaveformEnvelopeRequest,
   DicomWaveformEnvelopeResult,
+  EegFileFingerprintResult,
   EegMetadata,
+  EegPatternCancelResult,
+  EegPatternEvent,
+  EegPatternSearchRequest,
+  EegPatternSearchResult,
   EegPsdResult,
   EegSignalRequest,
   EegStreamChunkEvent,
@@ -253,8 +259,19 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       signal: (request: EegSignalRequest) => invoke<EegSignalResult>(IPC.eegSignal, request),
       psd: (fileId: string, channel: string) => invoke<EegPsdResult>(IPC.eegPsd, fileId, channel),
       unload: (fileId: string) => invoke<null>(IPC.eegUnload, fileId),
+      detectPatterns: (request: EegPatternSearchRequest) =>
+        invoke<EegPatternSearchResult>(IPC.eegPatternDetect, request),
+      cancelPatternSearch: (searchId: string) =>
+        invoke<EegPatternCancelResult>(IPC.eegPatternCancel, searchId),
+      getFileFingerprint: (fileId: string) =>
+        invoke<EegFileFingerprintResult>(IPC.eegPatternFingerprint, fileId),
       onStatusChanged: (callback: (status: EngineStatus) => void) =>
-        subscribe<EngineStatus>(IPC.eegStatusChanged, callback)
+        subscribe<EngineStatus>(IPC.eegStatusChanged, callback),
+      onPatternEvent: (callback: (event: EegPatternEvent) => void) =>
+        subscribe<EegPatternEvent>(IPC.eegPatternEvent, (event) => {
+          const validation = validateEegPatternEvent(event)
+          if (validation.ok) callback(validation.value)
+        })
     },
     eegAnalysis: {
       getRuntimeStatus: (force?: boolean) =>

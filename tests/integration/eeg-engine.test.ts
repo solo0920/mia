@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EegService, EegServiceError, resolveEegPaths } from '../../src/main/eeg/service'
-import type { EngineStatus } from '../../src/shared/types'
+import type { EegPatternEvent, EngineStatus } from '../../src/shared/types'
 
 const ROOT = resolve(__dirname, '../..')
 const FIXTURES = resolve(__dirname, '../fixtures/eeg')
@@ -32,6 +32,7 @@ function makeService(options: {
   getPythonPath?: () => string | null
   env?: NodeJS.ProcessEnv
   restartDelaysMs?: number[]
+  patternSearchTimeoutMs?: number
 } = {}): EegService {
   const projectRoot = options.projectRoot ?? ROOT
   const service = new EegService({
@@ -41,6 +42,9 @@ function makeService(options: {
     ...(options.venvRoots ? { venvRoots: options.venvRoots } : {}),
     scriptPath: SCRIPT,
     env: options.env ?? { PATH: process.env.PATH ?? '' },
+    ...(options.patternSearchTimeoutMs !== undefined
+      ? { patternSearchTimeoutMs: options.patternSearchTimeoutMs }
+      : {}),
     ...(options.restartDelaysMs
       ? { engineOptions: { restartDelaysMs: options.restartDelaysMs, handshakeTimeoutMs: 20000 } }
       : {})
@@ -308,6 +312,198 @@ describe('EegService engine lifecycle', () => {
       expect((err as EegServiceError).code).toBe('INVALID_CHANNEL')
     }
   }, 60000)
+})
+
+describe('EegService EEG pattern contract', () => {
+  it('returns fingerprint, runs searches, rejects concurrent searches and cancels with searchId', async () => {
+    const service = makeService()
+    const meta = await service.load(EDF)
+    expect(meta.dataFingerprint).toMatchObject({
+      sizeBytes: expect.any(Number),
+      mtimeMs: expect.any(Number)
+    })
+    expect(meta.loadGeneration).toBeGreaterThan(0)
+
+    const fingerprint = await service.getFileFingerprint(meta.fileId)
+    expect(fingerprint.fileId).toBe(meta.fileId)
+    expect(fingerprint.path).toBe(EDF)
+    expect(['sha256', 'stat-fallback']).toContain(fingerprint.dataFingerprint.source)
+    expect(fingerprint.loadGeneration).toBeGreaterThan(0)
+    expect(typeof fingerprint.pendingHash).toBe('boolean')
+
+    const first = service.detectPatterns({
+      searchId: 'pattern-busy-1',
+      fileId: meta.fileId,
+      topN: 5
+    })
+    await expect(
+      service.detectPatterns({ searchId: 'pattern-busy-2', fileId: meta.fileId })
+    ).rejects.toMatchObject({ code: 'PATTERN_SEARCH_BUSY' })
+    const result = await first
+    expect(result.searchId).toBe('pattern-busy-1')
+    expect(result.fileId).toBe(meta.fileId)
+    expect(result.status).toBe('completed')
+    expect(result.mode).toBe('per-job-process')
+    expect(result.dataFingerprint).toBeTruthy()
+    expect(result.loadGeneration).toBeGreaterThan(0)
+    expect(Object.keys(result.detectorVersions)).toHaveLength(6)
+    expect(result.results).toHaveLength(6)
+    expect(result.timingMs.total).toBeGreaterThan(0)
+    expect(result.snapshot.dtype).toBe('float32')
+    expect(result.memory.workerMaxRssBytes).toBeGreaterThan(0)
+
+    const cancelPending = service.detectPatterns({
+      searchId: 'pattern-cancel-1',
+      fileId: meta.fileId
+    })
+    await sleep(30)
+    const ack = await service.cancelPatternSearch('pattern-cancel-1')
+    expect(ack.searchId).toBe('pattern-cancel-1')
+    expect(ack.accepted).toBe(true)
+    const cancelled = await cancelPending
+    expect(cancelled.status).toBe('cancelled')
+    expect(cancelled.cancel?.requested).toBe(true)
+    expect(await service.cancelPatternSearch('unknown-search')).toEqual({
+      searchId: 'unknown-search',
+      accepted: false,
+      reason: 'not_found'
+    })
+
+    await expect(
+      service.detectPatterns({ searchId: 'bad id', fileId: meta.fileId })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(service.cancelPatternSearch('')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR'
+    })
+    await expect(service.getFileFingerprint('')).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR'
+    })
+  }, 90000)
+
+  it('validates sidecar pattern events and drops unknown or malformed events', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mia-eeg-pattern-events-'))
+    const script = join(dir, 'event_sidecar.py')
+    writeFileSync(
+      script,
+      [
+        'import json, sys',
+        'out = sys.stdout; sys.stdout = sys.stderr',
+        'fp = {"sha256": "a" * 64, "sizeBytes": 10, "mtimeMs": 20, "source": "sha256"}',
+        'for line in sys.stdin:',
+        '    req = json.loads(line)',
+        '    if req.get("command") == "ping":',
+        '        out.write(json.dumps({"id": req["id"], "ok": True, "result": {"mneVersion": "0", "pythonVersion": "3"}}) + "\\n")',
+        '        out.write(json.dumps({"type": "eeg_pattern_event", "event": "fingerprint_upgraded", "fileId": "f1", "path": "/tmp/a.edf", "dataFingerprint": fp, "loadGeneration": 3, "rekeyedCacheEntries": 2, "extra": "drop"}) + "\\n")',
+        '        out.write(json.dumps({"type": "eeg_pattern_event", "event": "unknown_event", "fileId": "f1", "path": "/tmp/a.edf"}) + "\\n")',
+        '        out.write(json.dumps({"type": "eeg_pattern_event", "event": "fingerprint_upgraded", "fileId": "f1", "path": "/tmp/a.edf", "loadGeneration": 3, "rekeyedCacheEntries": 2}) + "\\n")',
+        '        out.write(json.dumps({"type": "eeg_pattern_event", "event": "file_changed", "fileId": "f2", "oldFileId": "f1", "newFileId": "f2", "path": "/tmp/b.edf", "reason": "fingerprint-changed", "message": "changed", "dataFingerprint": fp}) + "\\n")',
+        '        out.flush()',
+        '    elif req.get("command") == "shutdown":',
+        '        break'
+      ].join('\n')
+    )
+    const service = new EegService({
+      getConfiguredPythonPath: () => VENV_PYTHON,
+      projectRoot: ROOT,
+      scriptPath: script,
+      env: { PATH: process.env.PATH ?? '' }
+    })
+    active.push(service)
+    const events: EegPatternEvent[] = []
+    const unsubscribe = service.onPatternEvent((event) => events.push(event))
+    await service.ensureStarted()
+    await waitFor(() => events.length >= 2, 5000, 'pattern events')
+    unsubscribe()
+    expect(events).toHaveLength(2)
+    expect(events[0]).toEqual({
+      event: 'fingerprint_upgraded',
+      fileId: 'f1',
+      path: '/tmp/a.edf',
+      dataFingerprint: {
+        sha256: 'a'.repeat(64),
+        sizeBytes: 10,
+        mtimeMs: 20,
+        source: 'sha256'
+      },
+      loadGeneration: 3,
+      rekeyedCacheEntries: 2
+    })
+    expect(events[0]).not.toHaveProperty('type')
+    expect(events[0]).not.toHaveProperty('extra')
+    expect(events[1]).toMatchObject({
+      event: 'file_changed',
+      fileId: 'f2',
+      oldFileId: 'f1',
+      reason: 'fingerprint-changed',
+      message: 'changed'
+    })
+  }, 30000)
+
+  it('sends cancel_search when a detect_patterns request times out', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mia-eeg-pattern-timeout-'))
+    const script = join(dir, 'timeout_sidecar.py')
+    const log = join(dir, 'commands.log')
+    writeFileSync(
+      script,
+      [
+        'import json, sys',
+        'out = sys.stdout; sys.stdout = sys.stderr',
+        'log = open(' + JSON.stringify(log) + ', "a")',
+        'for line in sys.stdin:',
+        '    req = json.loads(line)',
+        '    cmd = req.get("command")',
+        '    if cmd == "ping":',
+        '        out.write(json.dumps({"id": req["id"], "ok": True, "result": {"mneVersion": "0", "pythonVersion": "3"}}) + "\\n"); out.flush()',
+        '    elif cmd == "detect_patterns":',
+        '        log.write("detect " + str(req.get("params", {}).get("searchId")) + "\\n"); log.flush()',
+        '    elif cmd == "cancel_search":',
+        '        sid = str(req.get("params", {}).get("searchId"))',
+        '        log.write("cancel " + sid + "\\n"); log.flush()',
+        '        out.write(json.dumps({"id": req["id"], "ok": True, "result": {"searchId": sid, "accepted": True}}) + "\\n"); out.flush()',
+        '    elif cmd == "shutdown":',
+        '        break'
+      ].join('\n')
+    )
+    const service = new EegService({
+      getConfiguredPythonPath: () => VENV_PYTHON,
+      projectRoot: ROOT,
+      scriptPath: script,
+      env: { PATH: process.env.PATH ?? '' },
+      patternSearchTimeoutMs: 150
+    })
+    active.push(service)
+    await service.ensureStarted()
+    await expect(
+      service.detectPatterns({ searchId: 'timeout-search', fileId: 'f1' })
+    ).rejects.toMatchObject({
+      code: 'TIMEOUT'
+    })
+    const lines = readFileSync(log, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    expect(lines).toEqual(['detect timeout-search', 'cancel timeout-search'])
+  }, 30000)
+
+  it('reports PATTERN_WORKER_CRASHED when the sidecar exits during a search and recovers after restart', async () => {
+    const service = makeService({ restartDelaysMs: [150, 400, 800] })
+    const meta = await service.load(EDF)
+    const pending = service.detectPatterns({ searchId: 'crash-search', fileId: meta.fileId })
+    await sleep(20)
+    process.kill(service.enginePid as number, 'SIGKILL')
+    await expect(pending).rejects.toMatchObject({ code: 'PATTERN_WORKER_CRASHED' })
+    await waitFor(
+      () => service.getStatus().state === 'ready' && service.enginePid !== null,
+      25000,
+      'engine ready after crash'
+    )
+    const reloaded = await service.load(EDF)
+    const recovered = await service.detectPatterns({
+      searchId: 'crash-search-recovered',
+      fileId: reloaded.fileId
+    })
+    expect(recovered.status).toBe('completed')
+  }, 90000)
 })
 
 describe('EegService restart and failure handling', () => {

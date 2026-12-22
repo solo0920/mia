@@ -213,3 +213,37 @@ describe('local EEG analysis security boundary', () => {
     expect(EVENT_CHANNELS).toContain(IPC.eegAnalysisJobEvent)
   })
 })
+
+describe('local EEG pattern security boundary', () => {
+  it('keeps fixed pattern bridge methods and allowlisted channels without raw command, path or spawn surface', () => {
+    const bridge = createMiaBridge({
+      invoke: async () => ({ ok: true, data: null }),
+      on: () => () => {},
+      getPathForFile: () => ''
+    })
+    const eeg = bridge.eeg as unknown as Record<string, unknown>
+    expect(Object.isFrozen(bridge.eeg)).toBe(true)
+    for (const method of [
+      'detectPatterns',
+      'cancelPatternSearch',
+      'getFileFingerprint',
+      'onPatternEvent'
+    ]) {
+      expect(typeof eeg[method]).toBe('function')
+    }
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternDetect)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternCancel)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegPatternFingerprint)
+    expect(EVENT_CHANNELS).toContain(IPC.eegPatternEvent)
+    for (const forbidden of [
+      'eeg:pattern-spawn',
+      'eeg:pattern-exec',
+      'eeg:pattern-token',
+      'eeg:pattern-url',
+      'eeg:pattern-arbitrary'
+    ]) {
+      expect(INVOKE_CHANNELS).not.toContain(forbidden)
+      expect(EVENT_CHANNELS).not.toContain(forbidden)
+    }
+  })
+})

@@ -1,15 +1,28 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve as resolvePath } from 'node:path'
 import type {
+  EegFileFingerprintResult,
   EegMetadata,
+  EegPatternCancelResult,
+  EegPatternEvent,
+  EegPatternSearchResult,
   EegPsdResult,
   EegSignalRequest,
   EegSignalResult,
   EngineStatus
 } from '../../shared/types'
-import { validateEegSignalRequest } from '../../shared/validation'
+import {
+  validateEegFileId,
+  validateEegPatternSearchId,
+  validateEegPatternSearchRequest,
+  validateEegSignalRequest
+} from '../../shared/validation'
 import { EegEngine, EegEngineError } from './engine'
 import { resolvePython, type PythonResolution } from './interpreter'
+
+export const EEG_PATTERN_SEARCH_TIMEOUT_MS = 120_000
+const EEG_PATTERN_CANCEL_TIMEOUT_MS = 10_000
+const EEG_PATTERN_AUX_TIMEOUT_MS = 10_000
 
 export class EegServiceError extends Error {
   constructor(
@@ -39,6 +52,8 @@ export interface EegServiceOptions {
     restartWindowMs?: number
     maxRestartsPerWindow?: number
   }
+  /** Dedicated timeout for detect_patterns requests (ms); timeout sends cancel_search. */
+  patternSearchTimeoutMs?: number
 }
 
 /**
@@ -78,9 +93,13 @@ export function resolveEegPaths(options: {
 export class EegService {
   private readonly engine: EegEngine
   private readonly listeners = new Set<(status: EngineStatus) => void>()
+  private readonly patternSearchTimeoutMs: number
+  private activePatternSearchId: string | null = null
   private latestStatus: EngineStatus = { state: 'not-started' }
 
   constructor(private readonly options: EegServiceOptions) {
+    this.patternSearchTimeoutMs =
+      options.patternSearchTimeoutMs ?? EEG_PATTERN_SEARCH_TIMEOUT_MS
     this.engine = this.createEngine()
   }
 
@@ -126,6 +145,10 @@ export class EegService {
     return () => {
       this.listeners.delete(listener)
     }
+  }
+
+  onPatternEvent(listener: (event: EegPatternEvent) => void): () => void {
+    return this.engine.onPatternEvent(listener)
   }
 
   /** Current engine status; enriches the not-started state with a candidate. */
@@ -306,6 +329,113 @@ export class EegService {
       /* unloading is best-effort */
     }
     return null
+  }
+
+  async detectPatterns(rawRequest: unknown): Promise<EegPatternSearchResult> {
+    const validation = validateEegPatternSearchRequest(rawRequest)
+    if (!validation.ok) {
+      throw new EegServiceError(
+        'VALIDATION_ERROR',
+        validation.errors.map((entry) => entry.message).join('；')
+      )
+    }
+    const request = validation.value
+    if (this.activePatternSearchId !== null) {
+      throw new EegServiceError(
+        'PATTERN_SEARCH_BUSY',
+        `已有 pattern 搜尋進行中：${this.activePatternSearchId}`
+      )
+    }
+    this.activePatternSearchId = request.searchId
+    let started = false
+    try {
+      await this.ensureStartedOrThrow()
+      started = true
+      const payload: Record<string, unknown> = {
+        searchId: request.searchId,
+        fileId: request.fileId
+      }
+      if (request.kinds !== undefined) payload.kinds = request.kinds
+      if (request.topN !== undefined) payload.topN = request.topN
+      return await this.engine.request<EegPatternSearchResult>(
+        'detect_patterns',
+        payload,
+        this.patternSearchTimeoutMs
+      )
+    } catch (err) {
+      if (started && err instanceof EegEngineError && err.code === 'TIMEOUT') {
+        try {
+          await this.engine.request(
+            'cancel_search',
+            { searchId: request.searchId },
+            EEG_PATTERN_AUX_TIMEOUT_MS
+          )
+        } catch {
+          /* best effort: timeout must still surface the failure to the caller */
+        }
+        throw new EegServiceError(
+          'TIMEOUT',
+          `pattern 搜尋逾時（${this.patternSearchTimeoutMs} ms），已送出取消請求`
+        )
+      }
+      if (err instanceof EegEngineError && err.code === 'ENGINE_EXITED') {
+        throw new EegServiceError('PATTERN_WORKER_CRASHED', err.message)
+      }
+      if (err instanceof EegServiceError && err.code === 'ENGINE_EXITED') {
+        throw new EegServiceError('PATTERN_WORKER_CRASHED', err.message)
+      }
+      throw this.mapEngineError(err)
+    } finally {
+      if (this.activePatternSearchId === request.searchId) {
+        this.activePatternSearchId = null
+      }
+    }
+  }
+
+  async cancelPatternSearch(rawSearchId: unknown): Promise<EegPatternCancelResult> {
+    const validation = validateEegPatternSearchId(rawSearchId)
+    if (!validation.ok) {
+      throw new EegServiceError(
+        'VALIDATION_ERROR',
+        validation.errors.map((entry) => entry.message).join('；')
+      )
+    }
+    const searchId = validation.value
+    if (this.activePatternSearchId === null || this.activePatternSearchId !== searchId) {
+      return { searchId, accepted: false, reason: 'not_found' }
+    }
+    if (this.engine.getStatus().state !== 'ready') {
+      return { searchId, accepted: false, reason: 'not_found' }
+    }
+    try {
+      return await this.engine.request<EegPatternCancelResult>(
+        'cancel_search',
+        { searchId },
+        EEG_PATTERN_CANCEL_TIMEOUT_MS
+      )
+    } catch (err) {
+      throw this.mapEngineError(err)
+    }
+  }
+
+  async getFileFingerprint(rawFileId: unknown): Promise<EegFileFingerprintResult> {
+    const validation = validateEegFileId(rawFileId)
+    if (!validation.ok) {
+      throw new EegServiceError(
+        'VALIDATION_ERROR',
+        validation.errors.map((entry) => entry.message).join('；')
+      )
+    }
+    await this.ensureStartedOrThrow()
+    try {
+      return await this.engine.request<EegFileFingerprintResult>(
+        'get_file_fingerprint',
+        { fileId: validation.value },
+        EEG_PATTERN_AUX_TIMEOUT_MS
+      )
+    } catch (err) {
+      throw this.mapEngineError(err)
+    }
   }
 
   private mapEngineError(err: unknown): Error {

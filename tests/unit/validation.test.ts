@@ -11,6 +11,10 @@ import {
   validateAnalysisStartJobRequest,
   sanitizeAnalysisMessage,
   validateDicomRenderRequest,
+  validateEegFileFingerprint,
+  validateEegPatternEvent,
+  validateEegPatternSearchId,
+  validateEegPatternSearchRequest,
   validateEegSignalRequest,
   validateGoogleAuthConfigInput,
   validatePacsProfileInput,
@@ -197,6 +201,127 @@ describe('request validators', () => {
     expect(validateEegSignalRequest({ fileId: 'f', channels: ['Fz'], t0: 5, t1: 5, widthPx: 800 }).ok).toBe(false)
     expect(validateEegSignalRequest({ fileId: 'f', channels: 'Fz', t0: 0, t1: 1, widthPx: 800 }).ok).toBe(false)
     expect(validateEegSignalRequest({ fileId: 'f', channels: ['Fz'], t0: 0, t1: 1, widthPx: 0 }).ok).toBe(false)
+  })
+
+  it('validates EEG pattern search requests and identifiers', () => {
+    const request = {
+      searchId: 'search-1:abc_DEF',
+      fileId: 'f1',
+      kinds: ['spike_sharp', 'focal_delta'],
+      topN: 25
+    }
+    const ok = validateEegPatternSearchRequest(request)
+    expect(ok.ok).toBe(true)
+    if (ok.ok) expect(ok.value).toEqual(request)
+    expect(validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1' }).ok).toBe(true)
+    expect(validateEegPatternSearchId('s1').ok).toBe(true)
+    expect(validateEegPatternSearchId('').ok).toBe(false)
+    expect(validateEegPatternSearchId('a'.repeat(129)).ok).toBe(false)
+    expect(validateEegPatternSearchId('bad id').ok).toBe(false)
+    expect(validateEegPatternSearchId('../bad').ok).toBe(false)
+    expect(validateEegPatternSearchRequest({ searchId: 's1', fileId: '' }).ok).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', unknown: true }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', kinds: [] }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', kinds: ['bad'] }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({
+        searchId: 's1',
+        fileId: 'f1',
+        kinds: ['spike_sharp', 'spike_sharp']
+      }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', topN: 0 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', topN: 1001 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', topN: 1.5 }).ok
+    ).toBe(false)
+  })
+
+  it('validates fingerprint payloads and allowlisted pattern events', () => {
+    const fingerprint = {
+      sha256: 'a'.repeat(64),
+      sizeBytes: 123,
+      mtimeMs: 456,
+      source: 'sha256'
+    }
+    expect(validateEegFileFingerprint(fingerprint).ok).toBe(true)
+    expect(validateEegFileFingerprint({ ...fingerprint, source: 'stat-fallback', sha256: null }).ok).toBe(true)
+    expect(validateEegFileFingerprint({ ...fingerprint, source: 'bogus' }).ok).toBe(false)
+    expect(validateEegFileFingerprint({ ...fingerprint, source: 'sha256', sha256: null }).ok).toBe(false)
+    expect(validateEegFileFingerprint({ ...fingerprint, sha256: 'XYZ' }).ok).toBe(false)
+    expect(validateEegFileFingerprint({ ...fingerprint, extra: true }).ok).toBe(false)
+
+    const upgraded = validateEegPatternEvent({
+      type: 'eeg_pattern_event',
+      event: 'fingerprint_upgraded',
+      fileId: 'f1',
+      path: '/tmp/a.edf',
+      dataFingerprint: fingerprint,
+      loadGeneration: 2,
+      rekeyedCacheEntries: 1,
+      ignored: 'drop-me'
+    })
+    expect(upgraded.ok).toBe(true)
+    if (upgraded.ok) {
+      expect(upgraded.value).toEqual({
+        event: 'fingerprint_upgraded',
+        fileId: 'f1',
+        path: '/tmp/a.edf',
+        dataFingerprint: fingerprint,
+        loadGeneration: 2,
+        rekeyedCacheEntries: 1
+      })
+    }
+    expect(
+      validateEegPatternEvent({
+        event: 'fingerprint_hash_failed',
+        fileId: 'f1',
+        path: '/tmp/a.edf',
+        dataFingerprint: fingerprint
+      }).ok
+    ).toBe(true)
+    const changed = validateEegPatternEvent({
+      event: 'file_changed',
+      fileId: 'f2',
+      oldFileId: 'f1',
+      newFileId: 'f2',
+      path: '/tmp/a.edf',
+      reason: 'fingerprint-changed',
+      message: '檔案已變更，已重新載入，原搜尋結果已清除',
+      dataFingerprint: fingerprint
+    })
+    expect(changed.ok).toBe(true)
+    expect(validateEegPatternEvent({ event: 'unknown', fileId: 'f1', path: '/tmp/a.edf' }).ok).toBe(false)
+    expect(
+      validateEegPatternEvent({
+        type: 'other',
+        event: 'file_changed',
+        fileId: 'f1',
+        path: '/tmp/a.edf',
+        reason: 'x',
+        message: 'y'
+      }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternEvent({
+        event: 'fingerprint_upgraded',
+        fileId: 'f1',
+        path: '/tmp/a.edf',
+        dataFingerprint: fingerprint,
+        loadGeneration: -1,
+        rekeyedCacheEntries: 0
+      }).ok
+    ).toBe(false)
   })
 
   it('validates PACS queries', () => {

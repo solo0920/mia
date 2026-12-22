@@ -672,6 +672,65 @@ describe('IPC handlers', () => {
   })
 })
 
+describe('EEG Pattern IPC handlers', () => {
+  it('validates requests, delegates to EegService and preserves structured error codes', async () => {
+    const ctx = makeDeps()
+    const result = {
+      searchId: 's1',
+      fileId: 'f1',
+      status: 'completed',
+      results: []
+    } as unknown as Awaited<ReturnType<EegService['detectPatterns']>>
+    const detectSpy = vi.spyOn(ctx.eegService, 'detectPatterns').mockResolvedValue(result)
+    await expectFail(await ctx.handlers[IPC.eegPatternDetect]!({ searchId: '', fileId: 'f1' }))
+    await expectFail(await ctx.handlers[IPC.eegPatternDetect]!({ searchId: 's1', fileId: 'f1', topN: 0 }))
+    expect(await ctx.handlers[IPC.eegPatternDetect]!({ searchId: 's1', fileId: 'f1', topN: 20 })).toEqual({
+      ok: true,
+      data: result
+    })
+    expect(detectSpy).toHaveBeenCalledWith({ searchId: 's1', fileId: 'f1', topN: 20 })
+    detectSpy.mockRejectedValueOnce(
+      Object.assign(new Error('busy'), { code: 'PATTERN_SEARCH_BUSY' })
+    )
+    const busy = await ctx.handlers[IPC.eegPatternDetect]!({ searchId: 's2', fileId: 'f1' })
+    expect(busy.ok).toBe(false)
+    if (!busy.ok) expect(busy.error.code).toBe('PATTERN_SEARCH_BUSY')
+
+    const cancelResult = { searchId: 's1', accepted: true }
+    const cancelSpy = vi
+      .spyOn(ctx.eegService, 'cancelPatternSearch')
+      .mockResolvedValue(cancelResult)
+    await expectFail(await ctx.handlers[IPC.eegPatternCancel]!('bad id'))
+    expect(await ctx.handlers[IPC.eegPatternCancel]!('s1')).toEqual({
+      ok: true,
+      data: cancelResult
+    })
+    expect(cancelSpy).toHaveBeenCalledWith('s1')
+
+    const fingerprintResult = {
+      fileId: 'f1',
+      path: '/tmp/a.edf',
+      dataFingerprint: {
+        sha256: 'a'.repeat(64),
+        sizeBytes: 123,
+        mtimeMs: 456,
+        source: 'sha256' as const
+      },
+      loadGeneration: 2,
+      pendingHash: false
+    }
+    const fingerprintSpy = vi
+      .spyOn(ctx.eegService, 'getFileFingerprint')
+      .mockResolvedValue(fingerprintResult)
+    await expectFail(await ctx.handlers[IPC.eegPatternFingerprint]!(''))
+    expect(await ctx.handlers[IPC.eegPatternFingerprint]!('f1')).toEqual({
+      ok: true,
+      data: fingerprintResult
+    })
+    expect(fingerprintSpy).toHaveBeenCalledWith('f1')
+  })
+})
+
 describe('registerIpcHandlers', () => {
   function fakeRegistry() {
     const table = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()

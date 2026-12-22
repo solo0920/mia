@@ -22,6 +22,9 @@ import {
   isRecord,
   validateDicomRenderRequest,
   validateDicomWaveformEnvelopeRequest,
+  validateEegFileId,
+  validateEegPatternSearchId,
+  validateEegPatternSearchRequest,
   validateEegSignalRequest,
   validatePacsQuery
 } from '../shared/validation'
@@ -668,6 +671,21 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       if (errors.length > 0) return validationFail(errors)
       await deps.eegService.unload(fileId)
       return ok(null)
+    }),
+    [IPC.eegPatternDetect]: safe(async (rawRequest) => {
+      const validation = validateEegPatternSearchRequest(rawRequest)
+      if (!validation.ok) return validationFail(validation.errors)
+      return ok(await deps.eegService.detectPatterns(validation.value))
+    }),
+    [IPC.eegPatternCancel]: safe(async (rawSearchId) => {
+      const validation = validateEegPatternSearchId(rawSearchId)
+      if (!validation.ok) return validationFail(validation.errors)
+      return ok(await deps.eegService.cancelPatternSearch(validation.value))
+    }),
+    [IPC.eegPatternFingerprint]: safe(async (rawFileId) => {
+      const validation = validateEegFileId(rawFileId)
+      if (!validation.ok) return validationFail(validation.errors)
+      return ok(await deps.eegService.getFileFingerprint(validation.value))
     }),
 
     // -- PyTorch model workbench --------------------------------------------

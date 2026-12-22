@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { IPC } from '../shared/channels'
 import { buildCsp } from '../shared/csp'
+import { validateEegPatternEvent } from '../shared/validation'
 import type { AppInfo, AppLocations, MenuAction, Result } from '../shared/types'
 import { GoogleAuthConfigStore } from './auth/google-auth-config-store'
 import { GoogleAuthService } from './auth/google-auth-service'
@@ -264,6 +265,10 @@ async function start(): Promise<void> {
     env: process.env
   })
   eeg.onStatusChanged((status) => sendToRenderer(IPC.eegStatusChanged, status))
+  eeg.onPatternEvent((event) => {
+    const validation = validateEegPatternEvent(event)
+    if (validation.ok) sendToRenderer(IPC.eegPatternEvent, validation.value)
+  })
   const streamPaths = resolveStreamPaths({
     isPackaged: app.isPackaged,
     appPath: app.getAppPath(),
