@@ -10,6 +10,7 @@
 - `EegMetadata` 目前只有 optional `sha256`；Library catalog 雖有 SHA-256 與大小，但 direct EEG 載入不保證有。`backend/requirements.txt` 目前明列 `mne`、`numpy`，SciPy 是 MNE 相依但未明列。
 - 目前 active changes 為 `add-dicom-waveform-viewer`、`add-pytorch-model-workbench`、`add-pytorch-workbench-runtime`；`add-eeg-analysis-foundation` 與 `add-eeg-workbench-navigation` 已歸檔。`add-dicom-waveform-viewer` 會改 `EegViewer.tsx`、`eeg-store.ts`、`styles.css` 且尚未歸檔，因此 Phase 1B／1C 需等其收斂；Phase 1A 不碰 renderer UI，可先獨立進行。
 - Phase 1A 2.1 experimental spike 已完成並選擇性 commit（`cc25e33`；報告 `backend/eeg_patterns/PHASE_1A_2_1_SPIKE_REPORT.md`）。Apple M1 Max 實測 thread 通過 signal p95（7.97 ms）與取消停止 p95（483.94 ms）但受 GIL／不可分割 SVD 限制；per-job process signal p95 7.86 ms、取消停止 p95 36.85 ms、spawn 約 127–222 ms。正式架構改採 per-job process（persistent 僅在基準證明有必要才升級，thread 不採用），並以 2.2 前置 Gate G1–G13 驗證 lifecycle、封裝與資源上限。
+- Phase 1A 2.2 前置補測（實驗性 spike 層級，報告 `backend/eeg_patterns/PHASE_1A_2_2_PREREQ_VALIDATION.md`）已實測：恰好 256 MiB snapshot（64ch × 1,048,576 samples）建立 927.597 ms、spawn+IPC 134.565 ms、blockChannels=2、temporary buffer 估算 40 MiB、worker peak RSS 388.1 MiB、parent peak RSS 60.9 MiB；worst-case 6×50 candidates JSON payload 146,004 bytes／1.429 ms（<4 MiB）；SIGKILL sidecar 後 worker 3.9 ms 內退出；process crash 回 `PATTERN_WORKER_CRASHED` 並可恢復；cancel/restart、snapshot failure、packaged macOS App spawn smoke 皆通過，pytest 13 passed。上述為 spike 證據，formal 2.2 worker 與 G1–G13 仍須正式實作後重新驗收。
 
 ## Goals / Non-Goals
 
@@ -151,7 +152,7 @@ Phase 1A 2.2 的正式 worker controller／協定實作完成後，**必須由�
 - **G10 Sidecar 關閉／SIGKILL 孤兒清理**：worker 以控制 pipe EOF／父程序連線失效 watcher 自行退出；`kill -9` sidecar 後在限定時間（≤1 秒目標，測試容忍值明列）確認 worker 消失；正常關閉 terminate／reap。
 - **G11 既有 EEG integration regression**：既有 `tests/integration/eeg-engine.test.ts`、`eeg-ipc.test.ts` 等 sidecar/EegEngine 測試通過。
 - **G12 Packaged macOS spawn**：`electron-builder.yml` 的 `extraResources` 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）；自動化資源清單檢查通過；以實際 build 的 macOS App 執行 packaged sidecar spawn／搜尋／取消／清理 smoke test。
-- **G13 Spike 退場**：Phase 1A 2.2 完成時刪除 `backend/eeg_patterns/spike.py`、`backend/eeg_patterns/spike_benchmark.py`、spike commands／hook 與對應 spike tests（或移入明確封存位置），僅保留 `PHASE_1A_2_1_SPIKE_REPORT.md`；確認正式 worker 與測試不依賴 spike 程式碼。
+- **G13 Spike 退場**：Phase 1A 2.2 完成時刪除 `backend/eeg_patterns/spike.py`、`backend/eeg_patterns/spike_benchmark.py`、`backend/eeg_patterns/spike_validate.py`、spike commands／hook 與對應 spike tests（或移入明確封存位置），僅保留 `backend/eeg_patterns/PHASE_1A_2_1_SPIKE_REPORT.md` 與 `backend/eeg_patterns/PHASE_1A_2_2_PREREQ_VALIDATION.md`；確認正式 worker 與測試不依賴 spike 程式碼。
 
 ### 10. 階段邊界與 OpenSpec 協調
 
