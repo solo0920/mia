@@ -234,3 +234,15 @@
   - Phase 1B 開工前關鍵檔 blob 基線：`eeg-store.ts` `676cf6c`、`EegViewer.tsx` `7bf349a`、`LibraryPickerDialog.tsx` `58cd056`、`LibraryModule.tsx` `7014bc0`、`LibraryFilePreview.tsx` `3df22b1`、`styles.css` `fe6c225`、`eeg-draw.ts` `54041b0`、`eeg-analysis-store.ts` `8e406e9`。
 - Phase 1C（4.1–4.3）後續交界：箭頭軌／canvas overlay、導覽互動、選取與 annotation 圖層分離，主要修改 `EegViewer.tsx`、`eeg-draw.ts`、`eeg-store.ts`、新增 overlay 元件／lib、`styles.css`、renderer tests 與 README；保留使用者振幅刻度、維持既有時間軸語意與不改寫原始 annotations。
 - 目前 gate 基線維持全綠：`npm run typecheck` 通過、`npm test` 724 passed／3 skipped、EEG integration 20 passed、pattern tests 36 passed；Phase 1B 實作開始於 `7aa1dbe`。
+
+## 12. 2026-12-22 3.2 Renderer 搜尋 Store 狀態與快取（完成）
+
+- Commit：`0eb5060` `feat(eeg): add pattern search renderer store and cache state`（程式碼與測試，單獨 commit）。
+- 範圍：
+  - 新增 `src/renderer/src/lib/eeg-pattern.ts`：`EEG_PATTERN_KINDS`、`EEG_PATTERN_DEFAULT_TOP_N`、`eegPatternFingerprintKey`（`sha256:`／`stat:`／`missing`）、`canonicalDetectorVersions`、`eegPatternCacheKey`（`fileId|fingerprintKey|algorithmVersion|canonical(detectorVersions)|parametersHash`）與 result key helper。
+  - `src/renderer/src/store/eeg-store.ts`（additive）：`activeSearch`（searchId／fileId／dataFingerprint／algorithmVersion／detectorVersions／parametersHash／status／startedAt／completedAt／error／errorCode／kinds／topN／cacheKey）、`completedByKey`、`selectedPattern`、`pendingKind`、`patternNotice`、`patternEventsAttached`；`searchPatterns(kind, { kinds, topN })`、`cancelPatternSearch(searchId?)`、`selectPattern`、`patternResultForFile`、`dismissPatternNotice`、`attachPatternEvents`／`detachPatternEvents`（自動確保事件訂閱）。
+  - 行為：同 key 進行中重用並記錄最後 `pendingKind`，完成後選取該 kind 第一筆；同 key 已完成由 cache key 重用；不同 key 先 cancel 舊搜尋、遞增 local epoch 丟棄舊回應，新檔主動搜尋立即啟動（側車 `PATTERN_SEARCH_BUSY` 時保持 `queued` 重試，不等待舊搜尋完成）；切檔 cancel／drop 且不自動搜尋，保留已完成快取供他檔／Library→EEG 沿用；回應核對 `searchId`／`fileId`／fingerprint；取消先進 `cancelling`，回應後才轉 `cancelled`，取消結果不快取；fingerprint 升級事件原子 re-key 快取與 active metadata、不清除選取、不重跑；`file_changed` 與 `PATTERN_FILE_CHANGED`／fingerprint mismatch 清除受影響檔案快取與選取並提供提示文案；重載舊 fileId 對應失效不套新檔；`loadPath`／`registerFile` 偵測同路徑 fingerprint／fileId 變更時清除舊快取並提示。
+  - `tests/renderer/helpers/mock-mia.ts`：新增 `sampleEegFingerprint`、`samplePatternCandidate`、`samplePatternGroup`、`samplePatternResult` helper；事件 mock 沿用 2.6。
+  - `tests/renderer/eeg-pattern-store.test.ts`：19 tests，覆蓋搜尋 metadata／cache、重複點擊與 pendingKind、Top-N 快取分離、各檔快取並存與切回沿用、切檔取消丟棄與不自動搜尋、切檔後立即搜尋新檔、busy queued 重試、cancelling／cancelled、搜尋識別與 fingerprint 不符丟棄、PATTERN_FILE_CHANGED 清除提示、結構化錯誤重試、fingerprint 升級 re-key、hash fallback、事件 attach／detach、file_changed（含 old／new fileId remap 與他檔保留）、進行中搜尋 file_changed 丟棄晚到回應、Library→EEG 工作台快取沿用、notice dismiss。
+- Gate：`npm run typecheck` 通過；`npm test` **743 passed／3 skipped**（92 files passed、2 skipped；原 724＋新增 19）；EEG integration `tests/integration/eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過；worktree clean。Tasks 進度：18/32。
+- 後續：3.3 共用 `EegPatternSearchBar` 與三處掛載（沿用本 store 狀態與事件訂閱）。
