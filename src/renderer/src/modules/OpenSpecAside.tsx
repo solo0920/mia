@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import type { OpenSpecChangeSummary } from '../../../shared/types'
 import { useErrorTooltip } from '../components/ErrorTooltip'
+import { useHoverTooltip } from '../components/HoverTooltip'
 import { explainOpenSpecError } from '../lib/error-explanations'
 import { useAppStore } from '../store/app-store'
 import { useOpenSpecStore } from '../store/openspec-store'
@@ -13,6 +15,90 @@ const STATUS_LABELS: Record<string, string> = {
 
 function progressText(completed: number, total: number): string {
   return total > 0 ? `${completed}/${total}` : '0/0'
+}
+
+function validationText(change: OpenSpecChangeSummary): string {
+  if (change.validateValid === true) return '通過'
+  if (change.validateValid === false) return '失敗'
+  return '未知'
+}
+
+function ChangeTooltip({ change }: { change: OpenSpecChangeSummary }): React.JSX.Element {
+  return (
+    <div className="openspec-change-tooltip-content">
+      {change.summary ? (
+        <p className="openspec-change-tooltip-summary">{change.summary}</p>
+      ) : null}
+      <div className="openspec-change-tooltip-meta">
+        <span>任務：{progressText(change.completedTasks, change.totalTasks)}</span>
+        <span>驗證：{validationText(change)}</span>
+        {change.archived && change.archiveDate ? (
+          <span>歸檔：{change.archiveDate}</span>
+        ) : null}
+      </div>
+      <p className="openspec-change-tooltip-path mono">{change.workspacePath}</p>
+    </div>
+  )
+}
+
+function ChangeItem({
+  change,
+  selected,
+  archived = false,
+  onSelect
+}: {
+  change: OpenSpecChangeSummary
+  selected: boolean
+  archived?: boolean
+  onSelect: (workspacePath: string) => void
+}): React.JSX.Element {
+  const tip = useHoverTooltip(
+    <ChangeTooltip change={change} />,
+    'hover-tooltip openspec-change-tooltip'
+  )
+  return (
+    <li>
+      <button
+        type="button"
+        className={`openspec-change-item${archived ? ' archived' : ''}${selected ? ' selected' : ''}`}
+        aria-current={selected ? 'page' : undefined}
+        onClick={() => onSelect(change.workspacePath)}
+        {...tip.triggerProps}
+      >
+        <span className="openspec-change-head">
+          <span className="openspec-change-name">{change.name}</span>
+          {archived ? (
+            <span className="openspec-badge status-archived">✓ 已歸檔</span>
+          ) : (
+            <span className={`openspec-badge status-${change.status}`}>
+              {STATUS_LABELS[change.status] ?? change.status}
+            </span>
+          )}
+        </span>
+        {archived ? (
+          <span className="openspec-change-meta muted small">
+            {change.archiveDate ? `${change.archiveDate} · ` : ''}任務{' '}
+            {progressText(change.completedTasks, change.totalTasks)}
+          </span>
+        ) : (
+          <>
+            {change.summary ? (
+              <span className="openspec-change-summary muted small">{change.summary}</span>
+            ) : null}
+            <span
+              className={`openspec-change-meta small${
+                change.archiveBlocked ? ' has-blocker' : ''
+              }`}
+            >
+              任務 {progressText(change.completedTasks, change.totalTasks)}
+              {change.archiveBlocked ? ` · ${change.archiveBlockers[0] ?? '尚未可歸檔'}` : ' · 可歸檔'}
+            </span>
+          </>
+        )}
+      </button>
+      {tip.tooltip}
+    </li>
+  )
 }
 
 function CollapsibleSection({
@@ -110,37 +196,14 @@ export function OpenSpecAside(): React.JSX.Element {
               <p className="empty-hint">目前沒有待審的 OpenSpec change。</p>
             ) : (
               <ul className="openspec-list">
-                {overview.changes.map((change) => {
-                  const selected = selectedKey === change.workspacePath
-                  return (
-                    <li key={change.workspacePath}>
-                      <button
-                        type="button"
-                        className={`openspec-change-item${selected ? ' selected' : ''}`}
-                        aria-current={selected ? 'page' : undefined}
-                        onClick={() => void selectChange(change.workspacePath)}
-                      >
-                        <span className="openspec-change-head">
-                          <span className="openspec-change-name">{change.name}</span>
-                          <span className={`openspec-badge status-${change.status}`}>
-                            {STATUS_LABELS[change.status] ?? change.status}
-                          </span>
-                        </span>
-                        {change.summary ? (
-                          <span className="openspec-change-summary muted small">{change.summary}</span>
-                        ) : null}
-                        <span
-                          className={`openspec-change-meta small${
-                            change.archiveBlocked ? ' has-blocker' : ''
-                          }`}
-                        >
-                          任務 {progressText(change.completedTasks, change.totalTasks)}
-                          {change.archiveBlocked ? ` · ${change.archiveBlockers[0] ?? '尚未可歸檔'}` : ' · 可歸檔'}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
+                {overview.changes.map((change) => (
+                  <ChangeItem
+                    key={change.workspacePath}
+                    change={change}
+                    selected={selectedKey === change.workspacePath}
+                    onSelect={(workspacePath) => void selectChange(workspacePath)}
+                  />
+                ))}
               </ul>
             )}
           </CollapsibleSection>
@@ -154,28 +217,15 @@ export function OpenSpecAside(): React.JSX.Element {
               <p className="empty-hint">尚無已歸檔的 change。</p>
             ) : (
               <ul className="openspec-list openspec-archive-list">
-                {overview.archived.map((change) => {
-                  const selected = selectedKey === change.workspacePath
-                  return (
-                    <li key={change.workspacePath}>
-                      <button
-                        type="button"
-                        className={`openspec-change-item archived${selected ? ' selected' : ''}`}
-                        aria-current={selected ? 'page' : undefined}
-                        onClick={() => void selectChange(change.workspacePath)}
-                      >
-                        <span className="openspec-change-head">
-                          <span className="openspec-change-name">{change.name}</span>
-                          <span className="openspec-badge status-archived">✓ 已歸檔</span>
-                        </span>
-                        <span className="openspec-change-meta muted small">
-                          {change.archiveDate ? `${change.archiveDate} · ` : ''}任務{' '}
-                          {progressText(change.completedTasks, change.totalTasks)}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
+                {overview.archived.map((change) => (
+                  <ChangeItem
+                    key={change.workspacePath}
+                    change={change}
+                    selected={selectedKey === change.workspacePath}
+                    archived
+                    onSelect={(workspacePath) => void selectChange(workspacePath)}
+                  />
+                ))}
               </ul>
             )}
           </CollapsibleSection>

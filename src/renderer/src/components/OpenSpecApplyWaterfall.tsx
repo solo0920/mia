@@ -316,8 +316,13 @@ export function OpenSpecApplyWaterfall({
         ? '所有實作任務與人工驗收已完成，可準備歸檔；本次工作階段尚無 OpenCode 執行追蹤。'
         : '按下 Apply 後會在此即時顯示模型步驟、工具呼叫、Token 與耗時的 waterfall，執行中可隨時取消。'
 
+  const toggleLabel = collapsed ? '展開 OpenCode 處理流程' : '收合 OpenCode 處理流程'
+
   return (
-    <section className="openspec-trace" aria-label="OpenCode 處理流程">
+    <section
+      className={`openspec-trace${collapsed ? ' is-collapsed' : ''}`}
+      aria-label="OpenCode 處理流程"
+    >
       <header className="openspec-trace-header">
         <div className="openspec-trace-heading">
           <p className="openspec-trace-eyebrow">OPENCODE PIPELINE WATERFALL</p>
@@ -331,17 +336,6 @@ export function OpenSpecApplyWaterfall({
               {badge.label}
             </span>
             {stateTip.tooltip}
-            <button
-              type="button"
-              className="openspec-trace-toggle"
-              aria-expanded={!collapsed}
-              aria-controls={traceBodyId}
-              aria-label={collapsed ? '展開 OpenCode 處理流程' : '收合 OpenCode 處理流程'}
-              onClick={() => setCollapsed((value) => !value)}
-            >
-              <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
-              <span>{collapsed ? '展開' : '收合'}</span>
-            </button>
           </div>
           <p className="openspec-trace-subtitle mono">
             {state.trace.sessionId ? `Session ${state.trace.sessionId}` : '等待 OpenCode session'}
@@ -350,9 +344,36 @@ export function OpenSpecApplyWaterfall({
               : ''}
           </p>
         </div>
-        <div className="openspec-trace-total">
-          <span className="openspec-trace-total-label">總耗時</span>
-          <strong className="openspec-trace-total-value">{formatDuration(elapsedMs)}</strong>
+        <div className="openspec-trace-header-side">
+          <div className="openspec-trace-total">
+            <span className="openspec-trace-total-label">總耗時</span>
+            <strong className="openspec-trace-total-value">{formatDuration(elapsedMs)}</strong>
+          </div>
+          <button
+            type="button"
+            className="openspec-trace-toggle"
+            aria-expanded={!collapsed}
+            aria-controls={traceBodyId}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              {collapsed ? (
+                <path d="M4 6.5 8 10.5 12 6.5" />
+              ) : (
+                <path d="M4 9.5 8 5.5 12 9.5" />
+              )}
+            </svg>
+          </button>
         </div>
       </header>
 

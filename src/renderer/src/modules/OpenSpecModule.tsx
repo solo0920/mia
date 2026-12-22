@@ -472,29 +472,6 @@ export function OpenSpecModule(): React.JSX.Element {
               <span className="muted small">歸檔日期：{selected.archiveDate}</span>
             ) : null}
           </div>
-          {selected.summary ? <p className="muted small openspec-summary">{selected.summary}</p> : null}
-          <div className="openspec-progress-row">
-            <span>
-              任務：{selected.completedTasks}/{selected.totalTasks}
-            </span>
-            <span>
-              驗證：
-              {selected.validateValid === true ? (
-                '通過'
-              ) : selected.validateValid === false ? (
-                <span
-                  className="openspec-inline-error"
-                  tabIndex={0}
-                  {...validateErrorTip.triggerProps}
-                >
-                  失敗
-                </span>
-              ) : (
-                '未知'
-              )}
-            </span>
-            <span className="mono small muted">{selected.workspacePath}</span>
-          </div>
         </div>
         <div className="openspec-header-actions">
           <button
