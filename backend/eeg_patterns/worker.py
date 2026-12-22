@@ -1,8 +1,7 @@
 """Formal per-job detection worker process entry point (Phase 1A 2.2).
 
-This worker owns snapshot acquisition and the JSON-only worker protocol. No
-pattern detectors are implemented yet; results intentionally contain six empty
-groups until later Phase 1A tasks add quality/features/detectors/ranking.
+This worker owns snapshot acquisition, channel quality/features, the six
+pattern candidate detectors, and the JSON-only worker protocol.
 """
 
 from __future__ import annotations
@@ -26,10 +25,18 @@ from .contracts import (
     pattern_parameters_hash,
     utc_now_iso,
 )
+from .detectors import (
+    detect_burst_suppression,
+    detect_focal_delta,
+    detect_generalized_slow,
+    detect_low_voltage_flat,
+    detect_spike_wave_3hz,
+)
 from .quality import (
     build_channel_quality,
     detect_artifact_evidence,
     extract_channel_features,
+    low_voltage_support_warnings,
 )
 from .snapshot import acquire_snapshot, maxrss_bytes
 from .spike_sharp import detect_spike_sharp
@@ -41,6 +48,15 @@ def _watch_parent(death_conn: Any) -> None:
     except BaseException:
         os._exit(1)
     os._exit(1)
+
+
+def _limit_group_result(group: dict[str, Any], top_n: int) -> dict[str, Any]:
+    candidates = list(group.get("candidates", []))[: max(0, int(top_n))]
+    limited = dict(group)
+    limited["candidates"] = candidates
+    limited["returnedCount"] = len(candidates)
+    limited["truncated"] = int(group.get("totalCount", 0)) > len(candidates)
+    return limited
 
 
 def build_empty_result(
@@ -143,19 +159,69 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
         stage_callback("quality")
         features = extract_channel_features(snapshot, context)
         quality_report = build_channel_quality(context, features)
+        quality_report["warnings"].extend(low_voltage_support_warnings(quality_report))
         artifact_evidence = detect_artifact_evidence(features, context)
         quality_report["artifactEvidence"] = artifact_evidence
+        top_n = int(spec.get("topN", 50))
         stage_callback("detect:spike_sharp")
-        spike_group = detect_spike_sharp(
+        spike_detection = detect_spike_sharp(
             snapshot,
             context,
             quality_report,
             artifact_evidence=artifact_evidence,
-            top_n=int(spec.get("topN", 50)),
+            top_n=max(200, top_n),
         )
+        stage_callback("detect:focal_delta")
+        focal_group = detect_focal_delta(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            top_n=top_n,
+        )
+        stage_callback("detect:generalized_slow")
+        generalized_group = detect_generalized_slow(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            top_n=top_n,
+        )
+        stage_callback("detect:low_voltage_flat")
+        low_voltage_group = detect_low_voltage_flat(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            top_n=top_n,
+        )
+        stage_callback("detect:spike_wave_3hz")
+        spike_wave_group = detect_spike_wave_3hz(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            spike_group=spike_detection,
+            top_n=top_n,
+        )
+        stage_callback("detect:burst_suppression")
+        burst_group = detect_burst_suppression(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            top_n=top_n,
+        )
+        groups = {
+            "spike_sharp": _limit_group_result(spike_detection, top_n),
+            "focal_delta": focal_group,
+            "generalized_slow": generalized_group,
+            "low_voltage_flat": low_voltage_group,
+            "spike_wave_3hz": spike_wave_group,
+            "burst_suppression": burst_group,
+        }
         results_payload = [
-            spike_group if group["kind"] == "spike_sharp" else group
-            for group in empty_groups_payload()
+            groups[group["kind"]] for group in empty_groups_payload()
         ]
         del snapshot
         acquired_ms = acquired["acquireMs"]
@@ -182,7 +248,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             timing={
                 "totalMs": total_ms,
                 "snapshotAcquireMs": acquired_ms,
-                "workloadMs": 0.0,
+                "workloadMs": max(0.0, total_ms - acquired_ms),
             },
             snapshot_info=snapshot_info,
             memory=memory,

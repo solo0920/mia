@@ -30,6 +30,7 @@ from backend.eeg_patterns.contracts import (  # noqa: E402
     encode_worker_message,
     estimate_loaded_cache_bytes,
     memory_estimate,
+    pattern_parameters_hash,
 )
 from backend.eeg_patterns.controller import _build_job_spec  # noqa: E402
 from backend.eeg_patterns.fingerprint import (  # noqa: E402
@@ -351,17 +352,56 @@ def test_sidecar_process_search_contract_and_memory() -> None:
         assert result["fileId"] == meta["fileId"]
         assert result["algorithmVersion"] == "2.2.0-worker"
         assert set(result["detectorVersions"]) == {kind for kind, _ in PATTERN_KINDS}
+        assert all(
+            version.endswith("-1.0.0") for version in result["detectorVersions"].values()
+        )
         assert result["detectorVersions"]["spike_sharp"] == "spike_sharp-1.0.0"
         assert result["parameters"]["topN"] == 50
+        assert set(result["parameters"]["detectors"]) == {
+            kind for kind, _ in PATTERN_KINDS
+        }
+        assert result["parameters"]["detectors"]["spike_sharp"]["spikeDurationMs"] == [
+            20.0,
+            70.0,
+        ]
+        assert result["parameters"]["quality"]["lowVoltageMinGoodChannels"] == 2
+        assert result["parametersHash"] == pattern_parameters_hash(result["parameters"])
+        assert result["timingMs"]["workload"] > 0
         assert len(result["results"]) == 6
         groups = {group["kind"]: group for group in result["results"]}
         assert set(groups) == {kind for kind, _ in PATTERN_KINDS}
-        assert groups["spike_sharp"]["maturity"] == "priority"
-        assert isinstance(groups["spike_sharp"]["candidates"], list)
-        assert groups["spike_sharp"]["returnedCount"] == len(groups["spike_sharp"]["candidates"])
-        for kind in set(groups) - {"spike_sharp"}:
-            assert groups[kind]["totalCount"] == 0
-            assert groups[kind]["candidates"] == []
+        for kind, maturity in PATTERN_KINDS:
+            group = groups[kind]
+            assert group["maturity"] == maturity
+            assert isinstance(group["candidates"], list)
+            assert group["returnedCount"] == len(group["candidates"])
+            assert group["truncated"] == (
+                group["totalCount"] > group["returnedCount"]
+            )
+            assert group["returnedCount"] <= 50
+            for candidate in group["candidates"]:
+                assert {
+                    "id",
+                    "kind",
+                    "maturity",
+                    "onsetSec",
+                    "durationSec",
+                    "channels",
+                    "peakChannel",
+                    "peakTimeSec",
+                    "peakAmplitudeUv",
+                    "score",
+                    "features",
+                    "qualityWarnings",
+                    "artifactEvidence",
+                } <= set(candidate)
+                assert candidate["kind"] == kind
+                assert candidate["maturity"] == maturity
+                assert candidate["peakChannel"] in candidate["channels"]
+                assert 0.0 <= candidate["score"] <= 1.0
+                assert isinstance(candidate["features"], dict)
+                assert isinstance(candidate["qualityWarnings"], list)
+                assert isinstance(candidate["artifactEvidence"], list)
         assert result["snapshot"]["dtype"] == "float32"
         assert result["snapshot"]["channels"] == 64
         assert result["snapshot"]["samples"] == 20000

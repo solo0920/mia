@@ -442,3 +442,21 @@ def assess_low_voltage_eligibility(
         "excludedChannels": excluded,
         "requiredChannelCount": required,
     }
+
+
+def low_voltage_support_warnings(quality: dict[str, Any]) -> list[str]:
+    """Report result-level quality warnings when low-voltage cannot be evaluated."""
+
+    good_count = sum(
+        1
+        for item in quality.get("channels", [])
+        if isinstance(item, dict) and item.get("status") == "good"
+    )
+    if good_count == 0:
+        return ["low-voltage-flat: no good EEG channels"]
+    if good_count < LOW_VOLTAGE_MIN_GOOD_CHANNELS:
+        return [
+            f"low-voltage-flat: only {good_count} good EEG channel "
+            f"(need at least {LOW_VOLTAGE_MIN_GOOD_CHANNELS})"
+        ]
+    return []

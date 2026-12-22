@@ -39,8 +39,14 @@ PATTERN_KINDS: tuple[tuple[str, str], ...] = (
     ("spike_wave_3hz", "experimental"),
     ("burst_suppression", "experimental"),
 )
-DETECTOR_VERSIONS = {kind: "0.0.0-placeholder" for kind, _ in PATTERN_KINDS}
-DETECTOR_VERSIONS["spike_sharp"] = "spike_sharp-1.0.0"
+DETECTOR_VERSIONS = {
+    "spike_sharp": "spike_sharp-1.0.0",
+    "focal_delta": "focal_delta-1.0.0",
+    "generalized_slow": "generalized_slow-1.0.0",
+    "low_voltage_flat": "low_voltage_flat-1.0.0",
+    "spike_wave_3hz": "spike_wave_3hz-1.0.0",
+    "burst_suppression": "burst_suppression-1.0.0",
+}
 DEFAULT_TOP_N = 50
 
 
@@ -266,6 +272,90 @@ def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def quality_parameters() -> dict[str, Any]:
+    from . import quality
+
+    return {
+        "leadOffPtpUv": quality.LEAD_OFF_PTP_UV,
+        "lowVariancePtpUv": quality.LOW_VARIANCE_PTP_UV,
+        "saturationPtpUv": quality.SATURATION_PTP_UV,
+        "saturationRepeatFraction": quality.SATURATION_REPEAT_FRACTION,
+        "minRecommendedSfreqHz": quality.MIN_RECOMMENDED_SFREQ_HZ,
+        "lineNoiseRatioThreshold": quality.LINE_NOISE_RATIO_THRESHOLD,
+        "highFreqNoiseRatioThreshold": quality.HIGH_FREQ_NOISE_RATIO_THRESHOLD,
+        "lowVoltageMinDurationSec": quality.LOW_VOLTAGE_MIN_DURATION_SEC,
+        "lowVoltageMinGoodChannels": quality.LOW_VOLTAGE_MIN_GOOD_CHANNELS,
+        "lowVoltageMinGoodFraction": quality.LOW_VOLTAGE_MIN_GOOD_FRACTION,
+    }
+
+
+def detector_parameters() -> dict[str, Any]:
+    from . import detectors, quality, spike_sharp
+
+    return {
+        "spike_sharp": {
+            "minAmplitudeUv": spike_sharp.SPIKE_MIN_AMPLITUDE_UV,
+            "kSigma": spike_sharp.SPIKE_K_SIGMA,
+            "spikeDurationMs": [
+                spike_sharp.SPIKE_MIN_DURATION_MS,
+                spike_sharp.SPIKE_MAX_DURATION_MS,
+            ],
+            "sharpDurationMs": [
+                spike_sharp.SPIKE_MAX_DURATION_MS,
+                spike_sharp.SHARP_MAX_DURATION_MS,
+            ],
+            "waveformEdgeFraction": spike_sharp.WAVEFORM_EDGE_FRACTION,
+            "minSlopeSigmaFactor": spike_sharp.MIN_SLOPE_SIGMA_FACTOR,
+            "channelGroupToleranceSec": spike_sharp.CHANNEL_GROUP_TOLERANCE_SEC,
+            "singleChannelPenalty": spike_sharp.SINGLE_CHANNEL_PENALTY,
+            "warningChannelPenalty": spike_sharp.WARNING_CHANNEL_PENALTY,
+        },
+        "focal_delta": {
+            "epochSeconds": detectors.SLOW_EPOCH_SEC,
+            "minDurationSeconds": detectors.FOCAL_DELTA_MIN_DURATION_SEC,
+            "deltaRatioThreshold": detectors.FOCAL_DELTA_RATIO_THRESHOLD,
+            "peerAsymmetryMargin": detectors.FOCAL_DELTA_ASYMMETRY_MARGIN,
+            "bandHz": list(detectors.SLOW_BAND_HZ),
+        },
+        "generalized_slow": {
+            "epochSeconds": detectors.SLOW_EPOCH_SEC,
+            "deltaRatioThreshold": detectors.GENERALIZED_SLOW_RATIO_THRESHOLD,
+            "channelFractionThreshold": detectors.GENERALIZED_SLOW_CHANNEL_FRACTION,
+            "bandHz": list(detectors.SLOW_BAND_HZ),
+        },
+        "low_voltage_flat": {
+            "windowSeconds": detectors.LOW_VOLTAGE_WINDOW_SEC,
+            "rmsThresholdUv": detectors.LOW_VOLTAGE_RMS_THRESHOLD_UV,
+            "minDurationSeconds": quality.LOW_VOLTAGE_MIN_DURATION_SEC,
+            "minGoodChannels": quality.LOW_VOLTAGE_MIN_GOOD_CHANNELS,
+            "minGoodFraction": quality.LOW_VOLTAGE_MIN_GOOD_FRACTION,
+        },
+        "spike_wave_3hz": {
+            "minComplexes": detectors.SPIKE_WAVE_MIN_COMPLEXES,
+            "gapSeconds": [
+                detectors.SPIKE_WAVE_MIN_GAP_SEC,
+                detectors.SPIKE_WAVE_MAX_GAP_SEC,
+            ],
+            "frequencyRangeHz": [
+                detectors.SPIKE_WAVE_MIN_HZ,
+                detectors.SPIKE_WAVE_MAX_HZ,
+            ],
+            "slowWaveMinUv": detectors.SPIKE_WAVE_SLOW_MIN_UV,
+            "slowWaveWindowSeconds": [
+                detectors.SPIKE_WAVE_SLOW_WINDOW_START_SEC,
+                detectors.SPIKE_WAVE_SLOW_WINDOW_END_SEC,
+            ],
+        },
+        "burst_suppression": {
+            "frameSeconds": detectors.BURST_SUPPRESSION_FRAME_SEC,
+            "burstMinRmsUv": detectors.BURST_MIN_RMS_UV,
+            "suppressionMaxRmsUv": detectors.SUPPRESSION_MAX_RMS_UV,
+            "minBursts": detectors.BURST_SUPPRESSION_MIN_BURSTS,
+            "minSuppressions": detectors.BURST_SUPPRESSION_MIN_SUPPRESSIONS,
+        },
+    }
+
+
 def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
     return {
         "topN": int(spec.get("topN", DEFAULT_TOP_N)),
@@ -273,6 +363,8 @@ def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
         "transientBudgetBytes": int(
             spec.get("transientBudgetBytes", SNAPSHOT_TRANSIENT_BUDGET_BYTES)
         ),
+        "quality": quality_parameters(),
+        "detectors": detector_parameters(),
     }
 
 

@@ -150,3 +150,29 @@
   - 合計約 499.9 MiB；client elapsed 3,867 ms；worker total 3,732 ms；spike_sharp totalCount 0（未對純 8/12 Hz 正弦誤報）
   - detector intermediate／quality working buffers：包含於 worker peak RSS（相對 snapshot-only 388.1 MiB 增加約 46 MiB；per-channel streaming，未建立整份 64ch float64 副本）
 - 狀態：G14 通過；2.9 其餘 detector 可開始。2.6 shared contract 仍待 shared baseline；2.9 尚未開始。
+
+## 10. 正式 Phase 1A 2.9 其餘五個 detector（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/detectors.py`，完成其餘五個 candidate detector（不新增三相波）：
+  - `focal_delta`（priority）：2 秒 epoch、0.5–4 Hz Delta 比例≥0.45 且高於 peer median ≥0.20；持續≥2 秒；輸出 peerAsymmetry、deltaRatio、bandHz、threshold、peakAmplitudeUv（µV）。
+  - `generalized_slow`（priority）：2 秒 epoch、多數通道（≥50%）Delta 比例≥0.45；輸出 medianDeltaRatio、channelCoverage、bandHz、threshold；與 `focal_delta` 分開 kind 回傳。
+  - `low_voltage_flat`（priority）：0.5 秒 window、RMS<5 µV；**僅使用 good 通道**，需≥max(2, ceil(good 數×0.5)) 個 sustained low channels 且 duration≥0.5 秒；以通道交集維持空間一致性，排除 bad／warning；輸出門檻、duration、參與通道、濾波／參考／unit 資訊；無 good 通道或僅單一 good 通道時結果 quality.warnings 加入 `low-voltage-flat:` 提示。
+  - `spike_wave_3hz`（experimental）：以 `spike_sharp` 的 spike candidates 聚合 2.5–4 Hz（gap 0.20–0.45 秒）、至少 3 個 complex、跨通道同步、雙側名稱近似（odd/even 末位數字）、棘波後 0.04–0.28 秒慢波≥15 µV；輸出 observedFrequencyHz、complexCount、slowWaveSupportComplexes、bilateralCandidate、frequencyRangeHz。
+  - `burst_suppression`（experimental）：0.5 秒 frame、以可用通道滾動 median RMS 串流分段（不保留整份 frames 陣列），burst≥20 µV、suppression≤5 µV；需≥2 burst 與≥2 suppression 交替且相鄰；輸出 suppressionRatio、suppressionDurationSec、burstPeakRmsUv、suppressionMeanRmsUv、門檻與 frameSeconds。
+- 所有 detector 共用規則：bad 通道一律排除；warning 通道（低電位除外）可參與但分數降 0.1 並附 `qualityWarnings`；候選輸出完整契約欄位（id、kind、maturity、onsetSec、durationSec、channels、peakChannel、peakTimeSec、peakAmplitudeUv、score、features、qualityWarnings、artifactEvidence）；每個 detector 自行套用 topN 與 totalCount／returnedCount／truncated；以分 epoch／分 window／逐 frame 串流處理，無整份大型中間副本。
+- 契約與參數：`DETECTOR_VERSIONS` 六種 kind 皆為 `<kind>-1.0.0`（無 placeholder）；`pattern_parameters()` 新增 `quality` 與 `detectors` 門檻子樹（含各 kind 初始參數）並納入 `parametersHash`；worker 回傳 `parametersHash` 與 result parameters 一致。
+- Worker 整合：六個 groups 皆填入 detector 結果（仍依 `PATTERN_KINDS` 順序）；`spike_sharp` 內部先以 top≥200 偵測供 `spike_wave_3hz` 使用再截回要求 topN；`timingMs.workload` 改為實際品質＋detector 工作量；加入 `low_voltage_support_warnings` 至 quality.warnings。
+- 測試：新增 `backend/tests/test_eeg_pattern_detectors.py` **6 passed**：
+  - focal delta 合成正例（C3 2.5 Hz 4 秒）、均勻背景負例、bad 通道排除、generalized 不重複觸發、warning 降分與 qualityWarnings；
+  - generalized slow 合成正例（4 通道同步 2.5 Hz 4 秒）、均勻背景負例、不與 focal delta 合併；
+  - low-voltage 正例（4 good 通道中 A/B 低電位 4 秒）、lead-off bad 不觸發、單一 low good 不足、warning 通道不計入、無 good／單一 good 的 quality warning；
+  - 3 Hz spike-wave 合成正例（4 通道雙側 spike+slow、約 3 Hz）、無 slow wave、單側、2 Hz 負例；
+  - burst-suppression 合成正例（B/S/B/S，2 bursts+2 suppressions）、持續低振幅、持續高振幅、單一 burst 負例；
+  - detectorVersions 與 parameters 曝光檢查。
+- 連同既有 pattern tests：`test_eeg_pattern_quality.py` 3 + `test_eeg_pattern_spike_sharp.py` 3 + `test_eeg_pattern_worker.py` 16 + `test_eeg_pattern_detectors.py` 6 = **28 passed**；`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts` **15 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。
+- G14 追加近上限全 detector 量測（同 64ch × 1,048,576 samples @128 Hz、8/12 Hz 正弦、64 通道 good）：
+  - worker peak RSS：**456,212,480 bytes（435.1 MiB）** ≤512 MiB；parent peak RSS：**68,681,728 bytes（65.5 MiB）**
+  - snapshot 268,435,456 bytes、blockChannels=2、estimatedTransientBytes 41,943,040 bytes
+  - worker total 5,620.281 ms（snapshotAcquire 907.474 ms、workload 4,712.806 ms）；client elapsed 5,760.212 ms
+  - 六個 detector totalCount 皆為 0（未對純 8/12 Hz 正弦誤報）；G14 維持通過。
+- 狀態：2.9 完成；下一個 backend 任務為 2.10 Candidate Ranking & Dedupe（NMS 尚未實作）；2.6 shared contract 仍待 PyTorch shared baseline 協調。
