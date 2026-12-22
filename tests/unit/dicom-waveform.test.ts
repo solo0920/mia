@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DicomService } from '../../src/main/dicom/service'
 import { parseDicomInstance } from '../../src/main/dicom/parse'
+import * as waveformModule from '../../src/main/dicom/waveform'
 import {
   ROUTINE_SCALP_EEG_WAVEFORM_SOP_CLASS,
   decodeWaveformData,
@@ -175,5 +176,85 @@ describe('DICOM waveform parsing', () => {
     await expect(service.render({ instanceId: 'wf-1' })).rejects.toMatchObject({
       code: 'WAVEFORM_METADATA_ONLY'
     })
+  })
+
+  it('caches decoded waveform data across envelope queries and clears it on re-import', () => {
+    const buffer = readFileSync(EXPLICIT)
+    const spy = vi.spyOn(waveformModule, 'decodeWaveformData')
+    try {
+      const service = new DicomService()
+      service.importBuffer(buffer, { instanceId: 'wf-cache' })
+
+      const first = service.queryWaveformEnvelope({
+        instanceId: 'wf-cache',
+        channels: [0],
+        t0: 0,
+        t1: 1,
+        widthPx: 16
+      })
+      const second = service.queryWaveformEnvelope({
+        instanceId: 'wf-cache',
+        channels: [1],
+        t0: 0,
+        t1: 0.5,
+        widthPx: 8
+      })
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(first.channels[0]?.label).toBe('Fc5')
+      expect(second.channels[0]?.label).toBe('Cz')
+      expect(second.channels[0]?.points.length).toBeLessThanOrEqual(8)
+
+      // Re-importing the same instance id must drop the old decoded samples.
+      service.importBuffer(buffer, { instanceId: 'wf-cache' })
+      service.queryWaveformEnvelope({
+        instanceId: 'wf-cache',
+        channels: [0],
+        t0: 0,
+        t1: 1,
+        widthPx: 16
+      })
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('bounds the decoded waveform cache with LRU eviction', () => {
+    const buffer = readFileSync(EXPLICIT)
+    const spy = vi.spyOn(waveformModule, 'decodeWaveformData')
+    try {
+      const service = new DicomService()
+      for (let index = 1; index <= 5; index++) {
+        service.importBuffer(buffer, { instanceId: `wf-lru-${index}` })
+      }
+      const query = (id: string) =>
+        service.queryWaveformEnvelope({
+          instanceId: id,
+          channels: [0],
+          t0: 0,
+          t1: 1,
+          widthPx: 4
+        })
+
+      for (let index = 1; index <= 4; index++) query(`wf-lru-${index}`)
+      expect(spy).toHaveBeenCalledTimes(4)
+
+      // Refresh wf-lru-1 so wf-lru-2 becomes the oldest entry.
+      query('wf-lru-1')
+      expect(spy).toHaveBeenCalledTimes(4)
+
+      // Fifth instance evicts wf-lru-2 only.
+      query('wf-lru-5')
+      expect(spy).toHaveBeenCalledTimes(5)
+      query('wf-lru-5')
+      expect(spy).toHaveBeenCalledTimes(5)
+
+      query('wf-lru-2')
+      expect(spy).toHaveBeenCalledTimes(6)
+      query('wf-lru-1')
+      expect(spy).toHaveBeenCalledTimes(6)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

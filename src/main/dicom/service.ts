@@ -15,7 +15,7 @@ import { MAX_IMPORT_FILES, MAX_SCAN_DEPTH, collectImportTargets, hasDicomMagic }
 import { WaveformDecodeError } from './errors'
 import { DicomParseError, parseDicomInstance } from './parse'
 import { DicomRenderError, renderDicomBuffer } from './render'
-import { queryWaveformEnvelopeFromBuffer } from './waveform'
+import { decodeWaveformData, queryWaveformEnvelopeFromDecoded, type DecodedWaveform } from './waveform'
 
 export { MAX_IMPORT_FILES, MAX_SCAN_DEPTH }
 
@@ -48,6 +48,9 @@ export interface ImportOptions {
  */
 export class DicomService {
   private readonly instances = new Map<string, StoredInstance>()
+  /** Decoded waveform sample arrays are large, so keep a small LRU-ish cache. */
+  private readonly decodedWaveforms = new Map<string, DecodedWaveform>()
+  private static readonly MAX_DECODED_WAVEFORMS = 4
 
   importPaths(paths: string[], options: ImportOptions = {}): DicomImportResult {
     const scan = collectImportTargets(paths, {
@@ -113,6 +116,7 @@ export class DicomService {
       instanceId,
       contentSha256: createHash('sha256').update(buffer).digest('hex')
     }
+    this.decodedWaveforms.delete(instanceId)
     this.instances.set(instanceId, { meta, buffer })
     return structuredClone(meta)
   }
@@ -126,6 +130,25 @@ export class DicomService {
     return structuredClone(entry.meta.waveform)
   }
 
+  /** Decode (and cache) the waveform once per instance for interactive pan/zoom queries. */
+  private decodedWaveform(instanceId: string, buffer: Buffer): DecodedWaveform {
+    const cached = this.decodedWaveforms.get(instanceId)
+    if (cached) {
+      // Refresh recency for the small insertion-ordered cache.
+      this.decodedWaveforms.delete(instanceId)
+      this.decodedWaveforms.set(instanceId, cached)
+      return cached
+    }
+    const decoded = decodeWaveformData(buffer, instanceId)
+    this.decodedWaveforms.set(instanceId, decoded)
+    while (this.decodedWaveforms.size > DicomService.MAX_DECODED_WAVEFORMS) {
+      const oldest = this.decodedWaveforms.keys().next().value
+      if (oldest === undefined) break
+      this.decodedWaveforms.delete(oldest)
+    }
+    return decoded
+  }
+
   queryWaveformEnvelope(request: DicomWaveformEnvelopeRequest): DicomWaveformEnvelopeResult {
     const entry = this.instances.get(request.instanceId)
     if (!entry) throw new DicomServiceError('INSTANCE_NOT_FOUND', `找不到 instance：${request.instanceId}`)
@@ -133,7 +156,8 @@ export class DicomService {
       throw new DicomServiceError('NOT_WAVEFORM', '此 instance 不是 DICOM Waveform 物件')
     }
     try {
-      return queryWaveformEnvelopeFromBuffer(entry.buffer, request)
+      const decoded = this.decodedWaveform(request.instanceId, entry.buffer)
+      return queryWaveformEnvelopeFromDecoded(decoded, request)
     } catch (err) {
       if (err instanceof WaveformDecodeError) {
         throw new DicomServiceError(err.code, err.message)
@@ -169,7 +193,7 @@ export class DicomService {
     if (entry.meta.hasWaveformData) {
       throw new DicomRenderError(
         'WAVEFORM_METADATA_ONLY',
-        '此 instance 是 DICOM Waveform；第一階段僅顯示中繼資料，原生波形檢視將於後續版本提供。'
+        '此 instance 是 DICOM Waveform，請使用原生波形檢視器；影像渲染 API 僅適用於 PixelData 影像。'
       )
     }
     if (!entry.meta.hasPixelData) {

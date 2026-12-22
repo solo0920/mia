@@ -1,34 +1,59 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EegMetadata } from '../../../shared/types'
-import { drawEegWaveforms, eegCanvasHeight, EEG_ROW_HEIGHT } from '../lib/eeg-draw'
+import {
+  drawEegWaveforms,
+  eegCanvasHeight,
+  EEG_TOP_PADDING
+} from '../lib/eeg-draw'
 import { getMia } from '../lib/mia'
 import {
-  EEG_AMPLITUDE_OPTIONS,
+  EEG_AMPLITUDE_MAX,
+  EEG_AMPLITUDE_MIN,
+  EEG_AMPLITUDE_STEP,
+  EEG_MAX_ROW_HEIGHT,
   EEG_MAX_WINDOW_SEC,
+  EEG_MIN_ROW_HEIGHT,
   EEG_MIN_WINDOW_SEC,
   useEegStore,
   visibleChannelNames
 } from '../store/eeg-store'
 
 const FALLBACK_WIDTH = 800
+const ROW_BOUNDARY_HIT_PX = 6
 
 function measureWidth(el: HTMLElement | null): number {
   if (!el) return FALLBACK_WIDTH
   let width = 0
   try {
-    width = Math.floor(el.getBoundingClientRect().width)
+    // Measure the content box so borders and any vertical scrollbar are excluded;
+    // otherwise the canvas is wider than its scroll container and always shows a
+    // horizontal scrollbar.
+    width = Math.floor(el.clientWidth)
+    if (width <= 0) {
+      const rect = el.getBoundingClientRect()
+      const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null
+      const borderLeft = Number.parseFloat(style?.borderLeftWidth ?? '0') || 0
+      const borderRight = Number.parseFloat(style?.borderRightWidth ?? '0') || 0
+      width = Math.floor(rect.width - borderLeft - borderRight)
+    }
   } catch {
     width = 0
   }
-  if (width <= 0) width = el.clientWidth
   return width > 0 ? width : FALLBACK_WIDTH
 }
 
-export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
+export function EegViewer({
+  meta,
+  active = true
+}: {
+  meta: EegMetadata
+  active?: boolean
+}): React.JSX.Element {
   const visibleChannels = useEegStore((s) => s.visibleChannels)
   const t0 = useEegStore((s) => s.t0)
   const windowSec = useEegStore((s) => s.windowSec)
   const amplitudeUv = useEegStore((s) => s.amplitudeUv)
+  const rowHeight = useEegStore((s) => s.rowHeight)
   const signal = useEegStore((s) => s.signal)
   const signalError = useEegStore((s) => s.signalError)
   const signalLoading = useEegStore((s) => s.signalLoading)
@@ -36,6 +61,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   const setT0 = useEegStore((s) => s.setT0)
   const setWindowSec = useEegStore((s) => s.setWindowSec)
   const setAmplitudeUv = useEegStore((s) => s.setAmplitudeUv)
+  const setRowHeight = useEegStore((s) => s.setRowHeight)
   const pan = useEegStore((s) => s.pan)
   const jumpStart = useEegStore((s) => s.jumpStart)
   const jumpEnd = useEegStore((s) => s.jumpEnd)
@@ -45,6 +71,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [widthPx, setWidthPx] = useState(FALLBACK_WIDTH)
+  const lastMeasuredRef = useRef<number | null>(null)
   const dragRef = useRef<{
     pointerId: number
     startX: number
@@ -52,7 +79,14 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
     width: number
     windowSec: number
   } | null>(null)
+  const resizeRef = useRef<{
+    pointerId: number
+    startY: number
+    startRowHeight: number
+  } | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [resizing, setResizing] = useState(false)
+  const [hoverBoundary, setHoverBoundary] = useState(false)
 
   const visibleNames = useMemo(
     () => visibleChannelNames(meta, visibleChannels),
@@ -64,14 +98,25 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   const minWindow = Math.min(EEG_MIN_WINDOW_SEC, maxWindow)
   const maxT0 = Math.max(0, meta.durationSec - windowSec)
 
-  // Measure available canvas width (and keep it in sync with resizes).
-  useEffect(() => {
+  // Measure available canvas width (and keep it in sync with resizes) only while visible.
+  useLayoutEffect(() => {
+    if (!active) {
+      lastMeasuredRef.current = null
+      return
+    }
     const el = wrapperRef.current
-    const update = (): void => setWidthPx(measureWidth(el))
+    const update = (): void => {
+      if (!active) return
+      const next = measureWidth(el)
+      lastMeasuredRef.current = next
+      setWidthPx(next)
+    }
     update()
     let observer: ResizeObserver | null = null
     if (typeof ResizeObserver !== 'undefined' && el) {
-      observer = new ResizeObserver(() => update())
+      observer = new ResizeObserver(() => {
+        if (active) update()
+      })
       observer.observe(el)
     }
     window.addEventListener('resize', update)
@@ -79,12 +124,14 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
       observer?.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [])
+  }, [active])
 
   // Fetch min/max envelope data whenever the visible range or channels change.
   useEffect(() => {
+    if (!active) return
+    if (lastMeasuredRef.current === null || widthPx !== lastMeasuredRef.current) return
     void requestSignal(widthPx)
-  }, [requestSignal, meta.fileId, visibleKey, t0, windowSec, widthPx])
+  }, [active, requestSignal, meta.fileId, visibleKey, t0, windowSec, widthPx])
 
   const visibleRows = useMemo(() => {
     const byName = new Map<string, number[]>()
@@ -94,9 +141,28 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
     return visibleNames.map((name) => ({ channel: name, minMax: byName.get(name) ?? [] }))
   }, [meta.fileId, visibleNames, signal])
 
-  const canvasHeight = eegCanvasHeight(visibleRows.length)
+  const canvasHeight = eegCanvasHeight(visibleRows.length, rowHeight)
+
+  const hitsRowBoundary = (y: number): boolean => {
+    if (visibleRows.length < 2) return false
+    // Only the separators between channel rows are draggable; dragging any one
+    // of them changes the row height of every channel together.
+    for (let i = 1; i < visibleRows.length; i++) {
+      const boundary = EEG_TOP_PADDING + i * rowHeight
+      if (Math.abs(y - boundary) <= ROW_BOUNDARY_HIT_PX) return true
+    }
+    return false
+  }
+
+  const canvasPointY = (e: React.PointerEvent<HTMLCanvasElement>): number => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const scaleY = rect.height > 0 ? canvasHeight / rect.height : 1
+    return (e.clientY - rect.top) * scaleY
+  }
 
   useEffect(() => {
+    if (!active) return
+    if (lastMeasuredRef.current === null || widthPx !== lastMeasuredRef.current) return
     const canvas = canvasRef.current
     if (!canvas) return
     const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
@@ -121,12 +187,27 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
       t1: Math.max(t0 + 0.001, t1),
       amplitudeUv,
       annotations: meta.annotations,
-      rowHeight: EEG_ROW_HEIGHT
+      rowHeight
     })
-  }, [meta, visibleRows, t0, t1, amplitudeUv, widthPx, canvasHeight])
+  }, [active, meta, visibleRows, t0, t1, amplitudeUv, rowHeight, widthPx, canvasHeight])
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (e.button !== 0) return
+    if (!active || e.button !== 0) return
+    if (hitsRowBoundary(canvasPointY(e))) {
+      resizeRef.current = {
+        pointerId: e.pointerId,
+        startY: e.clientY,
+        startRowHeight: rowHeight
+      }
+      setResizing(true)
+      setHoverBoundary(false)
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+      } catch {
+        /* pointer capture is best-effort */
+      }
+      return
+    }
     const width = Math.max(1, widthPx)
     dragRef.current = {
       pointerId: e.pointerId,
@@ -136,6 +217,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
       windowSec
     }
     setDragging(true)
+    setHoverBoundary(false)
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
     } catch {
@@ -144,27 +226,55 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
   }
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const resize = resizeRef.current
+    if (resize && resize.pointerId === e.pointerId) {
+      const rect = e.currentTarget.getBoundingClientRect()
+      const scaleY = rect.height > 0 ? canvasHeight / rect.height : 1
+      const delta = (e.clientY - resize.startY) * scaleY
+      setRowHeight(resize.startRowHeight + delta)
+      return
+    }
     const drag = dragRef.current
-    if (!drag || drag.pointerId !== e.pointerId) return
-    const deltaSec = ((drag.startX - e.clientX) / drag.width) * drag.windowSec
-    setT0(drag.startT0 + deltaSec)
+    if (drag && drag.pointerId === e.pointerId) {
+      const deltaSec = ((drag.startX - e.clientX) / drag.width) * drag.windowSec
+      setT0(drag.startT0 + deltaSec)
+      return
+    }
+    if (!resize && !drag) {
+      const next = hitsRowBoundary(canvasPointY(e))
+      setHoverBoundary((prev) => (prev === next ? prev : next))
+    }
   }
 
   const handleCanvasPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const resize = resizeRef.current
     const drag = dragRef.current
-    if (!drag || drag.pointerId !== e.pointerId) return
-    dragRef.current = null
-    setDragging(false)
+    const endedResize = resize !== null && resize.pointerId === e.pointerId
+    const endedDrag = drag !== null && drag.pointerId === e.pointerId
+    if (!endedResize && !endedDrag) return
+    if (endedResize) {
+      resizeRef.current = null
+      setResizing(false)
+    }
+    if (endedDrag) {
+      dragRef.current = null
+      setDragging(false)
+    }
     try {
-      if (e.currentTarget.hasPointerCapture?.(drag.pointerId)) {
-        e.currentTarget.releasePointerCapture?.(drag.pointerId)
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture?.(e.pointerId)
       }
     } catch {
       /* ignore */
     }
   }
 
+  const handleCanvasPointerLeave = (): void => {
+    if (!dragRef.current && !resizeRef.current) setHoverBoundary(false)
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!active) return
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       pan(-windowSec * 0.1)
@@ -186,7 +296,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
         className="eeg-viewer"
         role="region"
         aria-label="EEG 波形檢視器"
-        tabIndex={0}
+        tabIndex={active ? 0 : -1}
         onKeyDown={handleKeyDown}
       >
         <div className="eeg-timeline" role="group" aria-label="時間軸控制">
@@ -228,17 +338,33 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
           </button>
           <label className="field-inline">
             <span>振幅刻度</span>
-            <select
+            <input
+              type="range"
               aria-label="振幅刻度"
-              value={amplitudeUv}
+              min={EEG_AMPLITUDE_MIN}
+              max={EEG_AMPLITUDE_MAX}
+              step={EEG_AMPLITUDE_STEP}
+              value={Math.min(EEG_AMPLITUDE_MAX, Math.max(EEG_AMPLITUDE_MIN, amplitudeUv))}
               onChange={(e) => setAmplitudeUv(Number(e.target.value))}
-            >
-              {EEG_AMPLITUDE_OPTIONS.map((value) => (
-                <option key={value} value={value}>
-                  {value} µV
-                </option>
-              ))}
-            </select>
+            />
+            <span className="range-label" aria-label="目前振幅刻度">
+              {amplitudeUv} µV
+            </span>
+          </label>
+          <label className="field-inline">
+            <span>通道列高</span>
+            <input
+              type="range"
+              aria-label="通道列高"
+              min={EEG_MIN_ROW_HEIGHT}
+              max={EEG_MAX_ROW_HEIGHT}
+              step={1}
+              value={rowHeight}
+              onChange={(e) => setRowHeight(Number(e.target.value))}
+            />
+            <span className="range-label" aria-label="目前通道列高">
+              {rowHeight} px
+            </span>
           </label>
         </div>
 
@@ -268,7 +394,7 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
 
         <div className="eeg-meta-line">
           <span className="muted small">
-            振幅刻度：{amplitudeUv} µV · 取樣率 {meta.sfreq} Hz · 每列 {EEG_ROW_HEIGHT}px
+            振幅刻度：{amplitudeUv} µV · 取樣率 {meta.sfreq} Hz · 每列 {rowHeight}px
           </span>
           <span className="muted small">
             {signalLoading ? '訊號載入中…' : ''} 鍵盤：←/→ 平移、+/- 縮放
@@ -284,15 +410,16 @@ export function EegViewer({ meta }: { meta: EegMetadata }): React.JSX.Element {
         <div ref={wrapperRef} className="eeg-canvas-wrap">
           <canvas
             ref={canvasRef}
-            className={`eeg-canvas${dragging ? ' dragging' : ''}`}
+            className={`eeg-canvas${dragging ? ' dragging' : ''}${resizing ? ' resizing' : ''}${hoverBoundary && !dragging && !resizing ? ' row-hover' : ''}`}
             role="img"
             aria-label="EEG 波形畫布"
-            title="拖曳可左右平移時間位置"
+            title="拖曳列邊界可調整所有通道列高；拖曳波形可左右平移時間位置"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerEnd}
             onPointerCancel={handleCanvasPointerEnd}
             onLostPointerCapture={handleCanvasPointerEnd}
+            onPointerLeave={handleCanvasPointerLeave}
           />
           {visibleRows.length === 0 ? (
             <div className="eeg-empty-overlay" role="status">

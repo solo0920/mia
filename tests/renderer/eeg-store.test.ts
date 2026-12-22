@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  EEG_DEFAULT_ROW_HEIGHT,
+  EEG_MAX_ROW_HEIGHT,
+  EEG_MIN_ROW_HEIGHT,
   clampT0,
   clampWindowSec,
   useEegStore,
@@ -297,6 +300,20 @@ describe('useEegStore', () => {
     await useEegStore.getState().requestSignal(800)
     expect(useEegStore.getState().signal?.fileId).toBe('f1')
     expect(useEegStore.getState().psdError).toBe('頻譜失敗')
+  })
+
+  it('clamps and rounds the shared channel row height', () => {
+    expect(useEegStore.getState().rowHeight).toBe(EEG_DEFAULT_ROW_HEIGHT)
+    useEegStore.getState().setRowHeight(84)
+    expect(useEegStore.getState().rowHeight).toBe(84)
+    useEegStore.getState().setRowHeight(5)
+    expect(useEegStore.getState().rowHeight).toBe(EEG_MIN_ROW_HEIGHT)
+    useEegStore.getState().setRowHeight(999)
+    expect(useEegStore.getState().rowHeight).toBe(EEG_MAX_ROW_HEIGHT)
+    useEegStore.getState().setRowHeight(63.6)
+    expect(useEegStore.getState().rowHeight).toBe(64)
+    useEegStore.getState().setRowHeight(Number.NaN)
+    expect(useEegStore.getState().rowHeight).toBe(64)
   })
 
   it('stores engine status from bridge events', () => {

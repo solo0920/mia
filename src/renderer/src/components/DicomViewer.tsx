@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type {
   AppError,
   DicomInstanceMeta,
@@ -7,7 +7,8 @@ import type {
   Result
 } from '../../../shared/types'
 import { clampNumber, displayUnknown, getMia } from '../lib/mia'
-import { drawDicomResult } from '../lib/dicom-draw'
+import { drawDicomResult, fitDicomToBox, type FitSize } from '../lib/dicom-draw'
+import { DicomWaveformViewer } from './DicomWaveformViewer'
 
 export interface DicomViewerProps {
   meta: DicomInstanceMeta | null
@@ -120,10 +121,58 @@ function useDicomRenderer(meta: DicomInstanceMeta): RendererState {
   }
 }
 
+function useFitToStage(
+  stageRef: RefObject<HTMLDivElement | null>,
+  result: DicomRenderResult | null
+): FitSize | null {
+  const imageWidth = result?.width ?? 0
+  const imageHeight = result?.height ?? 0
+  const [size, setSize] = useState<FitSize | null>(null)
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current
+    if (!stage || imageWidth <= 0 || imageHeight <= 0) {
+      setSize(null)
+      return
+    }
+    const measure = (): void => {
+      const style = window.getComputedStyle(stage)
+      const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0)
+      const padY = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+      const next = fitDicomToBox(
+        imageWidth,
+        imageHeight,
+        stage.clientWidth - padX,
+        stage.clientHeight - padY
+      )
+      setSize((prev) =>
+        prev && next && prev.width === next.width && prev.height === next.height
+          ? prev
+          : next
+      )
+    }
+    measure()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure)
+      observer.observe(stage)
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [stageRef, imageWidth, imageHeight])
+
+  return size
+}
+
 function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; position?: { current: number; total: number } | null }): React.JSX.Element {
   const r = useDicomRenderer(meta)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const fitSize = useFitToStage(stageRef, r.result)
   const dragRef = useRef<{ pointerId: number | undefined; x: number; y: number; width: number; center: number } | null>(null)
 
   useEffect(() => {
@@ -219,6 +268,7 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
       onKeyDown={handleKeyDown}
     >
       <div
+        ref={stageRef}
         className="viewer-stage"
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
@@ -229,7 +279,13 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
         }}
       >
         {r.result ? (
-          <canvas ref={canvasRef} className="dicom-canvas" role="img" aria-label="DICOM 影像" />
+          <canvas
+            ref={canvasRef}
+            className="dicom-canvas"
+            role="img"
+            aria-label="DICOM 影像"
+            style={fitSize ? { width: `${fitSize.width}px`, height: `${fitSize.height}px` } : undefined}
+          />
         ) : null}
         {r.loading && !r.result ? <div className="viewer-loading">載入影像中…</div> : null}
         {r.error ? (
@@ -365,55 +421,6 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
   )
 }
 
-function WaveformMetadataOnly({ meta }: { meta: DicomInstanceMeta }): React.JSX.Element {
-  const waveform = meta.waveform
-  return (
-    <div className="viewer-stage waveform-viewer" role="region" aria-label="DICOM Waveform 中繼資料">
-      <div className="waveform-notice" role="status">
-        <h3>Routine Scalp EEG Waveform</h3>
-        <p>原生波形檢視將於後續版本提供；本階段僅顯示 Waveform 中繼資料（metadata-only）。</p>
-      </div>
-      {waveform ? (
-        <dl className="waveform-summary-list">
-          <dt>SOP Class</dt>
-          <dd className="mono small">{displayUnknown(meta.sopClassUid)}</dd>
-          <dt>Modality</dt>
-          <dd>{displayUnknown(meta.modality)}</dd>
-          <dt>Multiplex Groups</dt>
-          <dd>{waveform.multiplexGroups}</dd>
-          <dt>Channels</dt>
-          <dd>{waveform.channels.length}</dd>
-          <dt>Sampling rate</dt>
-          <dd>{waveform.samplingFrequency} Hz</dd>
-          <dt>時間長度</dt>
-          <dd>{waveform.durationSec.toFixed(2)} 秒（{waveform.sampleCount} samples）</dd>
-          <dt>Sample encoding</dt>
-          <dd>
-            {waveform.sampleInterpretation} / {waveform.bitsAllocated} allocated / {waveform.bitsStored} stored
-          </dd>
-          <dt>Annotations</dt>
-          <dd>{waveform.annotations.length}</dd>
-        </dl>
-      ) : (
-        <p className="muted">此 Waveform instance 無法解析 Waveform Sequence；仍可於側欄檢視完整 DICOM 標籤。</p>
-      )}
-      <div className="waveform-channel-preview">
-        <h4>Channels</h4>
-        <ul>
-          {(waveform?.channels ?? []).slice(0, 8).map((channel) => (
-            <li key={channel.index}>
-              {channel.label || `Channel ${channel.index}`}（{channel.unit || '—'}，sensitivity {channel.sensitivity}，baseline {channel.baseline}）
-            </li>
-          ))}
-          {(waveform?.channels.length ?? 0) > 8 ? (
-            <li className="muted">…等共 {waveform?.channels.length} 個 channels（完整清單見側欄中繼資料）</li>
-          ) : null}
-        </ul>
-      </div>
-    </div>
-  )
-}
-
 /** Shared DICOM canvas viewer used by both the DICOM and PACS modules. */
 export function DicomViewer({ meta, position, emptyTitle, emptyHint }: DicomViewerProps): React.JSX.Element {
   if (!meta) {
@@ -425,7 +432,7 @@ export function DicomViewer({ meta, position, emptyTitle, emptyHint }: DicomView
     )
   }
   if (meta.hasWaveformData || meta.waveform) {
-    return <WaveformMetadataOnly meta={meta} />
+    return <DicomWaveformViewer key={meta.instanceId} meta={meta} />
   }
   return <DicomViewerInner key={meta.instanceId} meta={meta} position={position} />
 }

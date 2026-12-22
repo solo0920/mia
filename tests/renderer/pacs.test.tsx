@@ -670,7 +670,7 @@ describe('PACS DIMSE workflow', () => {
 })
 
 describe('PACS EEG DICOM workflow', () => {
-  it('retrieves Waveform as metadata-only and SC preview with 13 frames in the shared viewer', async () => {
+  it('retrieves Waveform into the native viewer and SC preview with 13 frames in the shared viewer', async () => {
     installMock([webProfile()], 'p1')
     const { aside, main, sidePane } = await openPacs()
     await waitFor(() => expect(within(aside).getByLabelText('病人姓名')).toBeInTheDocument())
@@ -790,10 +790,14 @@ describe('PACS EEG DICOM workflow', () => {
     fireEvent.click(within(main).getByText(/Instance 1/).closest('button') as HTMLElement)
 
     const viewerPane = await within(main).findByRole('region', { name: 'PACS 影像檢視' })
+    const waveformViewer = await within(viewerPane).findByRole('region', { name: 'DICOM 波形檢視器' })
+    expect(within(waveformViewer).getAllByText(/160 Hz/).length).toBeGreaterThan(0)
+    expect(within(waveformViewer).getByRole('img', { name: 'DICOM Waveform 波形畫布' })).toBeInTheDocument()
     await waitFor(() =>
-      expect(within(viewerPane).getByText(/原生波形檢視將於後續版本提供/)).toBeInTheDocument()
+      expect(mia.api.dicom.waveformEnvelope).toHaveBeenCalledWith(
+        expect.objectContaining({ instanceId: 'pacs-wf-1', channels: [0], t0: 0 })
+      )
     )
-    expect(within(viewerPane).getByText('160 Hz')).toBeInTheDocument()
     expect(within(viewerPane).queryByRole('img', { name: 'DICOM 影像' })).not.toBeInTheDocument()
     expect(mia.api.dicom.render).not.toHaveBeenCalled()
     expect(within(sidePane).getByRole('region', { name: 'Waveform 摘要' })).toBeInTheDocument()

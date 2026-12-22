@@ -1,5 +1,39 @@
 import type { DicomRenderResult } from '../../../shared/types'
 
+export interface FitSize {
+  width: number
+  height: number
+}
+
+/**
+ * Largest box preserving the image aspect ratio, scaled up or down to fit the
+ * available area. Returns null when either side is missing/invalid.
+ */
+export function fitDicomToBox(
+  imageWidth: number,
+  imageHeight: number,
+  boxWidth: number,
+  boxHeight: number
+): FitSize | null {
+  if (
+    !Number.isFinite(imageWidth) ||
+    !Number.isFinite(imageHeight) ||
+    !Number.isFinite(boxWidth) ||
+    !Number.isFinite(boxHeight) ||
+    imageWidth <= 0 ||
+    imageHeight <= 0 ||
+    boxWidth <= 0 ||
+    boxHeight <= 0
+  ) {
+    return null
+  }
+  const scale = Math.min(boxWidth / imageWidth, boxHeight / imageHeight)
+  return {
+    width: Math.max(1, Math.floor(imageWidth * scale)),
+    height: Math.max(1, Math.floor(imageHeight * scale))
+  }
+}
+
 /**
  * Copy rendered RGBA pixels from the main process result onto a canvas. The
  * canvas backing store matches the image's intrinsic dimensions, so CSS can

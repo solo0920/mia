@@ -357,8 +357,8 @@ export function decodeWaveformData(buffer: Buffer, identifier = ''): DecodedWave
   }
 }
 
-export function queryWaveformEnvelopeFromBuffer(
-  buffer: Buffer,
+export function queryWaveformEnvelopeFromDecoded(
+  decoded: DecodedWaveform,
   request: {
     instanceId?: string
     channels?: number[]
@@ -367,7 +367,6 @@ export function queryWaveformEnvelopeFromBuffer(
     widthPx: number
   }
 ): DicomWaveformEnvelopeResult {
-  const decoded = decodeWaveformData(buffer, request.instanceId ?? '')
   const { t0, t1, widthPx } = request
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t0 < 0 || t1 <= t0) {
     throw new WaveformDecodeError('時間範圍無效：需滿足 0 <= t0 < t1', 'INVALID_RANGE')
@@ -431,4 +430,18 @@ export function queryWaveformEnvelopeFromBuffer(
     durationSec: duration,
     channels
   }
+}
+
+export function queryWaveformEnvelopeFromBuffer(
+  buffer: Buffer,
+  request: {
+    instanceId?: string
+    channels?: number[]
+    t0: number
+    t1: number
+    widthPx: number
+  }
+): DicomWaveformEnvelopeResult {
+  const decoded = decodeWaveformData(buffer, request.instanceId ?? '')
+  return queryWaveformEnvelopeFromDecoded(decoded, request)
 }

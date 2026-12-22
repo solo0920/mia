@@ -478,8 +478,8 @@ describe('Window/level & multi-frame controls', () => {
   })
 })
 
-describe('DICOM Waveform metadata-only routing', () => {
-  it('shows waveform metadata summary and sidebar descriptors without invoking the image renderer', async () => {
+describe('DICOM Waveform native viewer routing', () => {
+  it('renders a native multi-channel waveform viewer and keeps sidebar descriptors without invoking the image renderer', async () => {
     const waveform = sampleDicomMeta({
       instanceId: 'wf-1',
       modality: 'EEG',
@@ -523,12 +523,23 @@ describe('DICOM Waveform metadata-only routing', () => {
     await importMetas([waveform])
     navigateDicom()
     const dicomModule = document.querySelector('[data-module="dicom"]') as HTMLElement
-    await waitFor(() => expect(within(dicomModule).getByText(/原生波形檢視將於後續版本提供/)).toBeInTheDocument())
-    expect(within(dicomModule).getByText('Routine Scalp EEG Waveform')).toBeInTheDocument()
-    expect(within(dicomModule).getByText(/160 Hz/)).toBeInTheDocument()
-    expect(within(dicomModule).getByText(/125\.00 秒/)).toBeInTheDocument()
+    const viewer = await within(dicomModule).findByRole('region', { name: 'DICOM 波形檢視器' })
+    expect(within(viewer).getByText('Routine Scalp EEG')).toBeInTheDocument()
+    expect(within(viewer).getAllByText(/160 Hz/).length).toBeGreaterThan(0)
+    expect(within(viewer).getByText(/時間長度 125\.00 秒/)).toBeInTheDocument()
+    expect(within(viewer).getByRole('img', { name: 'DICOM Waveform 波形畫布' })).toBeInTheDocument()
+    expect(within(viewer).getByRole('checkbox', { name: '顯示通道 Fc5' })).toBeChecked()
+    expect(within(viewer).getByRole('checkbox', { name: '顯示通道 Cz' })).toBeChecked()
+    await waitFor(() =>
+      expect(mia.api.dicom.waveformEnvelope).toHaveBeenCalledWith({
+        instanceId: 'wf-1',
+        channels: [0, 1],
+        t0: 0,
+        t1: 10,
+        widthPx: 704
+      })
+    )
     expect(mia.api.dicom.render).not.toHaveBeenCalled()
-    expect(dicomModule.querySelector('canvas')).toBeNull()
 
     const aside = document.querySelector('aside.module-aside') as HTMLElement
     expect(within(aside).getByText('（Waveform）')).toBeInTheDocument()

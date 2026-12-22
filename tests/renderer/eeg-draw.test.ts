@@ -125,6 +125,32 @@ describe('drawEegWaveforms', () => {
     expect(lineCount).toBeGreaterThanOrEqual(19 * 100)
   })
 
+  it('applies one shared custom row height to every channel row', () => {
+    const channels = Array.from({ length: 3 }, (_, i) => ({
+      channel: `Ch${i + 1}`,
+      minMax: envelope(10, -5, 5)
+    }))
+    expect(eegCanvasHeight(3, 96)).toBe(3 * 96 + EEG_TOP_PADDING + EEG_BOTTOM_PADDING)
+    const fake = createFakeCtx()
+    const layout = drawEegWaveforms(fake.ctx, {
+      width: 800,
+      height: eegCanvasHeight(3, 96),
+      dpr: 2,
+      channels,
+      t0: 0,
+      t1: 4,
+      amplitudeUv: 20,
+      annotations: [],
+      rowHeight: 96
+    })
+    expect(layout.rowHeight).toBe(96)
+    expect(layout.rows.map((row) => row.bottom - row.top)).toEqual([96, 96, 96])
+    expect(layout.rows[0]!.top).toBe(EEG_TOP_PADDING)
+    expect(layout.rows[1]!.top).toBe(layout.rows[0]!.bottom)
+    expect(layout.rows[2]!.top).toBe(layout.rows[1]!.bottom)
+    expect(layout.backingHeight).toBe(eegCanvasHeight(3, 96) * 2)
+  })
+
   it('scales waveform amplitude according to the amplitude setting', () => {
     const draw = (amplitudeUv: number) => {
       const fake = createFakeCtx()

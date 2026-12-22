@@ -1,7 +1,7 @@
 import type { EegAnnotation, EegChannel } from '../../../shared/types'
 
 export const EEG_ROW_HEIGHT = 64
-export const EEG_LABEL_WIDTH = 104
+export const EEG_LABEL_WIDTH = 64
 export const EEG_TOP_PADDING = 8
 export const EEG_BOTTOM_PADDING = 8
 export const EEG_RIGHT_PADDING = 12
