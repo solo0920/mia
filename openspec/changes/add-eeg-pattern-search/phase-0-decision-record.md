@@ -1,0 +1,151 @@
+# Phase 0 盤點與決策紀錄：`add-eeg-pattern-search`
+
+- 日期：2026-12-22
+- 狀態：Phase 0 只讀盤點完成；未修改任何程式碼或核心規格；Phase 1A 尚未開始。
+- 授權範圍：Phase 0 只讀盤點、新增本紀錄檔、Phase 0 任務更新、選擇性 commit `openspec/changes/add-eeg-pattern-search/`。
+- 基準 commit：`2063016 docs(openspec): plan EEG pattern search`（僅提交本 change 原有規劃文件）。
+
+## 1. Active Changes 與檔案重疊
+
+### 1.1 目前 active changes
+
+| Change | 目前進度 | 剩餘未完成 | 與本 change 的直接重疊 |
+|---|---|---|---|
+| `add-dicom-waveform-viewer` | 11/12 | `4.1 [使用者驗收]` | `src/renderer/src/modules/EegViewer.tsx`、`src/renderer/src/store/eeg-store.ts`、`src/renderer/src/styles.css`、`tests/renderer/eeg.test.tsx`、`tests/renderer/eeg-store.test.ts`（EEG 振幅滑桿與通道列高） |
+| `add-pytorch-model-workbench` | 14/15 | `6.1 [使用者驗收]` | `src/shared/types.ts`、`src/shared/validation.ts`、`src/shared/channels.ts`、`src/main/ipc-handlers.ts`、`src/main/index.ts`、`src/preload/bridge.ts`、`src/renderer/src/styles.css` |
+| `add-pytorch-workbench-runtime` | 23/24 | `6.1 [使用者驗收]` | `src/shared/types.ts`、`src/shared/channels.ts`、`src/main/ipc-handlers.ts`、`src/main/index.ts`、`src/preload/bridge.ts`、`src/renderer/src/styles.css` |
+
+- `add-dicom-waveform-viewer` 的 proposal／tasks 未宣告修改 `src/shared/types.ts`、`src/shared/validation.ts`、`src/main/ipc-handlers.ts` 或 `src/preload/bridge.ts`；其 conflict 集中在 Phase 1B／1C 的 renderer EEG 檔案。
+- `add-pytorch-model-workbench` 與 `add-pytorch-workbench-runtime` 的 shared／main／preload／styles 範圍與本 change Phase 1A（契約、IPC、preload）及 Phase 1B／1C（styles）直接重疊。這是 Phase 0 發現的主要協調風險。
+- `add-eeg-analysis-foundation`、`add-eeg-workbench-navigation` 已歸檔，不再是 active change，不列為衝突。
+
+### 1.2 目前工作樹狀態
+
+- `git status --porcelain` 有 140 筆變更／未追蹤項目，包含既有 EEG/DICOM/PyTorch 工作，不能整體 `git add -A`。
+- 本 change 原有規劃文件已選擇性提交為 `2063016`；其他 active changes 仍為未提交工作，不得由本 change 修改或提交。
+- 目前 worktree 中被多個 active changes 共用的檔案包括 `src/shared/types.ts`、`src/shared/validation.ts`、`src/main/ipc-handlers.ts`、`src/preload/bridge.ts`、`src/renderer/src/styles.css`。
+
+### 1.3 Phase 1A 檔案重疊矩陣與決策
+
+| 目標檔案 | 重疊狀況 | 決策 |
+|---|---|---|
+| `backend/eeg_service.py`、新 `backend/eeg_patterns/`、`backend/requirements.txt` | 未見 active changes 宣告修改 | 可作為 Phase 1A 2.1 獨立後端 spike 起點 |
+| `src/main/eeg/service.ts`、`src/main/eeg/engine.ts` | 未見 active changes 宣告修改 | 可在 shared contract 決策後修改 |
+| `src/shared/types.ts`、`src/shared/validation.ts`、`src/shared/channels.ts`、`src/main/ipc-handlers.ts`、`src/preload/bridge.ts`、`src/main/index.ts` | 與兩個 PyTorch active changes 重疊，且工作樹已有未提交修改 | **2.2 共享契約前必須先確認凍結 baseline 或協調 additive 修改**；不可直接覆蓋或混入其他 change 的改動；2.1 後端 spike 不受此限 |
+| `src/renderer/src/modules/EegViewer.tsx`、`src/renderer/src/store/eeg-store.ts` | 與 `add-dicom-waveform-viewer` 重疊 | Phase 1B／1C 等 `4.1` 人工驗收通過／歸檔或明確穩定後才修改 |
+| `src/renderer/src/styles.css` | 與 DICOM 及兩個 PyTorch changes 重疊 | Phase 1B／1C 開始前先確認三方 baseline |
+
+**決策**：Phase 1A 先做只碰後端與 Python 測試的 2.1 sidecar 非同步 spike／benchmark；2.2 shared contract 需等使用者在 Phase 0 後確認 shared files baseline（或指定 additive 分工）再進行。Phase 1A 任何任務皆不得修改 `EegViewer.tsx`、`eeg-store.ts`、`styles.css`。
+
+## 2. Sidecar、Node EegEngine、IPC 與 LoadedFile 生命週期
+
+### 2.1 Backend sidecar（`backend/eeg_service.py`）
+
+- 協定：stdin/stdout 每行一個 JSON；`request: {id, command, params}`，回應 `{id, ok, result/error}`；`send()` 經 `_json_safe()` 處理 NumPy／非有限數值；stdout 保留給協定，mutation 輸出到 stderr。
+- 主迴圈 `main()` 現為**單執行緒同步**：`for line in sys.stdin` → `handle_request()` → `send(response)`；`handle_request()` 使用固定 `handlers` map（`ping`、`load`、`signal`、`psd`、`unload`、`shutdown`）。沒有背景工作、cancel 或事件推送。
+- `EegService.cache` 是 `OrderedDict[str, LoadedFile]`，最多 4 筆；`_new_file_id()` 產生 `f1`、`f2`…（執行期遞增，重啟後重來）。
+- `cmd_load()`：
+  - 以絕對路徑重用既有 `LoadedFile`，**目前不檢查檔案 stat／是否被外部修改**。
+  - 新檔以 `_open_raw()` 開啟：EDF/BDF/BrainVision/FIF 使用 `preload=False`；EEGLAB `.set` 使用 `preload=True`（epoched 轉 continuous raw）。
+  - `_build_metadata()` 將非 stim 通道的 `unit` 一律標為 `µV`，`LoadedFile.scales` 亦一律使用 `MICROVOLT_SCALE = 1e6`（stim 為 1.0），沒有檢查原始通道 unit／gain metadata。Phase 1A 品質檢查需要另外從 raw channel info 驗證，不能只信 metadata 的 unit 欄位。
+- `cmd_signal()`：驗證 channels/t0/t1/widthPx，`raw.get_data(picks, start, stop)`（因 `preload=False` 會讀檔）轉 float64、`nan_to_num`、乘 `scales`，以 Python 迴圈逐 pixel 求 min/max（widthPx 上限 8192、channels 上限 512）。沒有 cancel。
+- `cmd_psd()`：`raw.get_data(picks=[idx])` 載入整通道、乘 scale 後跑 Welch。
+- `cmd_unload()` 與 `shutdown_all()` 會 `raw.close()`；eviction 也關閉 raw。renderer 目前沒有呼叫 `unload` 的位置，主要靠 4 筆 LRU 與應用程式結束時 `shutdown_all()`。
+- `LoadedFile` 尚無 `stat`、`dataFingerprint`、`loadGeneration` 或 `searchId` 狀態。
+
+**推論與決策**：
+
+1. `preload=False` 表示偵測 worker 不能假設 `raw` 已在記憶體，也不能讓 worker 與主迴圈同時對同一個 MNE `Raw` lazy 讀檔。Phase 1A 2.1 需比較並選定快照取得方式（worker thread 以獨立 raw handle 讀檔建立快照、主迴圈準備快照、或 worker process 自行讀檔），並量測快照準備時間與搜尋中 signal 延遲；若影響 signal p95 或 MNE 併發安全，直接改 process。
+2. Phase 1A 2.1 spike 先做後端 Python 模組與測試，不依賴 shared contract；shared contract 於 2.2 依 §1.3 baseline 決策進行。
+3. `cmd_load()` 重用前必須新增 stat 比對與 `loadGeneration`／重新載入通知；LoadedFile metadata 需回傳 stat 以讓 main 判斷檔案變更。
+
+### 2.2 Node `EegEngine`（`src/main/eeg/engine.ts`）與 `EegService`（`src/main/eeg/service.ts`）
+
+- `EegEngine`：
+  - 以子程序啟動 Python sidecar；以 `generation`、`pending = Map<number, PendingEntry>` 管理多個同時等待的 request id；`request()` 使用遞增 `id`、`writeLine()` 寫 JSON line。
+  - 預設 `requestTimeoutMs = 30000`；`EegService.load`／`signal`／`psd` 各自傳 60000 ms、`unload` 傳 10000 ms。`detect_patterns` 需要專用 timeout 或取消驅動，不能受 30 秒預設殺死。
+  - `handleLine()` 只處理有數字 `id` 的 pending response 與少數 unsolicited `ok:false` 錯誤；若未來要由 sidecar 推送 fingerprint 事件，需擴充通用事件處理或改由 main 計算（見下）。
+  - 子程序結束時 `failPending`／`rejectPending` 會拒絕 pending requests；`scheduleRestart()` 以退避重啟（300ms／1s／3s，60 秒內最多 3 次），`terminateChild()` 會 terminate → kill。搜尋進行中 sidecar 重啟需視為失敗／取消，不能留下懸空 search。
+- `EegService`：
+  - `onStatusChanged`／`emitStatus` 事件可供 `src/main/index.ts` 的 `eeg.onStatusChanged(...)` 轉發至 `sendToRenderer(IPC.eegStatusChanged)`；`src/preload/bridge.ts` 用 `subscribe` 暴露 `onStatusChanged`。
+  - `load()` 目前只驗回傳形狀 `fileId`；`signal()` 使用 `validateEegSignalRequest()`；`psd()` 與 `unload()` 直接轉送 sidecar。`dispose()` 永久關閉 sidecar。
+  - `EegService` 尚無 fingerprint／loadGeneration／search state。
+
+**決策**：
+
+1. **Fingerprint 所有權放 main `EegService`**：以 Node `fs.stat` 立即產生 stat fingerprint，以 `crypto.createHash('sha256')` streaming 背景計算 SHA-256；避免更動 sidecar JSON Lines 推送事件與 EegEngine line parser 的複雜度。main 以 `loadGeneration` 綁定每個 `fileId`，`EegMetadata` 新增 `dataFingerprint`（必要時保留 optional `sha256` 相容）。
+2. Main `EegService` 新增對 renderer 的事件（沿用 `eegStatusChanged` 模式）：例如 `eeg:fingerprint-updated`（stat → sha256 升級）與 `eeg:file-changed`（fingerprint 變更、重新載入、清快取）；preload 暴露 `onFingerprintUpdated`／`onFileChanged` 或整合單一事件，`src/main/index.ts` 以 `sendToRenderer` 轉發。
+3. Sidecar `cmd_load()` 仍需自行 stat 驗證並回傳 loaded stat 資訊；main 在呼叫 sidecar load 前後比對 stat／generation，若 sidecar 重新載入則 main bump `loadGeneration`、清 main 端搜尋快取並通知 renderer；renderer 依 `searchId`／`fileId`／fingerprint 驗證丟棄舊回應並顯示檔案變更訊息。
+4. Search result 的 `dataFingerprint` 由 main 在回傳 renderer 前以目前 generation 裝飾（或由 sidecar 回傳後 main 驗 generation）；任何 generation 不符即丟棄，不寫入快取。搜尋快取 key 依 `design.md` §5。
+5. 新增 IPC 契約與相關檔案（Phase 1A 2.2／1B，受 shared baseline 協調）：`src/shared/types.ts`、`src/shared/validation.ts`、`src/shared/channels.ts`、`src/main/eeg/service.ts`、`src/main/ipc-handlers.ts`、`src/preload/bridge.ts`、`src/main/index.ts`、`src/main/eeg/engine.ts`（如需事件／timeout）、`tests/renderer/helpers/mock-mia.ts`、相關 unit／renderer tests。
+
+### 2.3 Renderer 現狀（Phase 1B 對照）
+
+- `src/renderer/src/store/eeg-store.ts`：
+  - `loadPath()` 呼叫 `mia.eeg.load(path)`、存 `files`、設 `activeFileId`、`requestPsd()`；`registerFile()`、`selectFile()` 類似；`signalSeq`／`psdSeq` 僅用於 signal／psd stale guard；沒有搜尋狀態、cancel、fingerprint 欄位或 `unload` 呼叫。
+  - `LibraryFilePreview` 以 `useEegStore.getState().loadPath(file.localPath)` 載入 EEG preview；`LibraryPickerDialog` 開啟已載入的檔案時重用 `useEegStore.files.find(path)` 與 `openEegForViewing({ kind: 'file', fileId })`；`EegModule` 取同一 `useEegStore`。因此 Library→EEG 共用 store 與快取設計在現有架構可行。
+  - `EegViewer` / `EegModule` / `LibraryFilePreview` 尚無 pattern search overlay 或按鈕；`EegMetadata.sha256` 目前只是 optional 且 sidecar 不產生。
+- Phase 1B／1C 不得在 Phase 1A 修改 `EegViewer.tsx`、`eeg-store.ts`、`styles.css`；等 `add-dicom-waveform-viewer` 4.1 收斂且確認 PyTorch changes 的 styles baseline 後才進行。
+
+## 3. Phase 1A Spike／Benchmark 測試條件
+
+### 3.1 主要 fixture
+
+- 真實本機 fixture（已確認存在、唯讀檢查）：
+  - 路徑：`var/mia-data/raw/eegmmidb/1.0.0/S001/S001R04.edf`
+  - 大小：2,596,896 bytes（約 2.5 MiB）
+  - SHA-256：`3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d`
+  - MNE info：64 channels、160 Hz、20,000 samples、125.0 秒；`preload=False`
+  - 用途：UI／效能／偽影觀察與 async benchmark；**不可作為癲癇波形準確度驗證**。
+- 小型測試 fixtures：`tests/fixtures/eeg/fixture.edf`、`fixture.bdf`、`fixture_brainvision.vhdr`、`fixture.fif`、`fixture_epoched.set`；合成訊號測試在 Python 測試內以 NumPy 產生，不需網路或外部資料。
+- 效能報告必須記錄實際使用 fixtue 的名稱、SIZE、SHA-256、通道數、取樣率、時長；benchmark 需同時涵蓋 `preload=False` 的 EDF 與（若可行）一個 `preload=True` 格式，以確認 worker 快照取得方式。
+
+### 3.2 量測協定與門檻
+
+1. **搜尋中 signal p95（thread／process 退路）**
+   - 啟動全部六種 pattern 搜尋（topN 50），對同一 sidecar 以 closed-loop 方式連續送出固定 `signal` 請求：同檔、4 channels、t0=0、t1=10 秒、widthPx 800。
+   - latency 由請求送出到收到回應（含 IPC 排隊）；收集搜尋期間全部樣本，N≥50；不足時清除搜尋快取重跑至累積至少 50 筆，分次記錄。
+   - p95 使用 nearest-rank（排序後 `ceil(0.95*N)-1`）；報告需含 N、搜尋耗時、p50／p95／max、idle baseline、樣本期間與環境版本。
+   - 門檻：搜尋中 signal p95 ≤ 200 ms；thread 超標即採 worker process 重測；不接受放寬門檻或只在搜尋完成後量測。
+2. **取消停止 p95（與 signal p95 分開呈現）**
+   - 在 detector 最重、最不可分割的 NumPy 運算進行中送出 `cancel_search`；記錄：
+     - cancel ACK latency（main 送出到收到 `{searchId, accepted}`）
+     - worker 實際停止 latency（ACK 後到 worker 回報 `cancelled` 或確認停止）
+     - 停止後是否仍處理後續 channel／window block（應為 0）。
+   - 門檻：thread 模式取消停止 p95 ≤ 1000 ms；超標改 worker process（可 terminate／kill + wait／reap）。
+   - 測試需覆蓋 thread 模式「合作式取消不是強制終止」：ACK 後 renderer 可顯示 `cancelling`，不得宣稱已停止；取消後再啟動新搜尋不得與舊 worker 重疊執行。
+3. **資源與精度**
+   - float32 snapshot 256 MiB 上限於配置前檢查；`PATTERN_INPUT_TOO_LARGE` 不配置，完成／取消／錯誤後在 `finally` 釋放快照，process 模式終止回收且可立即再次搜尋。
+   - float32 對 float64 參考的容差：對具明確 SNR 的合成 fixture，候選 onset／duration 誤差 ≤ 1 個取樣點（`1 / sfreq`）、channels 集合一致、排序前 N 筆集合一致；邊界門檻案例若出現合理差異須記錄原因並調整 fixture／門檻，不任意放寬。
+4. **環境紀錄**：機器型號／Apple Silicon、RAM、macOS、電源模式（若可）、Python／MNE／NumPy／SciPy 版本、fixture fingerprint、最終 thread／process 選擇。
+5. **Snapshot 取得方式特別量測**：因 EDF 為 `preload=False`，2.1 spike 需單獨量「快照讀取／轉換時間」及期間的 signal 延遲。若在 thread 中透過共享 `raw` 讀取會造成 MNE 併發風險或 signal p95 超標，需改用 worker process／獨立 raw handle；此決策在 2.1 報告中關閉。
+
+### 3.3 `PATTERN_INPUT_TOO_LARGE` 使用者呈現（Phase 1B 實作要求）
+
+- Phase 1B 的錯誤狀態需有專屬文案（不可只顯示通用搜尋失敗），例如：**「檔案超過搜尋上限（256 MiB），目前版本無法搜尋；長檔分段搜尋將於後續版本提供。」** 並顯示所需／可用大小或可搜尋長度估算（若後端提供）。
+- 此項已納入本紀錄作為 1B 實作要求；不另改本輪規劃文件。
+
+## 4. Phase 1D 資料治理狀態與閘門
+
+- 目前本機已 materialize 的 EEG 資料以 `eegmmidb@1.0.0`、`t0-synthetic-demo@1.0.0` 等正常／合成資料為主；尚未取得 CHB-MIT、TUH EEG Events 等已標註異常 EEG 資料，且未完成授權審查。
+- **資料申請負責人尚未指派**（Phase 0 task 1.3 保持未完成）；需由使用者指定負責人與追蹤管道。未核准前不得下載、納入 fixture 或引用於 Phase 1D 報告。
+- CHB-MIT、TUH EEG Events 等需分別確認授權、使用條款、標註定義與治理流程（TUH 需申請）；不假設公開下載即可任意使用。
+- Phase 1A 結束時依 tasks 2.8 執行資料閘門決策：已核准且可排程則保留 Phase 1D；若未取得或無法在可預期時間核准，將 Phase 1D 拆分為獨立研究驗證 change／backlog，本 change 在 1B／1C 與合成驗收完成後仍可歸檔；所有結果維持候選／實驗性，不宣稱真實敏感度、誤報率或臨床準確度。
+
+## 5. 已確認保留的設計決策
+
+- 六種按鈕：4 priority（棘波／尖波、局部 Delta、廣泛慢波、低電位／平坦）+ 2 experimental（3 Hz 棘-慢波、爆發-抑制）；三相波列 Phase 2 backlog。
+- Library／Picker／EEG 工作台共用元件與 `eeg-store`；所有位置包含 Library 精簡列皆顯示實驗性數量（窄版 responsive 呈現）。
+- Top-N 預設 50；`totalCount` 為門檻過濾＋去重後全部數量；`totalCount`／`returnedCount`／`truncated` 與同 pattern 內排序；NMS 預設依 `design.md` §4。
+- Channel Quality 與 Artifact Evidence 分離；低電位／平坦僅使用 good 通道、需多通道與技術條件。
+- 單一 active search 限制為單一 EEG sidecar 同時最多一個 running detection；renderer 可保留多檔已完成快取；切檔後新搜尋立即排入／啟動，不等待舊搜尋完成；舊搜尋取消／丟棄。
+- 取消 ACK≠worker 停止；`cancelling` 狀態、thread 合作式檢查點、process fallback 1000 ms p95。
+- Annotation 分離、不自動改振幅、非診斷文案與 Phase 1D 獨立研究性質均不變。
+
+## 6. 尚未關閉的項目（不阻塞 Phase 1A 2.1 後端 spike）
+
+1. **Shared contract baseline（阻塞 Phase 1A 2.2）**：`src/shared/types.ts`、`validation.ts`、`channels.ts`、`ipc-handlers.ts`、`preload/bridge.ts`、`main/index.ts` 目前與兩個 PyTorch active changes 共用且工作樹有未提交修改；2.2 前需由使用者確認是否先提交／凍結這些檔案，或允許 additive 分工。2.1 只碰 backend Python 模組，可先開始。
+2. **`add-dicom-waveform-viewer` 4.1 人工驗收**：完成／歸檔前不得開始 Phase 1B／1C。
+3. **資料申請負責人**：任務 1.3 保持未完成；需使用者指派後才可追蹤授權申請（不阻塞 1A／1B／1C，只影響 1D）。
+4. **Worker 快照取得方式**：Phase 1A 2.1 spike 需實測 preload=False 的 EDF 快照讀取與 signal p95，再決定 thread／process 實作細節；目前計畫維持 thread 優先、超標 process 的決策。
+5. **`PATTERN_INPUT_TOO_LARGE` UI 文案、cancel p95 量測細節、float32 容差**：已記錄於本文件，於 Phase 1B／1A 實作時納入任務與測試；本輪不改規劃文件。

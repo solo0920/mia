@@ -4,10 +4,10 @@
 
 ## 1. Phase 0：盤點、協調與資料治理
 
-- [ ] 1.1 盤點目前 active changes（`add-dicom-waveform-viewer`、`add-pytorch-model-workbench`、`add-pytorch-workbench-runtime`）與檔案重疊，記錄 `add-dicom-waveform-viewer` 對 `EegViewer.tsx`、`eeg-store.ts`、`styles.css` 的實際修改範圍及 Phase 1B／1C 解鎖條件；不得修改其他 active changes。驗證：決策紀錄列出實際 changes、重疊檔案與解鎖條件，且 `git status --short openspec/changes` 不顯示本項改動其他 change 的檔案。
-- [ ] 1.2 盤點並記錄既有 `EegMetadata`、sidecar `cmd_load()` 路徑快取、`EegEngine` pending request、`EegStore`、`EegViewer`、`LibraryFilePreview`、`LibraryModule`、`LibraryPickerDialog` 的實際流程，確認 fingerprint 來源、非同步 worker 邊界、共用 UI 掛載點與 SciPy 是否需明列。驗證：決策紀錄逐項對照實際檔案與符號，列出待新增欄位／API／檔案與 Phase 1A 可獨立範圍。
+- [x] 1.1 盤點目前 active changes（`add-dicom-waveform-viewer`、`add-pytorch-model-workbench`、`add-pytorch-workbench-runtime`）與檔案重疊，記錄 `add-dicom-waveform-viewer` 對 `EegViewer.tsx`、`eeg-store.ts`、`styles.css` 的實際修改範圍及 Phase 1B／1C 解鎖條件；不得修改其他 active changes。驗證：決策紀錄列出實際 changes、重疊檔案與解鎖條件，且 `git status --short openspec/changes` 不顯示本項改動其他 change 的檔案。
+- [x] 1.2 盤點並記錄既有 `EegMetadata`、sidecar `cmd_load()` 路徑快取、`EegEngine` pending request、`EegStore`、`EegViewer`、`LibraryFilePreview`、`LibraryModule`、`LibraryPickerDialog` 的實際流程，確認 fingerprint 來源、非同步 worker 邊界、共用 UI 掛載點與 SciPy 是否需明列。驗證：決策紀錄逐項對照實際檔案與符號，列出待新增欄位／API／檔案與 Phase 1A 可獨立範圍。
 - [ ] 1.3 啟動公開標註資料（CHB-MIT、TUH EEG Events 等）的授權、使用條款、標註定義與治理流程評估，指定資料申請負責人與追蹤狀態；未完成授權審查前不得下載或納入實作與驗證資料。驗證：治理紀錄列出資料來源、授權／申請狀態、負責人、下一步與是否可供 Phase 1D 使用，且未引用未核准資料。
-- [ ] 1.4 彙整 Phase 0 決策紀錄：確認 thread 優先／signal p95 200 ms 退路與量測協定、取消停止 p95 1000 ms 退路、256 MiB snapshot 上限與釋放、背景 SHA-256 升級／loadGeneration 守衛與卸載清理、NMS 預設、Top-N 50、單一 sidecar running detection 範圍（非全應用單一搜尋）、Library／Picker／EEG 工作台 UI 位置與 Phase 1D 資料閘門；確認無需修改規格或任務拆分後才進入 Phase 1A。驗證：決策紀錄與 `design.md` 決策一致，無影響範圍、契約或任務清單的未決問題。
+- [x] 1.4 彙整 Phase 0 決策紀錄：確認 thread 優先／signal p95 200 ms 退路與量測協定、取消停止 p95 1000 ms 退路、256 MiB snapshot 上限與釋放、背景 SHA-256 升級／loadGeneration 守衛與卸載清理、NMS 預設、Top-N 50、單一 sidecar running detection 範圍（非全應用單一搜尋）、Library／Picker／EEG 工作台 UI 位置與 Phase 1D 資料閘門；確認無需修改規格或任務拆分後才進入 Phase 1A。驗證：決策紀錄與 `design.md` 決策一致，無影響範圍、契約或任務清單的未決問題。
 
 ## 2. Phase 1A：非同步架構、Detector、契約與 Fingerprint（可在 `add-dicom-waveform-viewer` 收斂前獨立進行；不得修改 renderer UI 檔案）
 
