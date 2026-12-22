@@ -34,6 +34,184 @@ export interface EegDrawParams {
   annotations: EegAnnotation[]
   rowHeight?: number
   labelWidth?: number
+  patternOverlay?: EegPatternOverlayInput | null
+}
+
+export interface EegPlotMetrics {
+  width: number
+  plotLeft: number
+  plotWidth: number
+  plotRight: number
+}
+
+export function computeEegPlotMetrics(
+  width: number,
+  labelWidth = EEG_LABEL_WIDTH
+): EegPlotMetrics {
+  const safeWidth = Math.max(1, width)
+  const plotLeft = labelWidth
+  const plotWidth = Math.max(1, safeWidth - labelWidth - EEG_RIGHT_PADDING)
+  return {
+    width: safeWidth,
+    plotLeft,
+    plotWidth,
+    plotRight: plotLeft + plotWidth
+  }
+}
+
+export function eegTimeToX(
+  time: number,
+  t0: number,
+  t1: number,
+  plotLeft: number,
+  plotWidth: number
+): number {
+  const span = t1 - t0
+  if (!(span > 0) || !Number.isFinite(time)) return plotLeft
+  const ratio = (time - t0) / span
+  return plotLeft + Math.min(1, Math.max(0, ratio)) * plotWidth
+}
+
+export const EEG_PATTERN_ARROW_WIDTH = 14
+export const EEG_PATTERN_ARROW_GAP = 2
+export const EEG_PATTERN_LANE_HEIGHT = 16
+export const EEG_PATTERN_RAIL_PADDING = 4
+
+export interface EegPatternOverlayCandidate {
+  id: string
+  onsetSec: number
+  durationSec: number
+}
+
+export interface EegPatternOverlayInput {
+  candidates: EegPatternOverlayCandidate[]
+  selectedCandidateId?: string | null
+}
+
+export interface EegPatternOverlayMark {
+  candidateId: string
+  onsetSec: number
+  durationSec: number
+  x: number
+  width: number
+  drawWidth: number
+  endX: number
+  lane: number
+  selected: boolean
+}
+
+export interface EegPatternOverlayLayout {
+  width: number
+  t0: number
+  t1: number
+  plotLeft: number
+  plotWidth: number
+  plotRight: number
+  marks: EegPatternOverlayMark[]
+  selectedLineX: number | null
+  laneCount: number
+  laneHeight: number
+  railPadding: number
+  arrowWidth: number
+  railHeight: number
+}
+
+export function computeEegPatternOverlayLayout(params: {
+  width: number
+  t0: number
+  t1: number
+  candidates: EegPatternOverlayCandidate[]
+  selectedCandidateId?: string | null
+  labelWidth?: number
+}): EegPatternOverlayLayout {
+  const metrics = computeEegPlotMetrics(params.width, params.labelWidth ?? EEG_LABEL_WIDTH)
+  const span = Math.max(0, params.t1 - params.t0)
+  const selectedCandidateId = params.selectedCandidateId ?? null
+  const visible = params.candidates
+    .map((candidate, order) => ({ candidate, order }))
+    .filter(({ candidate }) => {
+      if (!Number.isFinite(candidate.onsetSec)) return false
+      if (candidate.onsetSec < params.t0 || candidate.onsetSec > params.t1) return false
+      return true
+    })
+    .sort((a, b) => {
+      if (a.candidate.onsetSec !== b.candidate.onsetSec) {
+        return a.candidate.onsetSec - b.candidate.onsetSec
+      }
+      return a.order - b.order
+    })
+
+  const laneLastX: number[] = []
+  const assigned = visible.map(({ candidate, order }) => {
+    const x = eegTimeToX(
+      candidate.onsetSec,
+      params.t0,
+      params.t1,
+      metrics.plotLeft,
+      metrics.plotWidth
+    )
+    const duration =
+      Number.isFinite(candidate.durationSec) && candidate.durationSec > 0
+        ? candidate.durationSec
+        : 0
+    const endX =
+      duration > 0 && span > 0
+        ? eegTimeToX(
+            candidate.onsetSec + duration,
+            params.t0,
+            params.t1,
+            metrics.plotLeft,
+            metrics.plotWidth
+          )
+        : x
+    const width = Math.max(0, endX - x)
+    let lane = laneLastX.findIndex(
+      (lastX) => x - lastX >= EEG_PATTERN_ARROW_WIDTH + EEG_PATTERN_ARROW_GAP
+    )
+    if (lane < 0) {
+      lane = laneLastX.length
+      laneLastX.push(x)
+    } else {
+      laneLastX[lane] = x
+    }
+    return {
+      order,
+      mark: {
+        candidateId: candidate.id,
+        onsetSec: candidate.onsetSec,
+        durationSec: duration,
+        x,
+        width,
+        drawWidth: Math.max(2, width),
+        endX,
+        lane,
+        selected: selectedCandidateId !== null && candidate.id === selectedCandidateId
+      } satisfies EegPatternOverlayMark
+    }
+  })
+
+  assigned.sort((a, b) => a.order - b.order)
+  const marks = assigned.map((entry) => entry.mark)
+  const selectedMark = marks.find((mark) => mark.selected) ?? null
+  const laneCount = laneLastX.length
+  return {
+    width: metrics.width,
+    t0: params.t0,
+    t1: params.t1,
+    plotLeft: metrics.plotLeft,
+    plotWidth: metrics.plotWidth,
+    plotRight: metrics.plotRight,
+    marks,
+    selectedLineX: selectedMark ? selectedMark.x : null,
+    laneCount,
+    laneHeight: EEG_PATTERN_LANE_HEIGHT,
+    railPadding: EEG_PATTERN_RAIL_PADDING,
+    arrowWidth: EEG_PATTERN_ARROW_WIDTH,
+    railHeight:
+      laneCount > 0
+        ? EEG_PATTERN_RAIL_PADDING * 2 + laneCount * EEG_PATTERN_LANE_HEIGHT
+        : 0
+  }
 }
 
 export interface EegRowLayout {
@@ -62,6 +240,7 @@ export interface EegDrawLayout {
   plotWidth: number
   backingWidth: number
   backingHeight: number
+  patternOverlay: EegPatternOverlayLayout | null
 }
 
 export function eegCanvasHeight(rowCount: number, rowHeight = EEG_ROW_HEIGHT): number {
@@ -78,7 +257,7 @@ export function computeEegLayout(params: {
   annotations: EegAnnotation[]
   rowHeight?: number
   labelWidth?: number
-}): Omit<EegDrawLayout, 'backingWidth' | 'backingHeight'> {
+}): Omit<EegDrawLayout, 'backingWidth' | 'backingHeight' | 'patternOverlay'> {
   const rowHeight = params.rowHeight ?? EEG_ROW_HEIGHT
   const labelWidth = params.labelWidth ?? EEG_LABEL_WIDTH
   const width = Math.max(1, params.width)
@@ -102,8 +281,7 @@ export function computeEegLayout(params: {
   if (span > 0) {
     for (const annotation of params.annotations) {
       if (annotation.onset < params.t0 || annotation.onset > params.t1) continue
-      const ratio = (annotation.onset - params.t0) / span
-      const x = plotLeft + Math.min(1, Math.max(0, ratio)) * plotWidth
+      const x = eegTimeToX(annotation.onset, params.t0, params.t1, plotLeft, plotWidth)
       annotations.push({
         onset: annotation.onset,
         duration: annotation.duration,
@@ -138,7 +316,17 @@ export function drawEegWaveforms(
   const layout: EegDrawLayout = {
     ...layoutBase,
     backingWidth: Math.max(1, Math.round(params.width * dpr)),
-    backingHeight: Math.max(1, Math.round(params.height * dpr))
+    backingHeight: Math.max(1, Math.round(params.height * dpr)),
+    patternOverlay: params.patternOverlay
+      ? computeEegPatternOverlayLayout({
+          width: params.width,
+          t0: params.t0,
+          t1: params.t1,
+          candidates: params.patternOverlay.candidates,
+          selectedCandidateId: params.patternOverlay.selectedCandidateId ?? null,
+          ...(params.labelWidth !== undefined ? { labelWidth: params.labelWidth } : {})
+        })
+      : null
   }
   const { width, height } = params
   const context = ctx as unknown as Record<string, unknown>
@@ -205,6 +393,24 @@ export function drawEegWaveforms(
     call('restore')
   }
 
+  // Pattern search overlay blocks: translucent duration intervals clipped to the plot area.
+  if (layout.patternOverlay && layout.patternOverlay.marks.length > 0) {
+    const overlay = layout.patternOverlay
+    const overlayTop = EEG_TOP_PADDING
+    const overlayBottom = Math.max(overlayTop + 1, height - EEG_BOTTOM_PADDING)
+    call('save')
+    ctx.beginPath()
+    ctx.rect(overlay.plotLeft, overlayTop, overlay.plotWidth, overlayBottom - overlayTop)
+    ctx.clip()
+    for (const mark of overlay.marks) {
+      ;(ctx as unknown as { fillStyle: string }).fillStyle = mark.selected
+        ? 'rgba(255, 180, 84, 0.22)'
+        : 'rgba(108, 199, 255, 0.16)'
+      ctx.fillRect(mark.x, overlayTop, mark.drawWidth, overlayBottom - overlayTop)
+    }
+    call('restore')
+  }
+
   // Annotations: vertical lines plus description labels.
   const labelFont = 11
   ;(ctx as unknown as { font: string }).font = `${labelFont}px sans-serif`
@@ -220,6 +426,20 @@ export function drawEegWaveforms(
     const estimated = Math.max(24, mark.description.length * 7)
     const textX = Math.min(Math.max(layout.plotLeft, mark.x + 4), Math.max(layout.plotLeft, width - estimated - 4))
     ctx.fillText(mark.description, textX, EEG_TOP_PADDING + 2)
+  }
+
+  if (layout.patternOverlay && layout.patternOverlay.selectedLineX !== null) {
+    const x = layout.patternOverlay.selectedLineX
+    call('save')
+    ;(ctx as unknown as { strokeStyle: string }).strokeStyle = '#ffb454'
+    ;(ctx as unknown as { lineWidth: number }).lineWidth = 2
+    call('setLineDash', [6, 4])
+    ctx.beginPath()
+    ctx.moveTo(x, EEG_TOP_PADDING)
+    ctx.lineTo(x, height - EEG_BOTTOM_PADDING)
+    ctx.stroke()
+    call('setLineDash', [])
+    call('restore')
   }
 
   if (layout.rows.length === 0) {
@@ -318,7 +538,8 @@ export function drawEegStreamWaveforms(
   const layout: EegDrawLayout = {
     ...layoutBase,
     backingWidth: Math.max(1, Math.round(params.width * dpr)),
-    backingHeight: Math.max(1, Math.round(params.height * dpr))
+    backingHeight: Math.max(1, Math.round(params.height * dpr)),
+    patternOverlay: null
   }
   const context = ctx as unknown as Record<string, unknown>
   const call = (name: string, ...args: unknown[]): void => {

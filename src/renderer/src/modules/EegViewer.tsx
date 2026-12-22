@@ -3,10 +3,12 @@ import type { EegMetadata } from '../../../shared/types'
 import {
   drawEegWaveforms,
   eegCanvasHeight,
-  EEG_TOP_PADDING
+  EEG_TOP_PADDING,
+  type EegPatternOverlayInput
 } from '../lib/eeg-draw'
 import { getMia } from '../lib/mia'
 import { EegPatternSearchBar } from '../components/EegPatternSearchBar'
+import { EegPatternArrowRail } from '../components/EegPatternArrowRail'
 import {
   EEG_AMPLITUDE_MAX,
   EEG_AMPLITUDE_MIN,
@@ -70,6 +72,9 @@ export function EegViewer({
   const jumpEnd = useEegStore((s) => s.jumpEnd)
   const zoomIn = useEegStore((s) => s.zoomIn)
   const zoomOut = useEegStore((s) => s.zoomOut)
+  const selectedPattern = useEegStore((s) => s.selectedPattern)
+  const selectPattern = useEegStore((s) => s.selectPattern)
+  const patternResult = useEegStore((s) => s.patternResultForFile(meta.fileId))
 
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -95,6 +100,18 @@ export function EegViewer({
     () => visibleChannelNames(meta, visibleChannels),
     [meta, visibleChannels]
   )
+  const activePatternKind = selectedPattern?.kind ?? null
+  const activePatternGroup = useMemo(() => {
+    if (!patternResult || !activePatternKind) return null
+    return patternResult.results.find((group) => group.kind === activePatternKind) ?? null
+  }, [patternResult, activePatternKind])
+  const patternOverlay = useMemo<EegPatternOverlayInput | null>(() => {
+    if (!activePatternGroup || activePatternGroup.candidates.length === 0) return null
+    return {
+      candidates: activePatternGroup.candidates,
+      selectedCandidateId: selectedPattern?.candidateId ?? null
+    }
+  }, [activePatternGroup, selectedPattern?.candidateId])
   const visibleKey = visibleNames.join('\u0001')
   const t1 = Math.min(meta.durationSec, t0 + windowSec)
   const maxWindow = Math.max(0.01, Math.min(EEG_MAX_WINDOW_SEC, meta.durationSec))
@@ -190,9 +207,21 @@ export function EegViewer({
       t1: Math.max(t0 + 0.001, t1),
       amplitudeUv,
       annotations: meta.annotations,
-      rowHeight
+      rowHeight,
+      ...(patternOverlay ? { patternOverlay } : {})
     })
-  }, [active, meta, visibleRows, t0, t1, amplitudeUv, rowHeight, widthPx, canvasHeight])
+  }, [
+    active,
+    meta,
+    visibleRows,
+    t0,
+    t1,
+    amplitudeUv,
+    rowHeight,
+    widthPx,
+    canvasHeight,
+    patternOverlay
+  ])
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     if (!active || e.button !== 0) return
@@ -417,6 +446,18 @@ export function EegViewer({
         ) : null}
 
         <div ref={wrapperRef} className="eeg-canvas-wrap">
+          {patternOverlay ? (
+            <EegPatternArrowRail
+              width={widthPx}
+              t0={t0}
+              t1={Math.max(t0 + 0.001, t1)}
+              candidates={patternOverlay.candidates}
+              selectedCandidateId={patternOverlay.selectedCandidateId ?? null}
+              onSelect={(candidateId) => {
+                if (activePatternKind) selectPattern(activePatternKind, candidateId)
+              }}
+            />
+          ) : null}
           <canvas
             ref={canvasRef}
             className={`eeg-canvas${dragging ? ' dragging' : ''}${resizing ? ' resizing' : ''}${hoverBoundary && !dragging && !resizing ? ' row-hover' : ''}`}

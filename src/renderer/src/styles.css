@@ -2265,6 +2265,47 @@ input.top-search-input::placeholder {
   background: #0b1117;
 }
 
+.eeg-pattern-arrow-rail {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.eeg-pattern-arrow {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent, #6cc7ff);
+  line-height: 0;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.eeg-pattern-arrow svg {
+  display: block;
+  pointer-events: none;
+}
+
+.eeg-pattern-arrow:hover,
+.eeg-pattern-arrow:focus-visible {
+  color: var(--accent-strong);
+}
+
+.eeg-pattern-arrow.is-selected {
+  color: var(--warning, #ffb454);
+  filter: drop-shadow(0 0 3px rgba(255, 180, 84, 0.55));
+}
+
 .eeg-canvas {
   display: block;
   cursor: grab;

@@ -2,27 +2,46 @@ import { describe, expect, it } from 'vitest'
 import {
   EEG_BOTTOM_PADDING,
   EEG_LABEL_WIDTH,
+  EEG_PATTERN_ARROW_WIDTH,
+  EEG_PATTERN_LANE_HEIGHT,
+  EEG_PATTERN_RAIL_PADDING,
   EEG_RIGHT_PADDING,
   EEG_ROW_HEIGHT,
   EEG_TOP_PADDING,
   computeEegLayout,
+  computeEegPatternOverlayLayout,
   drawEegWaveforms,
-  eegCanvasHeight
+  eegCanvasHeight,
+  eegTimeToX
 } from '../../src/renderer/src/lib/eeg-draw'
+
+interface FakeCall {
+  method: string
+  args: unknown[]
+  style?: Record<string, unknown>
+}
 
 interface FakeCtx {
   ctx: CanvasRenderingContext2D
-  calls: Array<{ method: string; args: unknown[] }>
+  calls: FakeCall[]
   fillTexts: string[]
   styles: Record<string, unknown>
   lines: Array<{ x: number; y: number }>
 }
 
 function createFakeCtx(): FakeCtx {
-  const calls: Array<{ method: string; args: unknown[] }> = []
+  const calls: FakeCall[] = []
   const fillTexts: string[] = []
   const styles: Record<string, unknown> = {}
   const lines: Array<{ x: number; y: number }> = []
+  const snapshot = (): Record<string, unknown> => ({
+    fillStyle: styles.fillStyle,
+    strokeStyle: styles.strokeStyle,
+    lineWidth: styles.lineWidth
+  })
+  const record = (method: string, args: unknown[]): void => {
+    calls.push({ method, args, style: snapshot() })
+  }
   const methods = [
     'save',
     'restore',
@@ -34,23 +53,24 @@ function createFakeCtx(): FakeCtx {
     'rect',
     'clip',
     'setTransform',
-    'fillText'
+    'fillText',
+    'setLineDash'
   ]
   const ctx: Record<string, unknown> = {
     calls,
     fillTexts,
     styles,
     moveTo: (x: number, y: number) => {
-      calls.push({ method: 'moveTo', args: [x, y] })
+      record('moveTo', [x, y])
     },
     lineTo: (x: number, y: number) => {
-      calls.push({ method: 'lineTo', args: [x, y] })
+      record('lineTo', [x, y])
       lines.push({ x, y })
     }
   }
   for (const name of methods) {
     ctx[name] = (...args: unknown[]) => {
-      calls.push({ method: name, args })
+      record(name, args)
       if (name === 'fillText') fillTexts.push(String(args[0]))
     }
   }
@@ -284,5 +304,161 @@ describe('drawEegWaveforms', () => {
     expect(layout.rowCount).toBe(0)
     expect(layout.rows).toEqual([])
     expect(fake.fillTexts).toContain('沒有可見的通道')
+  })
+
+  it('draws pattern duration blocks and the selected locator line aligned with plot x and time window', () => {
+    const fake = createFakeCtx()
+    const width = 1000
+    const height = eegCanvasHeight(2)
+    const candidates = [
+      { id: 'candidate-a', onsetSec: 2.5, durationSec: 1.5 },
+      { id: 'candidate-b', onsetSec: 9.5, durationSec: 2 },
+      { id: 'candidate-outside', onsetSec: 12, durationSec: 0.5 }
+    ]
+    const layout = drawEegWaveforms(fake.ctx, {
+      width,
+      height,
+      dpr: 1,
+      channels: [
+        { channel: 'Fz', minMax: envelope(10, -1, 1) },
+        { channel: 'Cz', minMax: envelope(10, -1, 1) }
+      ],
+      t0: 0,
+      t1: 10,
+      amplitudeUv: 20,
+      annotations: [],
+      patternOverlay: { candidates, selectedCandidateId: 'candidate-a' }
+    })
+
+    const overlay = layout.patternOverlay!
+    expect(overlay).toBeTruthy()
+    expect(overlay.plotLeft).toBe(EEG_LABEL_WIDTH)
+    expect(overlay.plotWidth).toBe(width - EEG_LABEL_WIDTH - EEG_RIGHT_PADDING)
+    expect(overlay.marks.map((mark) => mark.candidateId)).toEqual(['candidate-a', 'candidate-b'])
+    expect(overlay.marks[0]?.x).toBeCloseTo(
+      eegTimeToX(2.5, 0, 10, overlay.plotLeft, overlay.plotWidth),
+      5
+    )
+    expect(overlay.marks[0]?.width).toBeCloseTo((1.5 / 10) * overlay.plotWidth, 5)
+    // Duration is clipped to the right edge of the visible time window.
+    expect(overlay.marks[1]?.x).toBeCloseTo(
+      eegTimeToX(9.5, 0, 10, overlay.plotLeft, overlay.plotWidth),
+      5
+    )
+    expect(overlay.marks[1]?.width).toBeCloseTo((0.5 / 10) * overlay.plotWidth, 5)
+    expect(overlay.marks[1]?.endX).toBeCloseTo(overlay.plotRight, 5)
+    expect(overlay.selectedLineX).toBeCloseTo(overlay.marks[0]!.x, 5)
+    expect(overlay.marks[0]?.selected).toBe(true)
+    expect(overlay.marks[1]?.selected).toBe(false)
+
+    const blockFills = fake.calls.filter((call) => call.method === 'fillRect')
+    const selectedBlock = blockFills.find(
+      (call) => Math.abs((call.args[0] as number) - overlay.marks[0]!.x) < 0.01
+    )
+    expect(selectedBlock).toBeTruthy()
+    expect(selectedBlock?.args[1]).toBe(EEG_TOP_PADDING)
+    expect(selectedBlock?.args[2]).toBeCloseTo(overlay.marks[0]!.drawWidth, 5)
+    expect(selectedBlock?.args[3]).toBe(height - EEG_TOP_PADDING - EEG_BOTTOM_PADDING)
+    expect(String(selectedBlock?.style?.fillStyle)).toContain('rgba(255, 180, 84, 0.22)')
+
+    // Selected vertical locator line runs from top to bottom padding at the candidate x.
+    const selectedLine = fake.calls.find(
+      (call) =>
+        call.method === 'moveTo' &&
+        Math.abs((call.args[0] as number) - overlay.selectedLineX!) < 0.01 &&
+        call.args[1] === EEG_TOP_PADDING &&
+        call.style?.strokeStyle === '#ffb454'
+    )
+    expect(selectedLine).toBeTruthy()
+    expect(
+      fake.calls.some(
+        (call) =>
+          call.method === 'lineTo' &&
+          Math.abs((call.args[0] as number) - overlay.selectedLineX!) < 0.01 &&
+          call.args[1] === height - EEG_BOTTOM_PADDING
+      )
+    ).toBe(true)
+  })
+
+  it('assigns dense nearby pattern events to separate arrow lanes and clips boundary mapping', () => {
+    const layout = computeEegPatternOverlayLayout({
+      width: 500,
+      t0: 0,
+      t1: 10,
+      selectedCandidateId: 'dense-2',
+      candidates: [
+        { id: 'dense-1', onsetSec: 1, durationSec: 0 },
+        { id: 'dense-2', onsetSec: 1.05, durationSec: 0.1 },
+        { id: 'dense-3', onsetSec: 1.1, durationSec: 0.1 },
+        { id: 'far', onsetSec: 4, durationSec: 0.2 }
+      ]
+    })
+    expect(layout.laneCount).toBe(3)
+    expect(layout.marks.map((mark) => [mark.candidateId, mark.lane])).toEqual([
+      ['dense-1', 0],
+      ['dense-2', 1],
+      ['dense-3', 2],
+      ['far', 0]
+    ])
+    const xs = layout.marks.slice(0, 3).map((mark) => mark.x)
+    expect(xs[1]! - xs[0]!).toBeLessThan(EEG_PATTERN_ARROW_WIDTH)
+    expect(xs[2]! - xs[1]!).toBeLessThan(EEG_PATTERN_ARROW_WIDTH)
+    expect(layout.railHeight).toBe(
+      EEG_PATTERN_RAIL_PADDING * 2 + 3 * EEG_PATTERN_LANE_HEIGHT
+    )
+    expect(layout.selectedLineX).toBeCloseTo(xs[1]!, 5)
+    // Zero-duration events still get a narrow band for visibility.
+    expect(layout.marks[0]?.width).toBe(0)
+    expect(layout.marks[0]?.drawWidth).toBe(2)
+
+    expect(eegTimeToX(0, 0, 10, 64, 912)).toBe(64)
+    expect(eegTimeToX(10, 0, 10, 64, 912)).toBe(976)
+    expect(eegTimeToX(-5, 0, 10, 64, 912)).toBe(64)
+    expect(eegTimeToX(20, 0, 10, 64, 912)).toBe(976)
+    // Shifting the window moves the same event along the plot.
+    const shifted = computeEegPatternOverlayLayout({
+      width: 500,
+      t0: 2,
+      t1: 6,
+      candidates: [{ id: 'event', onsetSec: 3, durationSec: 0.5 }]
+    })
+    expect(shifted.marks[0]?.x).toBeCloseTo(
+      eegTimeToX(3, 2,6, shifted.plotLeft, shifted.plotWidth),
+      5
+    )
+  })
+
+  it('keeps overlay coordinates in CSS pixels under devicePixelRatio scaling', () => {
+    const fake = createFakeCtx()
+    const width = 400
+    const height = eegCanvasHeight(2)
+    const layout = drawEegWaveforms(fake.ctx, {
+      width,
+      height,
+      dpr: 2,
+      channels: [{ channel: 'Fz', minMax: envelope(10, -1, 1) }],
+      t0: 2,
+      t1: 6,
+      amplitudeUv: 20,
+      annotations: [],
+      patternOverlay: {
+        candidates: [{ id: 'p1', onsetSec: 4, durationSec: 1 }],
+        selectedCandidateId: 'p1'
+      }
+    })
+    expect(layout.backingWidth).toBe(800)
+    expect(layout.backingHeight).toBe(height * 2)
+    const setTransform = fake.calls.find((call) => call.method === 'setTransform')
+    expect(setTransform?.args).toEqual([2, 0, 0, 2, 0, 0])
+    const overlay = layout.patternOverlay!
+    const expectedX = eegTimeToX(4, 2, 6, overlay.plotLeft, overlay.plotWidth)
+    expect(overlay.marks[0]?.x).toBeCloseTo(expectedX, 5)
+    expect(overlay.marks[0]?.x).toBeLessThan(width)
+    const block = fake.calls.find(
+      (call) => call.method === 'fillRect' && Math.abs((call.args[0] as number) - expectedX) < 0.01
+    )
+    expect(block).toBeTruthy()
+    expect(block?.args[2]).toBeCloseTo((1 / 4) * overlay.plotWidth, 5)
+    expect(overlay.selectedLineX).toBeCloseTo(expectedX, 5)
   })
 })
