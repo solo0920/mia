@@ -286,3 +286,15 @@
   - `tests/renderer/eeg-pattern-search-bar.test.tsx`：新增回歸測試（該檔共 12 tests）：搜尋完成、上一個／下一個與清單點選後 `amplitudeUv` 不變、`meta.annotations` 與 store 內 `files[].annotations`／`nAnnotations`／channels／path／name 不變、`analysis` 維持 null、搜尋結果不出現在 annotations 或 file metadata、未新增 `saveAnnotations`／`writeFile` API 且搜尋流程未觸發 signal。
 - Gate：`npm run typecheck` 通過；`npm test` **755 passed／3 skipped**（93 files passed、2 skipped；原 754＋新增 1）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；文件檢查（`docs/eeg-pattern-search.md` 必要章節、README 連結、低電位規定文案）通過；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：21/32；Phase 1B（3.2–3.5）完成。
 - 後續：Phase 1C（4.1–4.3）箭頭軌／canvas overlay、導覽互動、搜尋圖層與 annotation 分離文件；Phase 1B/1C 維持不新增工作台根層頁籤或分析入口。
+
+## 16. 2026-12-22 4.1 Sticky 箭頭軌與 Canvas 搜尋圖層（完成）
+
+- Commit：`561eef6` `feat(eeg): add pattern arrow rail and canvas overlay`（僅納入本任務檔案；`styles.css` 以單一 hunk 選擇性 stage，未納入其他工作樹修改）。
+- 範圍：
+  - `src/renderer/src/lib/eeg-draw.ts`：新增 `computeEegPlotMetrics`、`eegTimeToX`（plot x 軸共用時間換算與 clamp）、`EegPatternOverlayCandidate`／`Input`／`Mark`／`Layout`、`computeEegPatternOverlayLayout`、常數 `EEG_PATTERN_ARROW_WIDTH`／`EEG_PATTERN_ARROW_GAP`／`EEG_PATTERN_LANE_HEIGHT`／`EEG_PATTERN_RAIL_PADDING`；`EegDrawLayout` 新增 `patternOverlay`（無 overlay 時為 null，drawEegStream 亦補 null）；`drawEegWaveforms` 支援 `patternOverlay`：候選依時間窗過濾並映射 x、duration 區塊裁切到 plot 邊界（零持續時間窄帶 `drawWidth ≥ 2`）、密集事件貪婪分層、選取候選繪製 `#ffb454` 垂直定位線，半透明區塊（選取為暖色、其他為冷色）繪於 plot 內；DPR 沿用 `setTransform`，座標維持 CSS 邏輯像素；不修改 `amplitudeUv`。
+  - 新增 `src/renderer/src/components/EegPatternArrowRail.tsx`：sticky DOM 箭頭軌（`position: sticky` 樣式在 `styles.css`），與 canvas 共用 overlay layout；每候選為可鍵盤／點擊按鈕，含 `data-candidate-id`／`data-lane`／`data-x`／`data-onset`、`aria-pressed`／`aria-label`，點擊呼叫 `onSelect(candidateId)`。
+  - `src/renderer/src/modules/EegViewer.tsx`：依 `selectedPattern` 的 kind 從 `patternResultForFile(meta.fileId)` 取得候選清單，掛載 `EegPatternArrowRail` 並傳 `patternOverlay` 給 `drawEegWaveforms`；點擊箭頭呼叫 `selectPattern(kind, candidateId)`；隱藏（`active=false`）時沿用既有 effect guard 不繪圖。
+  - `src/renderer/src/styles.css`：新增 `.eeg-pattern-arrow-rail`（sticky top／z-index）與 `.eeg-pattern-arrow`（選取／hover 樣式）。
+  - 測試：`tests/renderer/eeg-draw.test.ts` 新增 3 tests，覆蓋 duration 區塊與窗邊界裁切、選取定位線、密集分層（lane 0/1/2 與遠端事件重用 lane 0）、窗位移與 DPR 座標；`tests/renderer/eeg-pattern-overlay.test.tsx` 新增 renderer test，覆蓋 EegViewer 箭頭 rail 位置對齊 plot、lane、點擊箭頭選取與定位線移動、DPR backing store、時間窗／t0 改變後箭頭重算及 amplitude／annotations 不變。
+- Gate：`npm run typecheck` 通過；`eeg-draw.test.ts` **10 passed**；`eeg-pattern-overlay.test.tsx` **1 passed**；`npm test` **760 passed／3 skipped**（94 files passed、2 skipped）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：22/32。
+- 備註：工作樹另存在非本 change 的 PyTorch 檔案修改尚未納入本 commit。
