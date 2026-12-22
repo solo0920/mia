@@ -32,6 +32,7 @@ from .quality import (
     extract_channel_features,
 )
 from .snapshot import acquire_snapshot, maxrss_bytes
+from .spike_sharp import detect_spike_sharp
 
 
 def _watch_parent(death_conn: Any) -> None:
@@ -50,6 +51,7 @@ def build_empty_result(
     snapshot_info: dict[str, Any],
     memory: dict[str, int],
     quality_report: dict[str, Any] | None = None,
+    results_payload: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     parameters = pattern_parameters(spec)
     return {
@@ -68,7 +70,7 @@ def build_empty_result(
         "parameters": parameters,
         "searchedAt": utc_now_iso(),
         "quality": quality_report or {"channels": [], "warnings": []},
-        "results": empty_groups_payload(),
+        "results": results_payload if results_payload is not None else empty_groups_payload(),
         "timingMs": {
             "total": round(float(timing.get("totalMs", 0.0)), 3),
             "snapshotAcquire": round(float(timing.get("snapshotAcquireMs", 0.0)), 3),
@@ -141,7 +143,20 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
         stage_callback("quality")
         features = extract_channel_features(snapshot, context)
         quality_report = build_channel_quality(context, features)
-        quality_report["artifactEvidence"] = detect_artifact_evidence(features, context)
+        artifact_evidence = detect_artifact_evidence(features, context)
+        quality_report["artifactEvidence"] = artifact_evidence
+        stage_callback("detect:spike_sharp")
+        spike_group = detect_spike_sharp(
+            snapshot,
+            context,
+            quality_report,
+            artifact_evidence=artifact_evidence,
+            top_n=int(spec.get("topN", 50)),
+        )
+        results_payload = [
+            spike_group if group["kind"] == "spike_sharp" else group
+            for group in empty_groups_payload()
+        ]
         del snapshot
         acquired_ms = acquired["acquireMs"]
         stage_callback("finalize")
@@ -172,6 +187,7 @@ def worker_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> Non
             snapshot_info=snapshot_info,
             memory=memory,
             quality_report=quality_report,
+            results_payload=results_payload,
         )
         send_message({"type": "result", "result": result})
     except PatternError as exc:

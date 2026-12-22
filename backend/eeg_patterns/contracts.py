@@ -40,6 +40,7 @@ PATTERN_KINDS: tuple[tuple[str, str], ...] = (
     ("burst_suppression", "experimental"),
 )
 DETECTOR_VERSIONS = {kind: "0.0.0-placeholder" for kind, _ in PATTERN_KINDS}
+DETECTOR_VERSIONS["spike_sharp"] = "spike_sharp-1.0.0"
 DEFAULT_TOP_N = 50
 
 

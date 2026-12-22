@@ -136,3 +136,17 @@
 - 低電位資格：`assess_low_voltage_eligibility(quality, low_channels, duration_sec)` 僅計 good 通道，要求至少 2 個 good EEG 且低電位 good 通道數≥max(2, ceil(good 數×0.5))、duration≥0.5s；bad/warning 排除；無 good 通道／僅單一 good 通道／duration 不足皆不合格。
 - 測試：`backend/tests/test_eeg_pattern_quality.py` 3 passed、`backend/tests/test_eeg_pattern_worker.py` 16 passed（合計 19 passed）；worker integration 斷言 quality.settings、64 channels schema、artifactEvidence 與 memory/fingerprint 仍通過。
 - 狀態：2.7 完成；2.6 shared contract 仍需 shared baseline；2.8 第一個 detector + G14 尚未開始。
+
+## 9. 正式 Phase 1A 2.8 第一個 detector（Spike／Sharp Wave）與 G14 驗收（2026-12-22 後續完成）
+
+- 新增 `backend/eeg_patterns/spike_sharp.py`：per-channel 記憶體受控啟發式 detector；使用 0.5 秒移動平均背景、robust MAD/sigma、峰值門檻 `max(20 µV, 6×sigma)`、slope 門檻、20% 波形寬度量測 duration、20–70 ms spike 與 70–200 ms sharp_wave 分類；排除 bad 通道、warning 通道參與但降分並帶 qualityWarnings、單通道候選降分並標 `single-channel-support`；跨通道 ±0.12 s 聚合 channels，候選依 score 排序並套用 topN；artifactEvidence 只帶入既有證據 tag，不作硬分類。
+- Worker 整合：snapshot → Channel Quality/features → artifact evidence → `detect_spike_sharp` → 結果 `results` 中 `spike_sharp` group 填入 candidates（其餘五個 detector 仍為空 group）；`detectorVersions.spike_sharp = "spike_sharp-1.0.0"`。
+- 測試：`backend/tests/test_eeg_pattern_spike_sharp.py` 3 passed；連同 quality/worker tests 共 **22 passed**；覆蓋多通道群組 vs 單通道降分、sharp wave、純噪音負例、bad channel 排除、warning 通道降分／警告、artifact evidence 附加、topN truncated。
+- G14 正式 near-cap 驗收（64ch × 1,048,576 samples @128 Hz；非零 8/12 Hz 正弦使全部 64 通道 good，detector 實際執行所有通道）：
+  - snapshot bytes：268,435,456（256 MiB）
+  - blockChannels=2、estimatedTransientBytes=41,943,040（40 MiB，budget 64 MiB）
+  - parent peak RSS：**68,960,256 bytes（65.8 MiB）**
+  - worker peak RSS：**455,229,440 bytes（434.1 MiB）** ≤ 512 MiB 預算
+  - 合計約 499.9 MiB；client elapsed 3,867 ms；worker total 3,732 ms；spike_sharp totalCount 0（未對純 8/12 Hz 正弦誤報）
+  - detector intermediate／quality working buffers：包含於 worker peak RSS（相對 snapshot-only 388.1 MiB 增加約 46 MiB；per-channel streaming，未建立整份 64ch float64 副本）
+- 狀態：G14 通過；2.9 其餘 detector 可開始。2.6 shared contract 仍待 shared baseline；2.9 尚未開始。

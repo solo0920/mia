@@ -351,10 +351,17 @@ def test_sidecar_process_search_contract_and_memory() -> None:
         assert result["fileId"] == meta["fileId"]
         assert result["algorithmVersion"] == "2.2.0-worker"
         assert set(result["detectorVersions"]) == {kind for kind, _ in PATTERN_KINDS}
+        assert result["detectorVersions"]["spike_sharp"] == "spike_sharp-1.0.0"
         assert result["parameters"]["topN"] == 50
         assert len(result["results"]) == 6
-        assert {group["kind"] for group in result["results"]} == {kind for kind, _ in PATTERN_KINDS}
-        assert all(group["totalCount"] == 0 and group["candidates"] == [] for group in result["results"])
+        groups = {group["kind"]: group for group in result["results"]}
+        assert set(groups) == {kind for kind, _ in PATTERN_KINDS}
+        assert groups["spike_sharp"]["maturity"] == "priority"
+        assert isinstance(groups["spike_sharp"]["candidates"], list)
+        assert groups["spike_sharp"]["returnedCount"] == len(groups["spike_sharp"]["candidates"])
+        for kind in set(groups) - {"spike_sharp"}:
+            assert groups[kind]["totalCount"] == 0
+            assert groups[kind]["candidates"] == []
         assert result["snapshot"]["dtype"] == "float32"
         assert result["snapshot"]["channels"] == 64
         assert result["snapshot"]["samples"] == 20000
