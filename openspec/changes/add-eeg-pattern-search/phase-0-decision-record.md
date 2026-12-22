@@ -276,3 +276,13 @@
   - `tests/renderer/eeg-pattern-search-bar.test.tsx`：新增 3 tests（該檔共 11 tests），覆蓋摘要欄位與非機率文案、清單點選與 store 選取同步、上一個／下一個循環與清單收合／展開、截斷說明與切換 kind 快取、0 筆訊息與停用導覽、結果品質警告、以及 EEG 工作台 root tabs／view switch／analysis entry 不變。
 - Gate：`npm run typecheck` 通過；`npm test` **754 passed／3 skipped**（93 files passed、2 skipped；原 751＋新增 3）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：20/32。
 - 後續：3.5 Phase 1B 文件、操作說明與回歸測試。
+
+## 15. 2026-12-22 3.5 Phase 1B 文件與回歸測試（完成）
+
+- Commit：`91f2983` `docs(eeg): document Phase 1B pattern search and add safety regression`（單獨 commit；未納入其他不相關檔案修改）。
+- 範圍：
+  - 新增 `docs/eeg-pattern-search.md`：記錄非診斷邊界（僅供研究／教學參考、低電位一律「低電位／平坦候選區段」、候選分數非機率）、六種 pattern 與成熟度、三處入口（Library／Picker／EEG 工作台 `EegViewer`）與操作方式（六按鈕／數量／實驗性 badge／窄版、載入／搜尋中／取消／錯誤重試／0 筆／品質警告／可見摘要與候選清單／truncated／上一個下一個／fingerprint 通知）、共用 `eeg-store` 狀態與 cache key／重用／競爭與取消／fingerprint 升級事件、錯誤狀態專屬文案、資料安全與回歸邊界、已知限制（Phase 1C 視覺導覽、Phase 2 backlog、Phase 1D 拆分）與測試入口。
+  - `README.md`：新增「EEG 異常波形候選搜尋（Phase 1B）」功能摘要與操作章節，連結至 `docs/eeg-pattern-search.md`；重申不寫入原始檔案／`meta.annotations`、不改振幅刻度、不新增頁籤或分析入口。
+  - `tests/renderer/eeg-pattern-search-bar.test.tsx`：新增回歸測試（該檔共 12 tests）：搜尋完成、上一個／下一個與清單點選後 `amplitudeUv` 不變、`meta.annotations` 與 store 內 `files[].annotations`／`nAnnotations`／channels／path／name 不變、`analysis` 維持 null、搜尋結果不出現在 annotations 或 file metadata、未新增 `saveAnnotations`／`writeFile` API 且搜尋流程未觸發 signal。
+- Gate：`npm run typecheck` 通過；`npm test` **755 passed／3 skipped**（93 files passed、2 skipped；原 754＋新增 1）；EEG integration `eeg-engine.test.ts`／`eeg-ipc.test.ts` **20 passed**；文件檢查（`docs/eeg-pattern-search.md` 必要章節、README 連結、低電位規定文案）通過；`openspec validate add-eeg-pattern-search --strict` 通過。Tasks 進度：21/32；Phase 1B（3.2–3.5）完成。
+- 後續：Phase 1C（4.1–4.3）箭頭軌／canvas overlay、導覽互動、搜尋圖層與 annotation 分離文件；Phase 1B/1C 維持不新增工作台根層頁籤或分析入口。
