@@ -130,17 +130,21 @@
 - **WHEN** hash 完成時 loadGeneration、fileId、size、mtime 與 stat key 均未變
 - **THEN** 既有快取原子地 re-key 為 sha256，不重新偵測，且新舊 key 不會同時對應不同內容
 
-### Requirement: 非同步 sidecar 與取消
+### Requirement: 非同步 sidecar 與 Worker 模式
 
-偵測 MUST 在 sidecar 背景 worker 執行，主迴圈 MUST 持續服務 `signal`、`psd`、`ping` 與 `cancel_search`。`searchId` 由請求帶入；取消 MUST 為合作式並在 worker 停止後回傳 `cancelled`。已取消或 `searchId`、`fileId`、fingerprint 不符的回應 MUST 被忽略，不得覆蓋目前狀態。
+偵測 MUST 在 sidecar 的背景 worker process 執行，主迴圈 MUST 持續服務 `signal`、`psd`、`ping` 與 `cancel_search`。正式預設為 per-job process（每次搜尋獨立子程序，完成後結束）；thread 不採用，persistent worker 僅在基準證明 spawn 成本有必要且通過生命週期驗證後才可升級。`searchId` 由請求帶入；已取消或 `searchId`、`fileId`、fingerprint 不符的回應 MUST 被忽略。
 
 #### Scenario: 搜尋中仍可讀取波形
 - **WHEN** 搜尋進行中使用者平移或縮放波形
 - **THEN** sidecar 在主迴圈處理 signal 請求並回傳資料，不等待偵測完成
 
+#### Scenario: 預設 per-job process
+- **WHEN** 啟動一次 pattern 搜尋
+- **THEN** sidecar 為該搜尋啟動獨立 worker process，完成或失敗後子程序結束並被回收，不重複使用狀態
+
 #### Scenario: 取消進行中搜尋
 - **WHEN** 使用者按下取消或切換檔案
-- **THEN** 系統送出帶有 searchId 的 cancel_search，renderer 立即停止採用該搜尋結果，worker 於檢查點停止後結果狀態為 cancelled
+- **THEN** 系統送出帶有 searchId 的 cancel_search，renderer 立即停止採用該搜尋結果，worker 停止並回收後結果狀態為 cancelled
 
 #### Scenario: 過期回應被忽略
 - **WHEN** 舊 searchId 或舊 fileId 的搜尋結果較晚送達
@@ -148,31 +152,59 @@
 
 ### Requirement: 取消語意與資源回收
 
-`cancel_search` ACK MUST 只表示取消請求已接受，MUST NOT 被視為 worker 已停止或強制終止。Thread 模式 MUST 在有限檢查點合作式停止且不得宣稱可中斷不可分割的運算；renderer 狀態可為 `cancelling`，待停止後才為 `cancelled`。取消停止延遲 p95 MUST 不超過 1000 ms（門檻可調但須明列報告），超標 MUST 改採 worker process。完成、取消、錯誤或超限後 MUST 釋放快照與工作資源；process 模式 MUST 終止並回收子程序。
+`cancel_search` ACK MUST 只表示取消請求已接受，MUST NOT 被視為 worker 已停止。Process 模式 MUST 以 terminate／kill → wait → reap 真正停止舊 worker，確認停止並回收後才可回應 `cancelled` 並啟動下一個搜尋。Renderer 狀態可先為 `cancelling`，待確認停止後才轉 `cancelled`；完成、取消、錯誤或超限後 MUST 釋放快照與工作資源。
 
-#### Scenario: 合作式取消停止後續計算
-- **WHEN** 使用者取消 thread 模式搜尋
-- **THEN** cancel_search 先回 ACK accepted，worker 在下一個檢查點停止且不再處理後續通道或時間窗，最終回應 cancelled
+#### Scenario: 取消 ACK 不等於停止
+- **WHEN** cancel_search 已回 ACK accepted 但 worker 尚未停止
+- **THEN** renderer 顯示 cancelling 或不採用其結果，不宣稱搜尋已停止，也不以舊結果更新畫面
 
-#### Scenario: 取消後狀態誠實
-- **WHEN** cancel_search 已 ACK 但 worker 尚未停止
-- **THEN** renderer 顯示 cancelling 或不等待其結果，不宣稱搜尋已強制終止，也不以舊結果更新畫面
+#### Scenario: 舊 worker 停止回收後才啟動下一個搜尋
+- **WHEN** 使用者取消搜尋後立即觸發新搜尋
+- **THEN** sidecar 先 terminate／reap 舊 worker 並確認停止，才啟動新搜尋，不重疊執行兩份偵測
 
 #### Scenario: 資源釋放與可再次搜尋
 - **WHEN** 搜尋完成、取消、發生錯誤或超限後
-- **THEN** 快照與 job 記錄被釋放、process 模式子程序被回收，下一次搜尋可立即啟動且不遺留舊工作
+- **THEN** 快照與 job 記錄被釋放、worker 子程序被回收，下一次搜尋可立即啟動且不遺留舊工作
+
+### Requirement: Worker 生命週期與崩潰恢復
+
+Worker 非正常退出時目前搜尋 MUST 回傳結構化 `PATTERN_WORKER_CRASHED` 並清除 active job，下一次搜尋才建立新 worker，MUST NOT 自動重跑。Sidecar 關閉或被 SIGKILL 時 worker MUST 透過控制 pipe EOF／父程序連線失效 watcher 自行退出，不以 PID 存活作主要判斷，不得留下孤兒程序。若未來升級 persistent worker，僅 `IDLE` 可接受新 job，`STARTING`／`CANCELLING`／`FAILED` 不得接受，且每個 job 結束釋放 snapshot。
+
+#### Scenario: Worker 被終止後下一次搜尋恢復
+- **WHEN** 搜尋期間 worker process 被外部終止
+- **THEN** 目前搜尋回傳 PATTERN_WORKER_CRASHED 且清除 active job，下一次搜尋建立新 worker 並成功完成
+
+#### Scenario: Sidecar SIGKILL 後無孤兒
+- **WHEN** 搜尋期間 sidecar 被 SIGKILL
+- **THEN** worker 偵測控制 pipe EOF 後在限定時間內自行退出，系統不留下 worker 子程序
+
+#### Scenario: Persistent 狀態機（升級時）
+- **WHEN** 未來升級 persistent worker 且處於 STARTING／CANCELLING／FAILED
+- **THEN** 不接受新搜尋；只有 IDLE 可接受新 job，且 job 間不殘留前次 snapshot
 
 ### Requirement: 偵測快照精度與資源上限
 
-偵測快照 MUST 使用 float32 µV，記憶體上限為 256 MiB；超過上限 MUST 不配置快照並回傳 `PATTERN_INPUT_TOO_LARGE` 結構化錯誤。float32 精度 MUST 以 float64 參考測試確認不影響候選定位與排序容差。Phase 2 backlog 必須保留長檔重疊分段或串流處理。
+偵測快照 MUST 使用 float32 µV；`SNAPSHOT_MAX_BYTES = 256 MiB`。另以 `SNAPSHOT_BLOCK_CHANNELS = 2` 與 `SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 MiB` 控管讀取／轉換暫存，記憶體上限 MUST 同時涵蓋 snapshot 與暫存 buffer。超過上限 MUST 不配置並回傳 `PATTERN_INPUT_TOO_LARGE`；float32 精度 MUST 以 float64 參考測試驗證。
 
 #### Scenario: 超過快照記憶體上限
 - **WHEN** 目標檔案所需 float32 快照超過 256 MiB
 - **THEN** 搜尋回傳 PATTERN_INPUT_TOO_LARGE 與可讀訊息，不配置超過上限的快照且可立即再次搜尋
 
+#### Scenario: 總工作記憶體含暫存 buffer
+- **WHEN** 快照大小未超過上限但 channel block 暫存超過 64 MiB
+- **THEN** 實作降低 block 或拒絕執行，不得僅以 snapshot 大小判斷而讓暫存 buffer 無上限膨脹
+
 #### Scenario: float32 精度比較
 - **WHEN** 以合成或代表性 fixture 比較 float32 快照與 float64 參考結果
 - **THEN** 候選時間、數量、通道與排序在定義容差內一致，顯示波形不受影響
+
+### Requirement: 近上限快照量測
+
+Phase 1A 2.2 MUST 以接近 256 MiB 的合成檔實測快照建立與搜尋，並分別報告 parent RSS、worker RSS、snapshot bytes、temporary buffer bytes 與 peak RSS；量測須涵蓋 process 搜尋中 signal 延遲與取消停止。Phase 2 backlog MUST 保留長檔重疊分段／串流處理。
+
+#### Scenario: 近上限量測報告
+- **WHEN** Phase 1A 2.2 執行接近 256 MiB 的合成檔驗證
+- **THEN** 報告列出 parent RSS、worker RSS、snapshot、temporary buffer、peak RSS、snapshot 建立時間、signal p95 與取消停止時間
 
 #### Scenario: 長檔後續方案已追蹤
 - **WHEN** 後續要支援超過 256 MiB 的過夜或長時錄音
@@ -180,27 +212,55 @@
 
 ### Requirement: 搜尋中 signal 延遲門檻
 
-搜尋進行中，sidecar 服務 `signal` 查詢的延遲 p95 MUST 不超過 200 ms（門檻可調但須明列於報告）。Phase 1A 若背景 thread 無法達成，MUST 改用 worker process 並以相同協定重測通過。
+搜尋進行中，per-job process worker 模式下 sidecar 服務 `signal` 查詢的延遲 p95 MUST 不超過 200 ms（門檻可調但須明列報告）。正式架構不採 thread；未來 persistent 升級亦 MUST 維持同一門檻與量測協定。
 
-#### Scenario: 搜尋中 signal 延遲超標
-- **WHEN** 基準測試顯示搜尋進行中 signal 查詢 p95 超過 200 ms
-- **THEN** Phase 1A 改採 worker process 並重新通過同一量測協定
+#### Scenario: Process 搜尋中 signal 達標
+- **WHEN** 以 closed-loop 固定 signal 請求在 per-job process 搜尋期間量測 N≥50 筆
+- **THEN** signal p95 ≤200 ms，報告記錄樣本數、p50／p95／max 與 idle baseline
 
-#### Scenario: thread 達標保留 thread
-- **WHEN** 搜尋中 signal p95 與取消停止延遲在 thread 模式均達門檻
-- **THEN** 可保留 thread 實作並在報告記錄最終選擇與量測值
+#### Scenario: 超標不得以 thread 取代
+- **WHEN** 搜尋中 signal p95 超過 200 ms
+- **THEN** 必須修正 process worker／IPC／工作負載設計並重測，不得改採 thread 作為正式架構
 
 ### Requirement: 效能基準量測協定
 
-Phase 1A 效能報告 MUST 以至少 64 channels × 125 秒 fixture、closed-loop 固定 signal 請求（4 channels、10 秒窗、widthPx 800）於搜尋期間量測，收集 N≥50 筆，使用 nearest-rank p95，載明 N、搜尋耗時、p50／p95／max、idle baseline、峰值記憶體與取消停止延遲。報告 MUST 記錄機器型號／Apple Silicon、RAM、OS、Python／MNE／NumPy／SciPy 版本、fixture 名稱與 fingerprint、thread／process 最終選擇。
+Phase 1A 效能報告 MUST 以至少 64 channels × 125 秒 fixture、closed-loop 固定 signal 請求（4 channels、10 秒窗、widthPx 800）於搜尋期間量測，N≥50，使用 nearest-rank p95，載明 N、搜尋耗時、p50／p95／max、idle baseline、parent／worker peak RSS、snapshot／temporary buffer、取消 ACK 與停止延遲。報告 MUST 記錄硬體、Apple Silicon、RAM、OS、Python／MNE／NumPy／SciPy 版本、fixture fingerprint 與 worker 模式。
 
 #### Scenario: 效能報告欄位齊全
 - **WHEN** Phase 1A 產出效能報告
-- **THEN** 報告包含量測協定所有欄位、環境版本、fixture fingerprint、樣本數與 p50／p95／max 延遲
+- **THEN** 報告包含量測協定所有欄位、環境版本、fixture fingerprint、樣本數、p50／p95／max、RSS／buffer 與取消延遲
 
 #### Scenario: 樣本不足時重複累積
 - **WHEN** 單次搜尋期間收集的 signal 樣本少於 50 筆
 - **THEN** 清除快取後重跑同搜尋至累積至少 50 筆，分次記錄搜尋耗時與樣本數，不以不足樣本下結論
+
+### Requirement: JSON 通訊與 Response Payload 上限
+
+Worker→sidecar 通訊 MUST 使用 JSON，MUST NOT 使用 pickle 傳遞結果。Worker 只回傳 Top-N 50 與 `totalCount` 等必要 metadata，MUST NOT 回傳 Top-N 前全部候選或 raw 陣列。回應超過 `PATTERN_RESPONSE_MAX_BYTES = 4 MiB` 時 MUST 回傳結構化 `PATTERN_RESPONSE_TOO_LARGE`，不得靜默截斷必要欄位；需以最壞 6 kinds × 50 candidates payload 實測。
+
+#### Scenario: 僅回傳 Top-N 與總數
+- **WHEN** 某 pattern 去重後有超過 50 筆候選
+- **THEN** worker 回傳的 payload 只包含 Top-N 50 候選與 totalCount／returnedCount／truncated 等 metadata，不包含未入選候選或 raw 陣列
+
+#### Scenario: Response 超過上限
+- **WHEN** 序列化後結果超過 4 MiB
+- **THEN** sidecar 回傳 PATTERN_RESPONSE_TOO_LARGE 結構化錯誤，不靜默截斷候選或必要欄位
+
+#### Scenario: JSON 而非 pickle
+- **WHEN** worker 傳回進度、結果或錯誤
+- **THEN** 訊息以 JSON 編碼傳輸，解碼後欄位符合契約，不依賴 pickle 反序列化
+
+### Requirement: 封裝資源與 Packaged Spawn 驗證
+
+`electron-builder.yml` 的 `extraResources` MUST 包含正式 `backend/eeg_patterns`（排除 `__pycache__`／`.pyc`）。自動化資源清單檢查 MUST 通過，並 MUST 以實際 build 後 macOS App 驗證 packaged sidecar 能啟動 per-job process worker、完成搜尋、取消與清理。
+
+#### Scenario: 資源清單自動檢查
+- **WHEN** 執行打包資源自動化檢查
+- **THEN** 確認 extraResources 包含 backend/eeg_patterns 且排除快取檔，缺漏時測試失敗
+
+#### Scenario: Packaged App spawn 驗證
+- **WHEN** 以實際 build 的 macOS App 啟動 packaged sidecar 並觸發 pattern 搜尋
+- **THEN** per-job process worker 正常啟動、完成搜尋與取消，sidecar 關閉後無殘留子程序
 
 ### Requirement: 搜尋狀態與單一執行限制
 
