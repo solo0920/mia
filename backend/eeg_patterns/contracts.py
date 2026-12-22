@@ -286,6 +286,8 @@ def quality_parameters() -> dict[str, Any]:
         "lowVoltageMinDurationSec": quality.LOW_VOLTAGE_MIN_DURATION_SEC,
         "lowVoltageMinGoodChannels": quality.LOW_VOLTAGE_MIN_GOOD_CHANNELS,
         "lowVoltageMinGoodFraction": quality.LOW_VOLTAGE_MIN_GOOD_FRACTION,
+        "artifactScorePenalties": quality.ARTIFACT_SCORE_PENALTIES,
+        "maxArtifactPenalty": quality.MAX_ARTIFACT_PENALTY,
     }
 
 
@@ -410,9 +412,16 @@ def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
         "profileVersion": resolved["profileVersion"],
         "thresholdScale": resolved["thresholdScale"],
         "quality": quality_parameters(),
+        "spatial": spatial_parameters(),
         "detectors": detector_parameters(resolved["profile"], resolved["sensitivity"]),
         "nms": nms_parameters(resolved["profile"], resolved["sensitivity"]),
     }
+
+
+def spatial_parameters() -> dict[str, Any]:
+    from . import spatial
+
+    return spatial.spatial_parameters()
 
 
 def pattern_parameters_hash(parameters: dict[str, Any]) -> str:

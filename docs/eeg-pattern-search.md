@@ -8,6 +8,9 @@
 - 低電位／平坦項目一律使用「低電位／平坦候選區段」，不使用診斷性字眼。
 - 候選分數只用於同一 pattern 內排序，不是機率，也不能跨 pattern 比較。
 - 搜尋結果是獨立於 `meta.annotations` 的搜尋圖層狀態；不寫入 EDF／原始檔案、不自動新增或修改 annotations、不改動振幅刻度，也不新增工作台根層頁籤或分析入口。
+- **Montage／參考電極與空間分組**（Phase 2 5.5）：`backend/eeg_patterns/spatial.py` 由 channel 名稱與 context metadata 解析電極位置、左右半球、前後區域與 space group，支援 bipolar pair 名稱與 montage／reference（raw／average／bipolar／referential／linked-reference／custom）描述；僅供品質檢查、artifact evidence、detector 空間支持與溯源資訊使用，**不重算 montage／參考電極、不重新參考或改寫原始訊號**。解析結果記錄於 quality `settings`／每通道 `spatial` 與 detector `features`；`parameters.spatial` 記錄 `spatial-1.0.0` 規則版本與 `reReferenceApplied: false`。
+- **偽影排除強化**：Channel Quality 與 Artifact Evidence 保持分離；Artifact Evidence（眼動樣態、肌電樣態、電極突波樣態、線路雜訊樣態）只作為候選分數的 bounded ranking penalty（每種證據 0.06–0.12、總上限 0.30，寫入 `features.artifactPenalty`），不刪除候選、不直接把通道宣稱為確定偽影；眼動樣態證據優先要求 frontal／anterior 空間位置或未知名稱，避免把枕區高振幅慢波誤列為眼動證據。
+- **三相波 detector（backlog）**：第一版與目前 Phase 2 5.5 仍未加入 `triphasic_wave` kind／按鈕／worker 結果；`parameters.spatial.triphasicWaveDetector` 標記為 `"backlog"`，待 montage／空間分組、背景特徵與經授權標註資料驗證完成後另行實作，限制記錄於 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md)。
 - 六種搜尋項目（相同順序顯示於所有入口）：
   - 優先：棘波／尖波、局部 Delta 慢波、廣泛慢波、低電位／平坦候選區段
   - 實驗性：3 Hz 棘-慢波、爆發-抑制（按鈕與結果皆有「實驗性」標示）
@@ -90,14 +93,17 @@
 ## 5. 資料安全與回歸邊界
 
 - 搜尋只呼叫 `load`／`signal`／`psd`／`detectPatterns`／`cancelPatternSearch`／`getFileFingerprint` 等唯讀或記憶體內搜尋 API；不寫入原始 EDF／BDF／BrainVision／EEGLAB／FIF，也不修改 `meta.annotations`、`nAnnotations`、通道清單、檔案路徑或 `amplitudeUv`。搜尋圖層顯示／隱藏、候選選取、清單／箭頭同步與切換檔案均不改變原始 annotations；renderer 沒有 `saveAnnotations`／`writeFile` 類 API。
+- Montage／參考電極支援僅解析 metadata、channel pair 名稱與空間分組供分析與溯源使用，不產生新的 re-reference／montage 訊號、不寫回檔案；detector 的 artifact evidence 仍只作排序懲罰與人工判讀資訊。
 - 搜尋結果不在畫面重繪時自動轉為 annotations；Phase 2 才會提供經使用者明確確認的「轉為 Annotation」與搜尋結果 JSON 匯出。
 - 不新增工作台根層頁籤或分析入口：EEG 工作台根層頁籤維持「檔案檢視」與「即時串流」，檢視模式維持「波形檢視」與「分析工作台」。
 - `PATTERN_INPUT_TOO_LARGE` 與 `PATTERN_MEMORY_INSUFFICIENT` 專屬文案、`truncated` 顯示「顯示前 N／共 M 筆」、品質警告、0 筆訊息與非機率候選分數均有 renderer 測試覆蓋。
 
 ## 6. 已知限制與後續
 
-- Phase 1C 的箭頭軌、持續時間區塊、定位線、候選循環與自動平移已完成；Phase 2 5.4 已提供參數 profile／敏感度設定與 `parameters`／`parametersHash` 可追溯性。搜尋結果仍只是記憶體中的候選圖層，不會自動轉為 annotations、不匯出檔案，也不提供跨 pattern 同時疊加所有候選（目前以目前選取的 pattern group 顯示）。
-- Phase 1D 公開標註資料 baseline 尚未取得授權，因此 5.4 的 profile 門檻與 NMS 係依 Phase 1A／1B 合成精度與效能 fixture 校準，待 [`docs/eeg-pattern-research-validation-backlog.md`](eeg-pattern-research-validation-backlog.md) 的獨立研究驗證取得授權資料後再校準；在此之前不宣稱臨床敏感度／特異度或準確度。
+- Phase 1C 的箭頭軌、持續時間區塊、定位線、候選循環與自動平移已完成；Phase 2 5.4 已提供參數 profile／敏感度設定與 `parameters`／`parametersHash` 可追溯性；Phase 2 5.5 已提供 Montage／參考電極 metadata 與空間分組解析、artifact evidence 排序懲罰強化與品質檢查。搜尋結果仍只是記憶體中的候選圖層，不會自動轉為 annotations、不匯出檔案，也不提供跨 pattern 同時疊加所有候選（目前以目前選取的 pattern group 顯示）。
+- Montage／參考電極支援目前僅限於 metadata 解析、bipolar／標準 10-20 名稱推導與空間分組，不執行 montage 重算或 re-reference；缺乏 montage／參考資訊時以 channel 名稱分組近似並記錄為 unknown/name-inferred。
+- 三相波 detector 仍列 backlog：第一版六種 `PATTERN_KINDS`、搜尋按鈕與 worker results 不包含 `triphasic_wave`，需在具備 montage／空間分組、背景特徵與經授權標註資料後另案加入，不改既有欄位語意。
+- Phase 1D 公開標註資料 baseline 尚未取得授權，因此 5.4 的 profile 門檻與 NMS 係依 Phase 1A／1B 合成精度與效能 fixture 校準，5.5 的 montage／artifact／三相波邊界亦僅有合成測試，尚無核准資料測試；待 [`docs/eeg-pattern-research-validation-backlog.md`](docs/eeg-pattern-research-validation-backlog.md) 的獨立研究驗證取得授權資料後再校準；在此之前不宣稱臨床敏感度／特異度或準確度。
 - 提高 Top-N／分頁、經使用者明確確認的 Annotation 轉換與 JSON 匯出、長檔重疊分段搜尋，以及未來 PyTorch detector／ranker 屬於 Phase 2／3 backlog。
 - 公開標註資料驗證與未授權資料隔離持續有效；結果維持候選／實驗性定位，不宣稱臨床診斷。
 
@@ -110,4 +116,5 @@
 - `tests/renderer/eeg-pattern-layer.test.tsx`：搜尋圖層獨立顯示／隱藏、原始 `meta.annotations` 不變且 overlay 隱藏時仍繪製、切換檔案清除選取與 overlay、不寫回 annotations／檔案。
 - `tests/renderer/eeg-pattern-profiles.test.tsx`：參數 profile／敏感度控制、request 攜帶設定、`parametersHash` 與快取 key 切換失效／重建、切回舊設定重用快取、結果區溯源資料屬性。
 - `backend/tests/test_eeg_pattern_profiles.py` 與 `test_eeg_pattern_worker.py`：profile／敏感度正規化、有效門檻與 NMS 寫入 `parameters`／`parametersHash`、profiles 改變 detector 候選數與 NMS 合併行為、sidecar 快取以 `parametersHash` 分離與重建（含 cacheHit／cachedSearchId 與非法設定錯誤）。
+- `backend/tests/test_eeg_pattern_spatial.py`：Montage／reference 解析（provided／bipolar-inferred／unknown／raw／average／bipolar／referential／linked-reference）、空間分組與 bilateral 支持、quality/detector features 溯源、artifact evidence 空間偏好與 bounded penalty 不刪除候選、spike-wave bipolar montage，以及三相波情境仍不輸出於第一版契約／backlog 邊界。
 - 相關後端與整合測試：`backend/tests/test_eeg_pattern_*.py`、`tests/integration/eeg-engine.test.ts`、`tests/integration/eeg-ipc.test.ts`、`npm run typecheck`、`npm test`。

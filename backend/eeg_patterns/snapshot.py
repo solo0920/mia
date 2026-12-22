@@ -141,6 +141,28 @@ def acquire_snapshot(
                     "gainVerified": gain_ok,
                 }
             )
+        try:
+            custom_ref = raw.info.get("custom_ref_applied")
+        except Exception:
+            custom_ref = None
+        reference_label = "raw"
+        if custom_ref not in (None, False, 0, "0"):
+            reference_label = "custom"
+        montage_context: dict[str, Any] | None = None
+        try:
+            montage = raw.get_montage()
+            if montage is not None:
+                montage_name = (
+                    getattr(montage, "kind", None)
+                    or getattr(montage, "name", None)
+                    or "provided"
+                )
+                montage_context = {
+                    "name": str(montage_name),
+                    "channelCount": len(getattr(montage, "ch_names", []) or []),
+                }
+        except Exception:
+            montage_context = None
         context = {
             "path": path,
             "ext": ext,
@@ -148,7 +170,9 @@ def acquire_snapshot(
             "highpassHz": float(raw.info.get("highpass", 0.0) or 0.0),
             "lowpassHz": float(raw.info.get("lowpass", 0.0) or 0.0),
             "notchHz": None,
-            "reference": "raw",
+            "reference": reference_label,
+            "referenceElectrode": None,
+            "montage": montage_context,
             "channels": channel_infos,
         }
         snapshot = np.empty((n_channels, n_times), dtype=np.float32)

@@ -271,6 +271,7 @@ function expectConsistentBar(bar: HTMLElement): void {
     }
   }
   expect(bar.textContent).toContain('低電位／平坦候選區段')
+  expect(bar.textContent).not.toContain('三相波')
   expect(bar.textContent).not.toContain('腦死')
   expect(bar.textContent).not.toContain('腦波平坦')
 }

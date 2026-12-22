@@ -11,6 +11,9 @@ from typing import Any
 
 import numpy as np
 
+from . import spatial
+from .quality import artifact_score_penalty
+
 SPIKE_MIN_AMPLITUDE_UV = 20.0
 SPIKE_K_SIGMA = 6.0
 SPIKE_MIN_DURATION_MS = 20.0
@@ -177,6 +180,7 @@ def detect_spike_sharp(
     """Detect candidate spikes (20–70 ms) and sharp waves (70–200 ms)."""
 
     config = _resolve_thresholds(thresholds)
+    spatial_ctx = spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     quality_by_channel = {
         str(item.get("channel")): item
@@ -254,6 +258,7 @@ def detect_spike_sharp(
                 and set(item.get("channels", [])) & set(channels)
             }
         )
+        artifact_penalty = artifact_score_penalty(artifact_tags)
         noise_sigma = max(primary["background_sigma_uv"], 1e-6)
         amp_score = min(1.0, (primary["peak_abs_uv"] / noise_sigma) / 12.0)
         slope_score = min(
@@ -262,15 +267,19 @@ def detect_spike_sharp(
         )
         duration_score = 1.0
         support_bonus = min(0.25, 0.1 * max(0, len(channels) - 1))
-        score = (
-            0.55 * amp_score
-            + 0.30 * slope_score
-            + 0.15 * duration_score
-            + support_bonus
-            - (config["single_penalty"] if single_channel else 0.0)
-            - (config["warning_penalty"] if has_warning else 0.0)
+        base_score = max(
+            0.0,
+            min(
+                1.0,
+                0.55 * amp_score
+                + 0.30 * slope_score
+                + 0.15 * duration_score
+                + support_bonus
+                - (config["single_penalty"] if single_channel else 0.0)
+                - (config["warning_penalty"] if has_warning else 0.0),
+            ),
         )
-        score = round(max(0.0, min(1.0, score)), 4)
+        score = round(max(0.0, min(1.0, base_score - artifact_penalty)), 4)
         candidates.append(
             {
                 "id": "",
@@ -292,6 +301,10 @@ def detect_spike_sharp(
                     "durationMs": round(float(duration * 1000.0), 3),
                     "thresholdUv": round(primary["threshold_uv"], 4),
                     "slopeThreshold": round(primary["slope_threshold"], 4),
+                    "artifactPenalty": artifact_penalty,
+                    "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                    "montage": spatial_ctx["montage"]["name"],
+                    "reference": spatial_ctx["reference"]["label"],
                 },
                 "qualityWarnings": sorted(set(warning_reasons)),
                 "artifactEvidence": artifact_tags,

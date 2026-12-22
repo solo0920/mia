@@ -12,6 +12,8 @@ from typing import Any
 
 import numpy as np
 
+from . import spatial
+
 LEAD_OFF_PTP_UV = 0.01
 LOW_VARIANCE_PTP_UV = 1.0
 SATURATION_PTP_UV = 5000.0
@@ -31,7 +33,23 @@ LOW_VOLTAGE_MIN_DURATION_SEC = 0.5
 LOW_VOLTAGE_MIN_GOOD_CHANNELS = 2
 LOW_VOLTAGE_MIN_GOOD_FRACTION = 0.5
 
+ARTIFACT_SCORE_PENALTIES = {
+    "eye_movement_like": 0.10,
+    "muscle_like": 0.08,
+    "electrode_pop_like": 0.12,
+    "line_noise_like": 0.06,
+}
+MAX_ARTIFACT_PENALTY = 0.30
+
 _ARTIFACT_NOTE = "僅為樣態證據，非確定偽影分類；需人工判讀"
+
+
+def artifact_score_penalty(tags: list[str] | tuple[str, ...] | set[str]) -> float:
+    """Bounded ranking penalty for artifact evidence tags (never deletion)."""
+
+    unique = {str(tag) for tag in tags if tag}
+    total = sum(float(ARTIFACT_SCORE_PENALTIES.get(tag, 0.0)) for tag in unique)
+    return round(min(MAX_ARTIFACT_PENALTY, max(0.0, total)), 6)
 
 
 def _spectral_ratios(data: np.ndarray, sfreq: float) -> tuple[float, float, float, float | None]:
@@ -152,9 +170,12 @@ def extract_channel_features(
 def build_channel_quality(
     context: dict[str, Any],
     features: list[dict[str, Any]],
+    *,
+    spatial_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Classify channels into good/warning/bad with attributable reasons."""
 
+    spatial_ctx = spatial_context or spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     channels: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -163,7 +184,12 @@ def build_channel_quality(
         "highpassHz": context.get("highpassHz"),
         "lowpassHz": context.get("lowpassHz"),
         "notchHz": context.get("notchHz"),
-        "reference": context.get("reference", "raw"),
+        "reference": spatial_ctx["reference"]["label"],
+        "referenceType": spatial_ctx["reference"]["type"],
+        "referenceElectrode": spatial_ctx["reference"]["electrode"],
+        "montage": spatial_ctx["montage"]["name"],
+        "montageSource": spatial_ctx["montage"]["source"],
+        "spatialRulesVersion": spatial_ctx["rulesVersion"],
         "unit": "µV",
     }
     if sfreq <= 0 or sfreq < MIN_RECOMMENDED_SFREQ_HZ:
@@ -215,6 +241,7 @@ def build_channel_quality(
                 "channel": name,
                 "status": status,
                 "reasons": reasons,
+                "spatial": spatial.channel_spatial_info(name, spatial_ctx),
                 "features": item,
             }
         )
@@ -227,22 +254,47 @@ def build_channel_quality(
     }
 
 
+def _artifact_spatial_summary(
+    channels: list[str], spatial_context: dict[str, Any]
+) -> dict[str, Any]:
+    infos = [spatial.channel_spatial_info(channel, spatial_context) for channel in channels]
+    return {
+        "regions": sorted({str(info["region"]) for info in infos}),
+        "hemispheres": sorted({str(info["hemisphere"]) for info in infos}),
+        "groups": sorted({str(info["group"]) for info in infos}),
+        "bilateral": spatial.has_bilateral_support(channels, spatial_context),
+        "montage": spatial_context["montage"]["name"],
+        "reference": spatial_context["reference"]["label"],
+        "referenceType": spatial_context["reference"]["type"],
+    }
+
+
 def detect_artifact_evidence(
     features: list[dict[str, Any]],
     context: dict[str, Any],
+    *,
+    spatial_context: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return candidate/window-level artifact-like evidence, never hard labels."""
 
+    spatial_ctx = spatial_context or spatial.build_spatial_context(context)
     evidence: list[dict[str, Any]] = []
     eeg_features = [item for item in features if item.get("type") == "eeg"]
     slopes = [float(item.get("maxSlopeUvPerSample", 0.0)) for item in eeg_features]
     median_slope = float(np.median(slopes)) if slopes else 0.0
+
+    def allows_eye_spatial(channel: str) -> bool:
+        info = spatial.channel_spatial_info(channel, spatial_ctx)
+        if not info.get("electrodeKnown"):
+            return True
+        return str(info.get("region")) in spatial.FRONTAL_REGIONS
 
     eye_channels = [
         item["channel"]
         for item in eeg_features
         if item.get("peakToPeakUv", 0.0) >= EYE_EVIDENCE_PTP_UV
         and item.get("lowFrequencyRatio", 0.0) >= EYE_EVIDENCE_LOW_FREQ_RATIO
+        and allows_eye_spatial(str(item["channel"]))
     ]
     if eye_channels:
         evidence.append(
@@ -252,6 +304,8 @@ def detect_artifact_evidence(
                 "evidence": {
                     "peakToPeakUvThreshold": EYE_EVIDENCE_PTP_UV,
                     "lowFrequencyRatioThreshold": EYE_EVIDENCE_LOW_FREQ_RATIO,
+                    "spatialPreference": "frontal/anterior or unknown electrode labels",
+                    "spatial": _artifact_spatial_summary(eye_channels, spatial_ctx),
                     "channels": [
                         {
                             "channel": item["channel"],
@@ -280,6 +334,7 @@ def detect_artifact_evidence(
                 "evidence": {
                     "highFrequencyRatioThreshold": MUSCLE_EVIDENCE_HIGH_FREQ_RATIO,
                     "rmsUvThreshold": MUSCLE_EVIDENCE_RMS_UV,
+                    "spatial": _artifact_spatial_summary(muscle_channels, spatial_ctx),
                     "channels": [
                         {
                             "channel": item["channel"],
@@ -313,6 +368,7 @@ def detect_artifact_evidence(
                     "maxSlopeUvThreshold": ELECTRODE_POP_SLOPE_UV,
                     "medianRatioThreshold": ELECTRODE_POP_MEDIAN_RATIO,
                     "medianSlopeUv": median_slope,
+                    "spatial": _artifact_spatial_summary(pop_channels, spatial_ctx),
                     "channels": [
                         {
                             "channel": item["channel"],
@@ -348,6 +404,7 @@ def detect_artifact_evidence(
                 "evidence": {
                     "lineNoiseRatioThreshold": LINE_NOISE_RATIO_THRESHOLD,
                     "lineNoiseFrequencyHz": line_freq,
+                    "spatial": _artifact_spatial_summary(line_channels, spatial_ctx),
                     "channels": [
                         {
                             "channel": item["channel"],

@@ -12,10 +12,12 @@ from typing import Any
 
 import numpy as np
 
+from . import spatial
 from .quality import (
     LOW_VOLTAGE_MIN_DURATION_SEC,
     LOW_VOLTAGE_MIN_GOOD_CHANNELS,
     LOW_VOLTAGE_MIN_GOOD_FRACTION,
+    artifact_score_penalty,
     assess_low_voltage_eligibility,
 )
 from .spike_sharp import detect_spike_sharp
@@ -209,6 +211,7 @@ def detect_focal_delta(
         values.get("peerAsymmetryMargin", FOCAL_DELTA_ASYMMETRY_MARGIN)
     )
     band_hz = values.get("bandHz", list(SLOW_BAND_HZ))
+    spatial_ctx = spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
@@ -236,7 +239,10 @@ def detect_focal_delta(
                 if any(channel_entries[c].get("status") == "warning" for c in channels)
                 else 0.0
             )
-            score = max(0.0, min(1.0, ratio + 0.5 * asymmetry) - penalty)
+            artifact_tags = _artifact_tags(artifact_evidence, channels)
+            artifact_penalty = artifact_score_penalty(artifact_tags)
+            base_score = max(0.0, min(1.0, ratio + 0.5 * asymmetry) - penalty)
+            score = max(0.0, base_score - artifact_penalty)
             candidates.append(
                 {
                     "id": "",
@@ -257,9 +263,13 @@ def detect_focal_delta(
                         "bandHz": [float(band_hz[0]), float(band_hz[1])],
                         "threshold": ratio_threshold,
                         "asymmetryThreshold": asymmetry_margin,
+                        "artifactPenalty": artifact_penalty,
+                        "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                        "montage": spatial_ctx["montage"]["name"],
+                        "reference": spatial_ctx["reference"]["label"],
                     },
                     "qualityWarnings": warnings,
-                    "artifactEvidence": _artifact_tags(artifact_evidence, channels),
+                    "artifactEvidence": artifact_tags,
                 }
             )
         active = None
@@ -338,6 +348,7 @@ def detect_generalized_slow(
         values.get("channelFractionThreshold", GENERALIZED_SLOW_CHANNEL_FRACTION)
     )
     band_hz = values.get("bandHz", list(SLOW_BAND_HZ))
+    spatial_ctx = spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
@@ -365,7 +376,10 @@ def detect_generalized_slow(
                 if any(channel_entries[c].get("status") == "warning" for c in channels)
                 else 0.0
             )
-            score = max(0.0, min(1.0, ratio) - penalty)
+            artifact_tags = _artifact_tags(artifact_evidence, channels)
+            artifact_penalty = artifact_score_penalty(artifact_tags)
+            base_score = max(0.0, min(1.0, ratio) - penalty)
+            score = max(0.0, base_score - artifact_penalty)
             candidates.append(
                 {
                     "id": "",
@@ -386,9 +400,13 @@ def detect_generalized_slow(
                         "bandHz": [float(band_hz[0]), float(band_hz[1])],
                         "threshold": ratio_threshold,
                         "channelFractionThreshold": channel_fraction,
+                        "artifactPenalty": artifact_penalty,
+                        "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                        "montage": spatial_ctx["montage"]["name"],
+                        "reference": spatial_ctx["reference"]["label"],
                     },
                     "qualityWarnings": warnings,
-                    "artifactEvidence": _artifact_tags(artifact_evidence, channels),
+                    "artifactEvidence": artifact_tags,
                 }
             )
         active = None
@@ -486,6 +504,7 @@ def detect_low_voltage_flat(
         "min_good_fraction": min_good_fraction,
         "min_duration_sec": min_duration,
     }
+    spatial_ctx = spatial.build_spatial_context(context)
     candidates: list[dict[str, Any]] = []
     active: dict[str, Any] | None = None
 
@@ -504,7 +523,13 @@ def detect_low_voltage_flat(
             )
             if eligibility["eligible"]:
                 rms = active["rms_sum"] / max(1, active["window_count"])
-                score = max(0.0, min(1.0, 1.0 - rms / max(rms_threshold, 1e-6)))
+                artifact_tags = _artifact_tags(artifact_evidence, channels)
+                artifact_penalty = artifact_score_penalty(artifact_tags)
+                base_score = max(
+                    0.0,
+                    min(1.0, 1.0 - rms / max(rms_threshold, 1e-6)),
+                )
+                score = max(0.0, base_score - artifact_penalty)
                 candidates.append(
                     {
                         "id": "",
@@ -531,12 +556,16 @@ def detect_low_voltage_flat(
                             "highpassHz": context.get("highpassHz"),
                             "lowpassHz": context.get("lowpassHz"),
                             "notchHz": context.get("notchHz"),
-                            "reference": context.get("reference", "raw"),
+                            "reference": spatial_ctx["reference"]["label"],
+                            "referenceType": spatial_ctx["reference"]["type"],
+                            "montage": spatial_ctx["montage"]["name"],
+                            "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                            "artifactPenalty": artifact_penalty,
                         },
                         "qualityWarnings": _warning_reasons_for_channels(
                             channel_entries, channels
                         ),
-                        "artifactEvidence": _artifact_tags(artifact_evidence, channels),
+                        "artifactEvidence": artifact_tags,
                     }
                 )
         active = None
@@ -687,6 +716,7 @@ def detect_spike_wave_3hz(
     )
     slow_window_start = float(slow_window[0])
     slow_window_end = float(slow_window[1])
+    spatial_ctx = spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     if sfreq <= 0 or snapshot.ndim != 2:
         return _empty_group(kind, maturity)
@@ -755,7 +785,7 @@ def detect_spike_wave_3hz(
                     break
         if slow_wave_support == 0:
             continue
-        bilateral = _bilateral_from_names(channels)
+        bilateral = spatial.has_bilateral_support(channels, spatial_ctx)
         if not bilateral:
             continue
         onset = min(float(spike["onsetSec"]) for spike in run)
@@ -764,10 +794,13 @@ def detect_spike_wave_3hz(
         )
         primary = max(run, key=lambda item: float(item.get("score", 0.0)))
         warnings = _warning_reasons_for_channels(channel_entries, channels)
+        artifact_tags = _artifact_tags(artifact_evidence, channels)
+        artifact_penalty = artifact_score_penalty(artifact_tags)
         score = float(np.mean([float(spike.get("score", 0.0)) for spike in run]))
-        score = min(1.0, max(0.0, score + 0.05 * slow_wave_support / len(run)))
+        base_score = min(1.0, max(0.0, score + 0.05 * slow_wave_support / len(run)))
         if any(channel_entries[c].get("status") == "warning" for c in channels):
-            score = max(0.0, score - 0.1)
+            base_score = max(0.0, base_score - 0.1)
+        score = max(0.0, base_score - artifact_penalty)
         candidates.append(
             {
                 "id": "",
@@ -791,9 +824,13 @@ def detect_spike_wave_3hz(
                     "minGapSeconds": min_gap,
                     "maxGapSeconds": max_gap,
                     "slowWaveMinUv": slow_min_uv,
+                    "artifactPenalty": artifact_penalty,
+                    "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                    "montage": spatial_ctx["montage"]["name"],
+                    "reference": spatial_ctx["reference"]["label"],
                 },
                 "qualityWarnings": warnings,
-                "artifactEvidence": _artifact_tags(artifact_evidence, channels),
+                "artifactEvidence": artifact_tags,
             }
         )
     return _finalize_group(kind, maturity, candidates, top_n)
@@ -821,6 +858,7 @@ def detect_burst_suppression(
     min_suppressions = int(
         values.get("minSuppressions", BURST_SUPPRESSION_MIN_SUPPRESSIONS)
     )
+    spatial_ctx = spatial.build_spatial_context(context)
     sfreq = float(context.get("sfreq", 0.0) or 0.0)
     usable = _usable_channels(context, quality_report)
     if not usable or sfreq <= 0 or snapshot.ndim != 2:
@@ -929,7 +967,9 @@ def detect_burst_suppression(
         )
         channels = sorted(names)
         warnings = _warning_reasons_for_channels(channel_entries, channels)
-        score = max(
+        artifact_tags = _artifact_tags(artifact_evidence, channels)
+        artifact_penalty = artifact_score_penalty(artifact_tags)
+        base_score = max(
             0.0,
             min(
                 1.0,
@@ -938,7 +978,8 @@ def detect_burst_suppression(
             ),
         )
         if any(channel_entries[c].get("status") == "warning" for c in channels):
-            score = max(0.0, score - 0.1)
+            base_score = max(0.0, base_score - 0.1)
+        score = max(0.0, base_score - artifact_penalty)
         candidates.append(
             {
                 "id": "",
@@ -963,9 +1004,13 @@ def detect_burst_suppression(
                     "frameSeconds": frame_sec,
                     "minBursts": min_bursts,
                     "minSuppressions": min_suppressions,
+                    "artifactPenalty": artifact_penalty,
+                    "spatialGroups": spatial.groups_for_channels(channels, spatial_ctx),
+                    "montage": spatial_ctx["montage"]["name"],
+                    "reference": spatial_ctx["reference"]["label"],
                 },
                 "qualityWarnings": warnings,
-                "artifactEvidence": _artifact_tags(artifact_evidence, channels),
+                "artifactEvidence": artifact_tags,
             }
         )
     return _finalize_group(kind, maturity, candidates, top_n)
