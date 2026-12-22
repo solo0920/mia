@@ -1,10 +1,23 @@
 import { create } from 'zustand'
 import type {
   BackendEegAnalysisResult,
+  EegFileFingerprint,
   EegMetadata,
+  EegPatternEvent,
+  EegPatternKind,
+  EegPatternSearchResult,
+  EegPatternStatus,
   EegPsdResult,
-  EegSignalResult
+  EegSignalResult,
+  Result
 } from '../../../shared/types'
+import {
+  EEG_PATTERN_DEFAULT_TOP_N,
+  EEG_PATTERN_KINDS,
+  eegPatternCacheKey,
+  eegPatternCacheKeyFromResult,
+  eegPatternFingerprintKey
+} from '../lib/eeg-pattern'
 import { getMia } from '../lib/mia'
 import { recordRecent, useAppStore } from './app-store'
 import { useEngineStore } from './engine-store'
@@ -40,6 +53,265 @@ export function visibleChannelNames(meta: EegMetadata, visible: Record<string, b
 
 let signalSeq = 0
 let psdSeq = 0
+let patternEpoch = 0
+let patternSearchSeq = 0
+let patternActivePromise: { searchId: string; promise: Promise<void> } | null = null
+let patternCancelRequestedId: string | null = null
+let patternEventSubscription: (() => void) | null = null
+let patternEventSubscriberCount = 0
+
+export const EEG_PATTERN_BUSY_RETRY_MS = 25
+const EEG_PATTERN_BUSY_MAX_RETRIES = 120
+
+export interface EegPatternActiveSearch {
+  searchId: string
+  fileId: string
+  dataFingerprint: EegFileFingerprint | null
+  algorithmVersion: string
+  detectorVersions: Record<string, string>
+  parametersHash: string
+  status: EegPatternStatus
+  startedAt: string
+  completedAt: string | null
+  error: string | null
+  errorCode: string | null
+  kinds: EegPatternKind[]
+  topN: number
+  cacheKey: string | null
+}
+
+export interface EegPatternSelected {
+  kind: EegPatternKind
+  candidateId: string
+}
+
+export interface EegPatternSearchOptions {
+  kinds?: EegPatternKind[]
+  topN?: number
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function nextPatternSearchId(): string {
+  const cryptoObj = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
+  if (typeof cryptoObj?.randomUUID === 'function') {
+    const id = cryptoObj.randomUUID()
+    if (id.length > 0 && id.length <= 128) return id
+  }
+  patternSearchSeq += 1
+  return `pattern-${Date.now()}-${patternSearchSeq}`
+}
+
+function normalizePatternKinds(kinds?: EegPatternKind[]): EegPatternKind[] {
+  if (!kinds || kinds.length === 0) return [...EEG_PATTERN_KINDS]
+  const selected: EegPatternKind[] = []
+  for (const kind of kinds) {
+    if (EEG_PATTERN_KINDS.includes(kind) && !selected.includes(kind)) selected.push(kind)
+  }
+  return selected.length > 0 ? selected : [...EEG_PATTERN_KINDS]
+}
+
+function normalizePatternTopN(topN?: number): number {
+  if (topN === undefined) return EEG_PATTERN_DEFAULT_TOP_N
+  if (!Number.isFinite(topN) || topN <= 0) return EEG_PATTERN_DEFAULT_TOP_N
+  return Math.max(1, Math.min(1000, Math.trunc(topN)))
+}
+
+function samePatternKinds(first: EegPatternKind[], second: EegPatternKind[]): boolean {
+  return first.length === second.length && first.every((kind) => second.includes(kind))
+}
+
+function fingerprintsCompatible(
+  first: EegFileFingerprint | null | undefined,
+  second: EegFileFingerprint | null | undefined
+): boolean {
+  if (!first || !second) return true
+  if (first.sizeBytes !== second.sizeBytes || first.mtimeMs !== second.mtimeMs) return false
+  if (first.sha256 && second.sha256 && first.sha256 !== second.sha256) return false
+  return true
+}
+
+function mergeFingerprints(
+  current: EegFileFingerprint | null | undefined,
+  incoming: EegFileFingerprint | null | undefined
+): EegFileFingerprint | null {
+  if (!current) return incoming ?? null
+  if (!incoming) return current
+  if (current.sizeBytes !== incoming.sizeBytes || current.mtimeMs !== incoming.mtimeMs) {
+    return incoming
+  }
+  if (current.sha256 && incoming.sha256) {
+    return current.sha256 === incoming.sha256 ? current : incoming
+  }
+  if (current.sha256) return current
+  if (incoming.sha256) return incoming
+  return incoming
+}
+
+function metaContentChanged(existing: EegMetadata, incoming: EegMetadata): boolean {
+  if (existing.fileId !== incoming.fileId) return true
+  return !fingerprintsCompatible(existing.dataFingerprint, incoming.dataFingerprint)
+}
+
+function updateFileFingerprint(
+  files: EegMetadata[],
+  fileId: string,
+  fingerprint: EegFileFingerprint,
+  loadGeneration?: number
+): EegMetadata[] {
+  return files.map((file) =>
+    file.fileId === fileId
+      ? {
+          ...file,
+          dataFingerprint: fingerprint,
+          ...(loadGeneration !== undefined ? { loadGeneration } : {})
+        }
+      : file
+  )
+}
+
+function firstPatternCandidate(
+  result: EegPatternSearchResult,
+  kind: EegPatternKind | null
+): EegPatternSelected | null {
+  if (!kind) return null
+  const group = result.results.find((item) => item.kind === kind)
+  const candidate = group?.candidates[0]
+  return candidate ? { kind, candidateId: candidate.id } : null
+}
+
+function cachedPatternResult(
+  completedByKey: Record<string, EegPatternSearchResult>,
+  fileId: string,
+  fingerprint: EegFileFingerprint | null,
+  kinds: EegPatternKind[],
+  topN: number
+): { key: string; result: EegPatternSearchResult } | null {
+  const entries = Object.entries(completedByKey)
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (!entry) continue
+    const [key, result] = entry
+    if (result.fileId !== fileId) continue
+    if (
+      fingerprint &&
+      (!result.dataFingerprint ||
+        eegPatternFingerprintKey(fingerprint) !== eegPatternFingerprintKey(result.dataFingerprint))
+    ) {
+      continue
+    }
+    const resultTopN =
+      typeof result.parameters?.topN === 'number' ? result.parameters.topN : topN
+    if (resultTopN !== topN) continue
+    const resultKinds = new Set(result.results.map((group) => group.kind))
+    if (!kinds.every((kind) => resultKinds.has(kind))) continue
+    return { key, result }
+  }
+  return null
+}
+
+function removePatternResults(
+  completedByKey: Record<string, EegPatternSearchResult>,
+  fileIds: Set<string>
+): Record<string, EegPatternSearchResult> {
+  const next: Record<string, EegPatternSearchResult> = {}
+  for (const [key, result] of Object.entries(completedByKey)) {
+    if (!fileIds.has(result.fileId)) next[key] = result
+  }
+  return next
+}
+
+function applyPatternResultMetadata(
+  base: EegPatternActiveSearch,
+  result: EegPatternSearchResult,
+  overrides: {
+    status: EegPatternStatus
+    completedAt: string | null
+    error: string | null
+    errorCode: string | null
+    cacheKey: string | null
+  }
+): EegPatternActiveSearch {
+  return {
+    ...base,
+    searchId: typeof result.searchId === 'string' && result.searchId !== '' ? result.searchId : base.searchId,
+    fileId: typeof result.fileId === 'string' && result.fileId !== '' ? result.fileId : base.fileId,
+    dataFingerprint: result.dataFingerprint ?? base.dataFingerprint,
+    algorithmVersion: result.algorithmVersion || base.algorithmVersion,
+    detectorVersions: { ...(result.detectorVersions ?? base.detectorVersions) },
+    parametersHash: result.parametersHash || base.parametersHash,
+    status: overrides.status,
+    completedAt: overrides.completedAt,
+    error: overrides.error,
+    errorCode: overrides.errorCode,
+    cacheKey: overrides.cacheKey
+  }
+}
+
+function cancelPatternForFileSwitch(): void {
+  const state = useEegStore.getState()
+  cancelReplacedPatternSearch(state.activeSearch)
+  patternEpoch += 1
+  patternCancelRequestedId = null
+  patternActivePromise = null
+  if (state.activeSearch !== null || state.pendingKind !== null || state.selectedPattern !== null) {
+    useEegStore.setState({
+      activeSearch: null,
+      pendingKind: null,
+      selectedPattern: null
+    })
+  }
+}
+
+function cancelReplacedPatternSearch(active: EegPatternActiveSearch | null): void {
+  if (!active || !['queued', 'running', 'cancelling'].includes(active.status)) return
+  const mia = getMia()
+  if (!mia) return
+  try {
+    void mia.eeg.cancelPatternSearch(active.searchId).catch(() => {})
+  } catch {
+    /* ignore cancel failure during replacement */
+  }
+}
+
+function ensurePatternEventSubscription(): boolean {
+  if (patternEventSubscription) return true
+  const mia = getMia()
+  if (!mia) return false
+  try {
+    patternEventSubscription = mia.eeg.onPatternEvent((event) => {
+      applyPatternEvent(event)
+    })
+  } catch {
+    patternEventSubscription = null
+    return false
+  }
+  useEegStore.setState({ patternEventsAttached: true })
+  return true
+}
+
+function invalidateFilePatternResults(fileIds: string[]): Partial<EegState> {
+  const state = useEegStore.getState()
+  const ids = new Set(fileIds.filter((id) => id !== ''))
+  if (ids.size === 0) return {}
+  const activeAffected = Boolean(state.activeSearch && ids.has(state.activeSearch.fileId))
+  if (activeAffected) {
+    cancelReplacedPatternSearch(state.activeSearch)
+    patternEpoch += 1
+    patternCancelRequestedId = null
+    patternActivePromise = null
+  }
+  const activeFileAffected = state.activeFileId !== null && ids.has(state.activeFileId)
+  const selectedAffected = activeAffected || activeFileAffected
+  return {
+    completedByKey: removePatternResults(state.completedByKey, ids),
+    activeSearch: activeAffected ? null : state.activeSearch,
+    pendingKind: activeAffected ? null : state.pendingKind,
+    selectedPattern: selectedAffected ? null : state.selectedPattern
+  }
+}
 
 export interface EegState {
   files: EegMetadata[]
@@ -63,6 +335,13 @@ export interface EegState {
   analysis: BackendEegAnalysisResult | null
   analysisLoading: boolean
   analysisError: string | null
+
+  activeSearch: EegPatternActiveSearch | null
+  completedByKey: Record<string, EegPatternSearchResult>
+  selectedPattern: EegPatternSelected | null
+  pendingKind: EegPatternKind | null
+  patternNotice: string | null
+  patternEventsAttached: boolean
 
   openError: string | null
   opening: boolean
@@ -90,6 +369,13 @@ export interface EegState {
   jumpToAnnotation(onset: number): void
   requestSignal(widthPx: number): Promise<void>
   requestPsd(): Promise<void>
+  searchPatterns(kind: EegPatternKind, options?: EegPatternSearchOptions): Promise<void>
+  cancelPatternSearch(searchId?: string): Promise<void>
+  selectPattern(kind: EegPatternKind, candidateId: string | null): void
+  patternResultForFile(fileId?: string | null): EegPatternSearchResult | null
+  dismissPatternNotice(): void
+  attachPatternEvents(): void
+  detachPatternEvents(): void
   runRemoteAnalysis(): Promise<void>
   dismissOpenError(): void
 }
@@ -136,6 +422,12 @@ export const useEegStore = create<EegState>((set, get) => ({
   analysis: null,
   analysisLoading: false,
   analysisError: null,
+  activeSearch: null,
+  completedByKey: {},
+  selectedPattern: null,
+  pendingKind: null,
+  patternNotice: null,
+  patternEventsAttached: false,
   openError: null,
   opening: false,
 
@@ -179,16 +471,26 @@ export const useEegStore = create<EegState>((set, get) => ({
     }
     const meta = res.data
     const current = get()
+    ensurePatternEventSubscription()
+    const existing = current.files.find((f) => f.path === meta.path) ?? null
+    const contentChanged = Boolean(existing && metaContentChanged(existing, meta))
+    cancelPatternForFileSwitch()
     const existingIndex = current.files.findIndex((f) => f.path === meta.path)
     const files = [...current.files]
     if (existingIndex >= 0) files[existingIndex] = meta
     else files.push(meta)
     const view = initialViewFor(meta, current.amplitudeUv)
+    const invalidation =
+      contentChanged && existing
+        ? invalidateFilePatternResults([existing.fileId, meta.fileId])
+        : {}
     set({
       files,
       ...view,
       opening: false,
-      openError: null
+      openError: null,
+      ...invalidation,
+      ...(contentChanged ? { patternNotice: '檔案已變更，已重新載入，原搜尋結果已清除' } : {})
     })
     void recordRecent('eeg', meta.name, meta.path)
     void get().requestPsd()
@@ -197,16 +499,42 @@ export const useEegStore = create<EegState>((set, get) => ({
 
   registerFile(meta, activate = true) {
     const current = get()
+    ensurePatternEventSubscription()
     const existingIndex = current.files.findIndex((f) => f.path === meta.path || f.fileId === meta.fileId)
+    const existing = existingIndex >= 0 ? current.files[existingIndex] ?? null : null
+    const contentChanged = Boolean(existing && metaContentChanged(existing, meta))
     const files = [...current.files]
     if (existingIndex >= 0) files[existingIndex] = { ...files[existingIndex], ...meta }
     else files.push(meta)
     if (!activate) {
-      set({ files })
+      const invalidation =
+        contentChanged && existing
+          ? invalidateFilePatternResults([existing.fileId, meta.fileId])
+          : {}
+      set({
+        files,
+        activeFileId:
+          existing && current.activeFileId === existing.fileId
+            ? meta.fileId
+            : current.activeFileId,
+        ...invalidation,
+        ...(contentChanged ? { patternNotice: '檔案已變更，已重新載入，原搜尋結果已清除' } : {})
+      })
       return
     }
+    cancelPatternForFileSwitch()
+    const invalidation =
+      contentChanged && existing
+        ? invalidateFilePatternResults([existing.fileId, meta.fileId])
+        : {}
     const view = initialViewFor(meta, current.amplitudeUv)
-    set({ files, ...view, openError: null })
+    set({
+      files,
+      ...view,
+      openError: null,
+      ...invalidation,
+      ...(contentChanged ? { patternNotice: '檔案已變更，已重新載入，原搜尋結果已清除' } : {})
+    })
     void get().requestPsd()
   },
 
@@ -222,6 +550,7 @@ export const useEegStore = create<EegState>((set, get) => ({
     if (state.activeFileId === fileId) return
     const meta = state.files.find((f) => f.fileId === fileId)
     if (!meta) return
+    cancelPatternForFileSwitch()
     const view = initialViewFor(meta, state.amplitudeUv)
     set({ ...view, openError: null })
     void get().requestPsd()
@@ -376,6 +705,526 @@ export const useEegStore = create<EegState>((set, get) => ({
     set({ psd: res.data, psdLoading: false, psdError: null })
   },
 
+  searchPatterns(kind, options = {}) {
+    const mia = getMia()
+    const stateAtStart = get()
+    const meta = stateAtStart.activeMeta()
+    if (!mia || !meta) return Promise.resolve()
+    ensurePatternEventSubscription()
+    const kinds = normalizePatternKinds(options.kinds)
+    const topN = normalizePatternTopN(options.topN)
+    const existing = stateAtStart.activeSearch
+    const metaFingerprint = meta.dataFingerprint ?? null
+
+    if (
+      existing &&
+      (existing.status === 'queued' || existing.status === 'running') &&
+      patternActivePromise?.searchId === existing.searchId &&
+      existing.fileId === meta.fileId &&
+      existing.topN === topN &&
+      samePatternKinds(existing.kinds, kinds) &&
+      fingerprintsCompatible(existing.dataFingerprint, metaFingerprint)
+    ) {
+      set({ pendingKind: kind })
+      return patternActivePromise.promise
+    }
+
+    if (metaFingerprint) {
+      const cached = cachedPatternResult(
+        stateAtStart.completedByKey,
+        meta.fileId,
+        metaFingerprint,
+        kinds,
+        topN
+      )
+      if (cached) {
+        cancelReplacedPatternSearch(existing)
+        patternEpoch += 1
+        patternCancelRequestedId = null
+        patternActivePromise = null
+        const now = nowIso()
+        const cachedFingerprint =
+          mergeFingerprints(metaFingerprint, cached.result.dataFingerprint) ?? metaFingerprint
+        set({
+          activeSearch: {
+            searchId: cached.result.searchId || nextPatternSearchId(),
+            fileId: meta.fileId,
+            dataFingerprint: cachedFingerprint,
+            algorithmVersion: cached.result.algorithmVersion,
+            detectorVersions: { ...cached.result.detectorVersions },
+            parametersHash: cached.result.parametersHash,
+            status: 'completed',
+            startedAt: now,
+            completedAt: now,
+            error: null,
+            errorCode: null,
+            kinds,
+            topN,
+            cacheKey: cached.key
+          },
+          selectedPattern: firstPatternCandidate(cached.result, kind),
+          pendingKind: null,
+          patternNotice: null,
+          files: cachedFingerprint
+            ? updateFileFingerprint(
+                stateAtStart.files,
+                meta.fileId,
+                cachedFingerprint,
+                cached.result.loadGeneration ?? undefined
+              )
+            : stateAtStart.files
+        })
+        return Promise.resolve()
+      }
+    }
+
+    cancelReplacedPatternSearch(existing)
+    const epoch = ++patternEpoch
+    patternCancelRequestedId = null
+    const searchId = nextPatternSearchId()
+    const startedAt = nowIso()
+    set({
+      activeSearch: {
+        searchId,
+        fileId: meta.fileId,
+        dataFingerprint: metaFingerprint,
+        algorithmVersion: '',
+        detectorVersions: {},
+        parametersHash: '',
+        status: 'queued',
+        startedAt,
+        completedAt: null,
+        error: null,
+        errorCode: null,
+        kinds,
+        topN,
+        cacheKey: null
+      },
+      pendingKind: kind,
+      selectedPattern: null,
+      patternNotice: null
+    })
+
+    const run = (async (): Promise<void> => {
+      const isCurrent = (): boolean =>
+        epoch === patternEpoch && get().activeSearch?.searchId === searchId
+
+      const cancelRequestedNow = (): boolean =>
+        patternCancelRequestedId === searchId ||
+        (get().activeSearch?.searchId === searchId && get().activeSearch?.status === 'cancelling')
+
+      const finishCancelledLocally = (): void => {
+        if (epoch !== patternEpoch) return
+        set((state) => {
+          if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+          return {
+            activeSearch: {
+              ...state.activeSearch,
+              status: 'cancelled',
+              completedAt: nowIso(),
+              error: null,
+              errorCode: null,
+              cacheKey: null
+            },
+            pendingKind: null,
+            selectedPattern: null
+          }
+        })
+      }
+
+      try {
+        let fingerprint = metaFingerprint
+        if (!fingerprint) {
+          try {
+            const fpRes = await mia.eeg.getFileFingerprint(meta.fileId)
+            if (!isCurrent()) return
+            if (fpRes.ok) {
+              fingerprint = fpRes.data.dataFingerprint
+              set((state) => ({
+                files: updateFileFingerprint(
+                  state.files,
+                  meta.fileId,
+                  fpRes.data.dataFingerprint,
+                  fpRes.data.loadGeneration
+                ),
+                activeSearch:
+                  state.activeSearch?.searchId === searchId
+                    ? { ...state.activeSearch, dataFingerprint: fpRes.data.dataFingerprint }
+                    : state.activeSearch
+              }))
+            }
+          } catch {
+            if (!isCurrent()) return
+          }
+        }
+        if (!isCurrent()) return
+        if (cancelRequestedNow()) {
+          finishCancelledLocally()
+          return
+        }
+
+        const reused = cachedPatternResult(
+          get().completedByKey,
+          meta.fileId,
+          fingerprint,
+          kinds,
+          topN
+        )
+        if (reused) {
+          const targetKind = get().pendingKind ?? kind
+          set((state) => {
+            if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+            return {
+              activeSearch: applyPatternResultMetadata(state.activeSearch, reused.result, {
+                status: 'completed',
+                completedAt: nowIso(),
+                error: null,
+                errorCode: null,
+                cacheKey: reused.key
+              }),
+              selectedPattern: firstPatternCandidate(reused.result, targetKind),
+              pendingKind: null,
+              patternNotice: null
+            }
+          })
+          return
+        }
+
+        let busyRetries = 0
+        while (isCurrent()) {
+          if (cancelRequestedNow()) {
+            finishCancelledLocally()
+            return
+          }
+          set((state) =>
+            state.activeSearch?.searchId === searchId
+              ? {
+                  activeSearch: {
+                    ...state.activeSearch,
+                    status: 'running',
+                    error: null,
+                    errorCode: null
+                  }
+                }
+              : {}
+          )
+          let response: Result<EegPatternSearchResult>
+          try {
+            response = await mia.eeg.detectPatterns({
+              searchId,
+              fileId: meta.fileId,
+              kinds,
+              topN
+            })
+          } catch (err) {
+            if (!isCurrent()) return
+            if (cancelRequestedNow()) {
+              finishCancelledLocally()
+              return
+            }
+            const message = err instanceof Error ? err.message : String(err)
+            set((state) => {
+              if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+              return {
+                activeSearch: {
+                  ...state.activeSearch,
+                  status: 'failed',
+                  completedAt: nowIso(),
+                  error: message,
+                  errorCode: 'INTERNAL_ERROR'
+                },
+                pendingKind: null,
+                selectedPattern: null
+              }
+            })
+            return
+          }
+          if (!isCurrent()) return
+          const activeNow = get().activeSearch
+          if (
+            !activeNow ||
+            activeNow.searchId !== searchId ||
+            activeNow.fileId !== meta.fileId
+          ) {
+            return
+          }
+          if (response.ok) {
+            const result = response.data
+            if (result.searchId !== searchId || result.fileId !== meta.fileId) return
+            if (!fingerprintsCompatible(activeNow.dataFingerprint, result.dataFingerprint)) {
+              patternEpoch += 1
+              patternActivePromise = null
+              set((state) => ({
+                activeSearch: null,
+                pendingKind: null,
+                selectedPattern: null,
+                patternNotice: '檔案已變更，已重新載入，原搜尋結果已清除',
+                completedByKey: removePatternResults(state.completedByKey, new Set([meta.fileId]))
+              }))
+              return
+            }
+            const cancelRequested = cancelRequestedNow()
+            if (result.status === 'cancelled' || cancelRequested) {
+              set((state) => {
+                if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+                return {
+                  activeSearch: applyPatternResultMetadata(state.activeSearch, result, {
+                    status: 'cancelled',
+                    completedAt: nowIso(),
+                    error: null,
+                    errorCode: null,
+                    cacheKey: null
+                  }),
+                  pendingKind: null,
+                  selectedPattern: null
+                }
+              })
+              return
+            }
+            if (result.status === 'completed') {
+              const effectiveFingerprint =
+                mergeFingerprints(activeNow.dataFingerprint, result.dataFingerprint) ??
+                activeNow.dataFingerprint ??
+                result.dataFingerprint
+              const normalizedResult: EegPatternSearchResult =
+                effectiveFingerprint &&
+                (effectiveFingerprint !== result.dataFingerprint)
+                  ? { ...result, dataFingerprint: effectiveFingerprint }
+                  : result
+              const cacheKey = eegPatternCacheKeyFromResult(normalizedResult)
+              const targetKind = get().pendingKind ?? kind
+              set((state) => {
+                if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+                return {
+                  activeSearch: applyPatternResultMetadata(state.activeSearch, normalizedResult, {
+                    status: 'completed',
+                    completedAt: nowIso(),
+                    error: null,
+                    errorCode: null,
+                    cacheKey
+                  }),
+                  completedByKey: { ...state.completedByKey, [cacheKey]: normalizedResult },
+                  selectedPattern: firstPatternCandidate(normalizedResult, targetKind),
+                  pendingKind: null,
+                  files: effectiveFingerprint
+                    ? updateFileFingerprint(
+                        state.files,
+                        meta.fileId,
+                        effectiveFingerprint,
+                        result.loadGeneration ?? undefined
+                      )
+                    : state.files
+                }
+              })
+              return
+            }
+            set((state) => {
+              if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+              return {
+                activeSearch: applyPatternResultMetadata(state.activeSearch, result, {
+                  status: 'failed',
+                  completedAt: nowIso(),
+                  error: result.status === 'failed' ? '搜尋未完成' : '搜尋回應狀態無效',
+                  errorCode: 'INTERNAL_ERROR',
+                  cacheKey: null
+                }),
+                pendingKind: null,
+                selectedPattern: null
+              }
+            })
+            return
+          }
+
+          const error = response.error
+          if (error.code === 'PATTERN_SEARCH_BUSY') {
+            if (cancelRequestedNow()) {
+              finishCancelledLocally()
+              return
+            }
+            busyRetries += 1
+            if (busyRetries > EEG_PATTERN_BUSY_MAX_RETRIES) {
+              set((state) => {
+                if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+                return {
+                  activeSearch: {
+                    ...state.activeSearch,
+                    status: 'failed',
+                    completedAt: nowIso(),
+                    error: error.message,
+                    errorCode: error.code
+                  },
+                  pendingKind: null,
+                  selectedPattern: null
+                }
+              })
+              return
+            }
+            set((state) =>
+              state.activeSearch?.searchId === searchId
+                ? {
+                    activeSearch: {
+                      ...state.activeSearch,
+                      status: 'queued',
+                      error: null,
+                      errorCode: null
+                    }
+                  }
+                : {}
+            )
+            await new Promise<void>((resolve) => setTimeout(resolve, EEG_PATTERN_BUSY_RETRY_MS))
+            continue
+          }
+          if (error.code === 'PATTERN_FILE_CHANGED') {
+            patternEpoch += 1
+            patternActivePromise = null
+            set((state) => ({
+              activeSearch:
+                state.activeSearch?.searchId === searchId
+                  ? {
+                      ...state.activeSearch,
+                      status: 'failed',
+                      completedAt: nowIso(),
+                      error: error.message,
+                      errorCode: error.code
+                    }
+                  : state.activeSearch,
+              pendingKind: null,
+              selectedPattern: null,
+              patternNotice: error.message || '檔案已變更，已重新載入，原搜尋結果已清除',
+              completedByKey: removePatternResults(state.completedByKey, new Set([meta.fileId]))
+            }))
+            return
+          }
+          if (cancelRequestedNow()) {
+            finishCancelledLocally()
+            return
+          }
+          set((state) => {
+            if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
+            return {
+              activeSearch: {
+                ...state.activeSearch,
+                status: 'failed',
+                completedAt: nowIso(),
+                error: error.message,
+                errorCode: error.code
+              },
+              pendingKind: null,
+              selectedPattern: null
+            }
+          })
+          return
+        }
+      } finally {
+        if (patternActivePromise?.searchId === searchId) patternActivePromise = null
+        if (patternCancelRequestedId === searchId) patternCancelRequestedId = null
+      }
+    })()
+    patternActivePromise = { searchId, promise: run }
+    const clearActive = (): void => {
+      if (patternActivePromise?.searchId === searchId) patternActivePromise = null
+    }
+    void run.then(clearActive, clearActive)
+    return run
+  },
+
+  async cancelPatternSearch(searchId) {
+    const state = get()
+    const active = state.activeSearch
+    if (!active) return
+    if (searchId !== undefined && searchId !== active.searchId) return
+    if (!['queued', 'running', 'cancelling'].includes(active.status)) return
+    if (active.status === 'cancelling') return
+    patternCancelRequestedId = active.searchId
+    set({
+      activeSearch: { ...active, status: 'cancelling', error: null, errorCode: null }
+    })
+    const mia = getMia()
+    if (!mia) return
+    try {
+      const res = await mia.eeg.cancelPatternSearch(active.searchId)
+      if (get().activeSearch?.searchId !== active.searchId) return
+      if (!res.ok) {
+        set((current) =>
+          current.activeSearch?.searchId === active.searchId
+            ? {
+                activeSearch: {
+                  ...current.activeSearch,
+                  error: res.error.message,
+                  errorCode: res.error.code
+                }
+              }
+            : {}
+        )
+      }
+    } catch (err) {
+      if (get().activeSearch?.searchId !== active.searchId) return
+      set((current) =>
+        current.activeSearch?.searchId === active.searchId
+          ? {
+              activeSearch: {
+                ...current.activeSearch,
+                error: err instanceof Error ? err.message : String(err),
+                errorCode: 'INTERNAL_ERROR'
+              }
+            }
+          : {}
+      )
+    }
+  },
+
+  selectPattern(kind, candidateId) {
+    set({
+      selectedPattern: candidateId === null ? null : { kind, candidateId }
+    })
+  },
+
+  patternResultForFile(fileId) {
+    const state = get()
+    const targetId = fileId ?? state.activeFileId
+    if (!targetId) return null
+    const meta = state.files.find((file) => file.fileId === targetId)
+    const entries = Object.values(state.completedByKey).filter(
+      (result) => result.fileId === targetId
+    )
+    if (entries.length === 0) return null
+    if (meta?.dataFingerprint) {
+      const targetKey = eegPatternFingerprintKey(meta.dataFingerprint)
+      const matching = entries.filter(
+        (result) =>
+          result.dataFingerprint &&
+          eegPatternFingerprintKey(result.dataFingerprint) === targetKey
+      )
+      return matching[matching.length - 1] ?? null
+    }
+    return entries[entries.length - 1] ?? null
+  },
+
+  dismissPatternNotice() {
+    set({ patternNotice: null })
+  },
+
+  attachPatternEvents() {
+    patternEventSubscriberCount += 1
+    const subscribed = ensurePatternEventSubscription()
+    set({ patternEventsAttached: subscribed })
+  },
+
+  detachPatternEvents() {
+    if (patternEventSubscriberCount > 0) patternEventSubscriberCount -= 1
+    if (patternEventSubscriberCount > 0) return
+    patternEventSubscriberCount = 0
+    if (patternEventSubscription) {
+      try {
+        patternEventSubscription()
+      } catch {
+        /* ignore */
+      }
+      patternEventSubscription = null
+    }
+    set({ patternEventsAttached: false })
+  },
+
   async runRemoteAnalysis() {
     const state = get()
     const meta = state.activeMeta()
@@ -405,7 +1254,163 @@ export const useEegStore = create<EegState>((set, get) => ({
   }
 }))
 
+function applyPatternEvent(event: EegPatternEvent): void {
+  if (!event || typeof event !== 'object' || typeof event.event !== 'string') return
+  const state = useEegStore.getState()
+  if (event.event === 'fingerprint_upgraded') {
+    if (!event.dataFingerprint) return
+    const rekeyed: Record<string, EegPatternSearchResult> = {}
+    let dropped = 0
+    for (const [key, result] of Object.entries(state.completedByKey)) {
+      if (result.fileId !== event.fileId) {
+        rekeyed[key] = result
+        continue
+      }
+      if (
+        !result.dataFingerprint ||
+        !fingerprintsCompatible(result.dataFingerprint, event.dataFingerprint)
+      ) {
+        dropped += 1
+        continue
+      }
+      const updated: EegPatternSearchResult = {
+        ...result,
+        dataFingerprint: event.dataFingerprint
+      }
+      rekeyed[eegPatternCacheKeyFromResult(updated)] = updated
+    }
+    let activeSearch = state.activeSearch
+    let activeCleared = false
+    if (activeSearch && activeSearch.fileId === event.fileId) {
+      const compatible =
+        !activeSearch.dataFingerprint ||
+        fingerprintsCompatible(activeSearch.dataFingerprint, event.dataFingerprint)
+      if (!compatible) {
+        activeSearch = null
+        activeCleared = true
+      } else {
+        const next: EegPatternActiveSearch = {
+          ...activeSearch,
+          dataFingerprint: event.dataFingerprint
+        }
+        if (next.cacheKey && next.algorithmVersion && next.parametersHash) {
+          next.cacheKey = eegPatternCacheKey({
+            fileId: next.fileId,
+            fingerprint: event.dataFingerprint,
+            algorithmVersion: next.algorithmVersion,
+            detectorVersions: next.detectorVersions,
+            parametersHash: next.parametersHash
+          })
+        }
+        activeSearch = next
+      }
+    }
+    const selectedCleared =
+      activeCleared || (dropped > 0 && state.activeFileId === event.fileId)
+    useEegStore.setState({
+      completedByKey: rekeyed,
+      activeSearch,
+      pendingKind: activeCleared ? null : state.pendingKind,
+      selectedPattern: selectedCleared ? null : state.selectedPattern,
+      files: updateFileFingerprint(
+        state.files,
+        event.fileId,
+        event.dataFingerprint,
+        event.loadGeneration
+      )
+    })
+    return
+  }
+  if (event.event === 'fingerprint_hash_failed') {
+    if (!event.dataFingerprint) return
+    const active = state.activeSearch
+    const activeSearch =
+      active && active.fileId === event.fileId
+        ? {
+            ...active,
+            dataFingerprint:
+              mergeFingerprints(active.dataFingerprint, event.dataFingerprint) ??
+              event.dataFingerprint
+          }
+        : active
+    const existingFile = state.files.find((file) => file.fileId === event.fileId)
+    const merged =
+      mergeFingerprints(existingFile?.dataFingerprint, event.dataFingerprint) ??
+      event.dataFingerprint
+    useEegStore.setState({
+      activeSearch,
+      files: updateFileFingerprint(state.files, event.fileId, merged)
+    })
+    return
+  }
+  if (event.event === 'file_changed') {
+    const affected = new Set<string>()
+    for (const fileId of [event.fileId, event.oldFileId, event.newFileId]) {
+      if (typeof fileId === 'string' && fileId !== '') affected.add(fileId)
+    }
+    if (affected.size === 0) return
+    const active = state.activeSearch
+    const activeAffected = Boolean(active && affected.has(active.fileId))
+    if (activeAffected) {
+      patternEpoch += 1
+      patternCancelRequestedId = null
+      patternActivePromise = null
+    }
+    let files = state.files
+    let activeFileId = state.activeFileId
+    const oldId = event.oldFileId
+    const newId = event.newFileId ?? event.fileId
+    if (oldId && newId && oldId !== newId) {
+      const target = newId
+      const hasTarget = files.some((file) => file.fileId === target)
+      if (hasTarget) {
+        files = files.filter((file) => file.fileId !== oldId)
+      } else {
+        files = files.map((file) =>
+          file.fileId === oldId ? { ...file, fileId: target } : file
+        )
+      }
+      if (activeFileId === oldId) activeFileId = target
+    }
+    if (event.dataFingerprint && newId) {
+      files = updateFileFingerprint(files, newId, event.dataFingerprint)
+    }
+    const relevant =
+      activeAffected ||
+      state.files.some((file) => affected.has(file.fileId)) ||
+      Object.values(state.completedByKey).some((result) => affected.has(result.fileId))
+    if (!relevant) return
+    const selectedAffected = Boolean(
+      activeAffected ||
+        (state.activeFileId !== null && affected.has(state.activeFileId)) ||
+        (activeFileId !== null && affected.has(activeFileId))
+    )
+    useEegStore.setState({
+      completedByKey: removePatternResults(state.completedByKey, affected),
+      files,
+      activeFileId,
+      activeSearch: activeAffected ? null : active,
+      pendingKind: activeAffected ? null : state.pendingKind,
+      selectedPattern: selectedAffected ? null : state.selectedPattern,
+      patternNotice: event.message || '檔案已變更，已重新載入，原搜尋結果已清除'
+    })
+  }
+}
+
 export function resetEegStoreForTests(): void {
+  if (patternEventSubscription) {
+    try {
+      patternEventSubscription()
+    } catch {
+      /* ignore */
+    }
+    patternEventSubscription = null
+  }
+  patternEventSubscriberCount = 0
+  patternEpoch = 0
+  patternSearchSeq = 0
+  patternActivePromise = null
+  patternCancelRequestedId = null
   signalSeq = 0
   psdSeq = 0
   useEegStore.setState({
@@ -426,6 +1431,12 @@ export function resetEegStoreForTests(): void {
     analysis: null,
     analysisLoading: false,
     analysisError: null,
+    activeSearch: null,
+    completedByKey: {},
+    selectedPattern: null,
+    pendingKind: null,
+    patternNotice: null,
+    patternEventsAttached: false,
     openError: null,
     opening: false
   })

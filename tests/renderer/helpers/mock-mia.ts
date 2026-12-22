@@ -31,10 +31,14 @@ import type {
   DicomRenderResult,
   DicomWaveformEnvelopeRequest,
   DicomWaveformEnvelopeResult,
+  EegFileFingerprint,
   EegFileFingerprintResult,
   EegMetadata,
   EegPatternCancelResult,
+  EegPatternCandidate,
   EegPatternEvent,
+  EegPatternGroup,
+  EegPatternKind,
   EegPatternSearchRequest,
   EegPatternSearchResult,
   EegPsdResult,
@@ -260,6 +264,102 @@ export function sampleEegMeta(overrides: Partial<EegMetadata> = {}): EegMetadata
       { onset: 9, duration: 0, description: 'marker' }
     ],
     nAnnotations: 3,
+    ...overrides
+  }
+}
+
+const PATTERN_KIND_ORDER: readonly EegPatternKind[] = [
+  'spike_sharp',
+  'focal_delta',
+  'generalized_slow',
+  'low_voltage_flat',
+  'spike_wave_3hz',
+  'burst_suppression'
+]
+
+function patternMaturity(kind: EegPatternKind): 'priority' | 'experimental' {
+  return kind === 'spike_wave_3hz' || kind === 'burst_suppression' ? 'experimental' : 'priority'
+}
+
+export function sampleEegFingerprint(
+  overrides: Partial<EegFileFingerprint> = {}
+): EegFileFingerprint {
+  return {
+    sha256: null,
+    sizeBytes: 4096,
+    mtimeMs: 1_700_000_000_000,
+    source: 'stat-fallback',
+    ...overrides
+  }
+}
+
+export function samplePatternCandidate(
+  kind: EegPatternKind,
+  overrides: Partial<EegPatternCandidate> = {}
+): EegPatternCandidate {
+  return {
+    id: `${kind}-1`,
+    kind,
+    maturity: patternMaturity(kind),
+    onsetSec: 1.25,
+    durationSec: 0.3,
+    channels: ['Fz', 'Cz'],
+    peakChannel: 'Fz',
+    peakTimeSec: 1.35,
+    peakAmplitudeUv: 120,
+    score: 0.82,
+    features: {},
+    qualityWarnings: [],
+    artifactEvidence: [],
+    ...overrides
+  }
+}
+
+export function samplePatternGroup(
+  kind: EegPatternKind,
+  candidates: EegPatternCandidate[] = []
+): EegPatternGroup {
+  return {
+    kind,
+    maturity: patternMaturity(kind),
+    totalCount: candidates.length,
+    returnedCount: candidates.length,
+    truncated: false,
+    candidates
+  }
+}
+
+export function samplePatternResult(
+  overrides: Partial<EegPatternSearchResult> = {}
+): EegPatternSearchResult {
+  return {
+    searchId: 'search-1',
+    fileId: 'f1',
+    dataFingerprint: sampleEegFingerprint(),
+    loadGeneration: 1,
+    mode: 'per-job-process',
+    status: 'completed',
+    cacheHit: false,
+    algorithmVersion: '2.2.0-worker',
+    detectorVersions: {},
+    parametersHash: '0'.repeat(64),
+    parameters: { topN: 50 },
+    searchedAt: '2026-12-22T00:00:00.000Z',
+    quality: { channels: [], warnings: [] },
+    results: PATTERN_KIND_ORDER.map((kind) => samplePatternGroup(kind, [])),
+    timingMs: { total: 0, snapshotAcquire: 0, workload: 0 },
+    snapshot: {
+      dtype: 'float32',
+      channels: 3,
+      samples: 2560,
+      bytes: 0,
+      maxBytes: null,
+      blockChannels: null,
+      blockChannelsRequested: null,
+      estimatedTransientBytes: null,
+      transientBudgetBytes: null
+    },
+    memory: { maxRssBytes: 0, workerMaxRssBytes: 0 },
     ...overrides
   }
 }
