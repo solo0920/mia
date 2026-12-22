@@ -22,6 +22,7 @@ rewritten once Phase 1A 2.2+ begins.
 
 from __future__ import annotations
 
+import json
 import math
 import multiprocessing
 import os
@@ -37,11 +38,17 @@ import numpy as np
 
 SPIKE_SCHEMA_VERSION = "eeg-pattern-spike-2.1"
 MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
+SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 * 1024 * 1024
+# Conservative per-sample transient estimate while reading/converting a block:
+# float64 raw block (8) + scaled temporary (8) + float32 cast (4) = 20 bytes.
+SNAPSHOT_ESTIMATED_BYTES_PER_SAMPLE = 20
+PATTERN_RESPONSE_MAX_BYTES = 4 * 1024 * 1024
 DEFAULT_ITERATIONS = 64
 MAX_ITERATIONS = 100000
 MAX_HEAVY_SVD_SIZE = 2048
+MAX_BLOCK_CHANNELS = 64
 ALLOWED_MODES = ("thread", "process")
-SNAPSHOT_BLOCK_CHANNELS = 8
+SNAPSHOT_BLOCK_CHANNELS = 2
 SPIKE_WORKLOAD_LABEL = "synthetic-spectral-scan-placeholder"
 
 _READER_BY_EXT = {
@@ -110,6 +117,27 @@ def _parse_int(value: Any, name: str, minimum: int, maximum: int, default: int) 
     return parsed
 
 
+def estimate_transient_bytes(n_times: int, block_channels: int) -> int:
+    return int(n_times) * int(block_channels) * SNAPSHOT_ESTIMATED_BYTES_PER_SAMPLE
+
+
+def resolve_block_channels(
+    n_times: int, requested: int = SNAPSHOT_BLOCK_CHANNELS
+) -> int:
+    """Clamp the requested channel block so transient buffers stay within budget."""
+
+    if n_times <= 0:
+        raise SpikeError("BAD_REQUEST", "取樣點數必須大於 0")
+    per_channel = int(n_times) * SNAPSHOT_ESTIMATED_BYTES_PER_SAMPLE
+    max_channels = SNAPSHOT_TRANSIENT_BUDGET_BYTES // max(1, per_channel)
+    if max_channels < 1:
+        raise SpikeError(
+            "PATTERN_INPUT_TOO_LARGE",
+            "單一通道讀取暫存超過 SNAPSHOT_TRANSIENT_BUDGET_BYTES（64 MiB）上限",
+        )
+    return max(1, min(int(requested), max_channels))
+
+
 def build_spike_job_spec(loaded: Any, params: dict[str, Any]) -> dict[str, Any]:
     search_id = params.get("searchId")
     if not isinstance(search_id, str) or search_id.strip() == "" or len(search_id) > 128:
@@ -123,9 +151,18 @@ def build_spike_job_spec(loaded: Any, params: dict[str, Any]) -> dict[str, Any]:
     heavy_svd_size = _parse_int(
         params.get("heavySvdSize"), "heavySvdSize", 0, MAX_HEAVY_SVD_SIZE, 0
     )
+    requested_block = _parse_int(
+        params.get("blockChannels"),
+        "blockChannels",
+        1,
+        MAX_BLOCK_CHANNELS,
+        SNAPSHOT_BLOCK_CHANNELS,
+    )
     n_channels = len(loaded.meta.get("channels", [])) or len(getattr(loaded.raw, "ch_names", []))
     n_times = int(getattr(loaded.raw, "n_times", 0))
     required_bytes = ensure_snapshot_fits(n_channels, n_times)
+    block_channels = resolve_block_channels(n_times, requested_block)
+    transient_bytes = estimate_transient_bytes(n_times, block_channels)
     return {
         "spike": True,
         "spikeSchemaVersion": SPIKE_SCHEMA_VERSION,
@@ -137,6 +174,10 @@ def build_spike_job_spec(loaded: Any, params: dict[str, Any]) -> dict[str, Any]:
         "nChannels": n_channels,
         "nTimes": n_times,
         "snapshotBytes": required_bytes,
+        "blockChannelsRequested": requested_block,
+        "blockChannels": block_channels,
+        "transientBudgetBytes": SNAPSHOT_TRANSIENT_BUDGET_BYTES,
+        "estimatedTransientBytes": transient_bytes,
         "mode": mode,
         "iterations": iterations,
         "heavySvdSize": heavy_svd_size,
@@ -148,21 +189,26 @@ def _open_raw_for_snapshot(path: str, ext: str) -> Any:
     import mne
 
     mne.set_log_level("ERROR")
-    if ext == ".set":
-        reader = getattr(mne.io, "read_raw_eeglab", None)
-        if reader is None:
-            raise SpikeError("UNSUPPORTED_FORMAT", "目前 MNE 版本不支援 read_raw_eeglab")
-        return reader(path, preload=True, verbose="ERROR")
-    reader_name = _READER_BY_EXT.get(ext)
-    if reader_name is None:
-        raise SpikeError("UNSUPPORTED_FORMAT", f"不支援的快照格式：{ext or '（無副檔名）'}")
-    reader = getattr(mne.io, reader_name, None)
-    if reader is None:
-        raise SpikeError("UNSUPPORTED_FORMAT", f"目前 MNE 版本不支援 {reader_name}")
     try:
-        return reader(path, preload=False, verbose="ERROR")
-    except TypeError:
-        return reader(path, preload=False)
+        if ext == ".set":
+            reader = getattr(mne.io, "read_raw_eeglab", None)
+            if reader is None:
+                raise SpikeError("UNSUPPORTED_FORMAT", "目前 MNE 版本不支援 read_raw_eeglab")
+            return reader(path, preload=True, verbose="ERROR")
+        reader_name = _READER_BY_EXT.get(ext)
+        if reader_name is None:
+            raise SpikeError("UNSUPPORTED_FORMAT", f"不支援的快照格式：{ext or '（無副檔名）'}")
+        reader = getattr(mne.io, reader_name, None)
+        if reader is None:
+            raise SpikeError("UNSUPPORTED_FORMAT", f"目前 MNE 版本不支援 {reader_name}")
+        try:
+            return reader(path, preload=False, verbose="ERROR")
+        except TypeError:
+            return reader(path, preload=False)
+    except SpikeError:
+        raise
+    except Exception as exc:
+        raise SpikeError("SNAPSHOT_FAILED", f"無法建立快照：{str(exc)[:300]}") from exc
 
 
 def acquire_snapshot_from_path(
@@ -189,6 +235,8 @@ def acquire_snapshot_from_path(
         n_channels = len(raw.ch_names)
         n_times = int(raw.n_times)
         required = ensure_snapshot_fits(n_channels, n_times, max_bytes)
+        block = resolve_block_channels(n_times, block_channels)
+        transient_bytes = estimate_transient_bytes(n_times, block)
         if cancel_event is not None and cancel_event.is_set():
             return {
                 "cancelled": True,
@@ -197,6 +245,9 @@ def acquire_snapshot_from_path(
                 "snapshotBytes": 0,
                 "channels": n_channels,
                 "samples": n_times,
+                "blockChannels": block,
+                "estimatedTransientBytes": transient_bytes,
+                "transientBudgetBytes": SNAPSHOT_TRANSIENT_BUDGET_BYTES,
             }
         effective_scales = list(scales)
         if len(effective_scales) != n_channels:
@@ -205,7 +256,7 @@ def acquire_snapshot_from_path(
             ]
         snapshot = np.empty((n_channels, n_times), dtype=np.float32)
         checks = 0
-        for start in range(0, n_channels, max(1, block_channels)):
+        for start in range(0, n_channels, max(1, block)):
             if cancel_event is not None and cancel_event.is_set():
                 del snapshot
                 return {
@@ -215,8 +266,11 @@ def acquire_snapshot_from_path(
                     "snapshotBytes": 0,
                     "channels": n_channels,
                     "samples": n_times,
+                    "blockChannels": block,
+                    "estimatedTransientBytes": transient_bytes,
+                    "transientBudgetBytes": SNAPSHOT_TRANSIENT_BUDGET_BYTES,
                 }
-            stop = min(n_channels, start + max(1, block_channels))
+            stop = min(n_channels, start + max(1, block))
             picks = list(range(start, stop))
             data = np.asarray(raw.get_data(picks=picks), dtype=np.float64)
             data = np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
@@ -233,6 +287,9 @@ def acquire_snapshot_from_path(
                 "snapshotBytes": 0,
                 "channels": n_channels,
                 "samples": n_times,
+                "blockChannels": block,
+                "estimatedTransientBytes": transient_bytes,
+                "transientBudgetBytes": SNAPSHOT_TRANSIENT_BUDGET_BYTES,
             }
         acquire_ms = (time.perf_counter() - t0) * 1000.0
         return {
@@ -242,6 +299,9 @@ def acquire_snapshot_from_path(
             "snapshotBytes": int(required),
             "channels": n_channels,
             "samples": n_times,
+            "blockChannels": block,
+            "estimatedTransientBytes": transient_bytes,
+            "transientBudgetBytes": SNAPSHOT_TRANSIENT_BUDGET_BYTES,
             "snapshotChecks": checks,
             "maxRssBytes": _maxrss_bytes(),
         }
@@ -421,18 +481,62 @@ class _ActiveJob:
         self.thread_started_perf: float | None = None
         self.process: Any = None
         self.conn: Any = None
+        self.death_send: Any = None
         self.monitor_thread: threading.Thread | None = None
         self.snapshot_bytes = int(spec.get("snapshotBytes") or 0)
 
 
-def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
-    """Child process entry for the experimental process-mode spike."""
+def encode_worker_message(
+    payload: dict[str, Any], max_bytes: int = PATTERN_RESPONSE_MAX_BYTES
+) -> bytes:
+    """Serialize one worker message to UTF-8 JSON with a hard payload limit."""
+
+    data = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    if len(data) > max_bytes:
+        raise SpikeError(
+            "PATTERN_RESPONSE_TOO_LARGE",
+            f"worker 回應 {len(data)} bytes 超過上限 {max_bytes} bytes",
+        )
+    return data
+
+
+def _process_entry(result_conn: Any, death_conn: Any, spec: dict[str, Any]) -> None:
+    """Child process entry for the experimental per-job process spike.
+
+    Worker→sidecar messages are JSON bytes only (no pickle). A dedicated
+    parent-death pipe watcher exits the child if the sidecar disappears
+    (including SIGKILL), so no orphan computation survives.
+    """
 
     stage_sent = "queued"
 
+    def watch_parent() -> None:
+        try:
+            death_conn.recv_bytes()
+        except BaseException:
+            os._exit(1)
+        os._exit(1)
+
+    threading.Thread(target=watch_parent, name="spike-parent-watch", daemon=True).start()
+
     def send_message(payload: dict[str, Any]) -> None:
         try:
-            conn.send(payload)
+            result_conn.send_bytes(encode_worker_message(payload))
+        except SpikeError as exc:
+            if payload.get("type") == "result":
+                try:
+                    fallback = encode_worker_message(
+                        {
+                            "type": "error",
+                            "code": exc.code,
+                            "message": exc.message,
+                        }
+                    )
+                    result_conn.send_bytes(fallback)
+                except Exception:
+                    pass
         except Exception:
             pass
 
@@ -448,7 +552,16 @@ def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
             spec["ext"],
             spec.get("scales", []),
             cancel_event=None,
+            block_channels=int(spec.get("blockChannels") or SNAPSHOT_BLOCK_CHANNELS),
         )
+        snapshot_info = {
+            "channels": acquired.get("channels"),
+            "samples": acquired.get("samples"),
+            "bytes": acquired.get("snapshotBytes", 0),
+            "blockChannels": acquired.get("blockChannels"),
+            "estimatedTransientBytes": acquired.get("estimatedTransientBytes"),
+            "transientBudgetBytes": acquired.get("transientBudgetBytes"),
+        }
         if acquired.get("cancelled"):
             send_message(
                 {
@@ -462,11 +575,7 @@ def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
                             "workloadMs": 0.0,
                             "totalMs": acquired.get("acquireMs", 0.0),
                         },
-                        snapshot_info={
-                            "channels": acquired.get("channels"),
-                            "samples": acquired.get("samples"),
-                            "bytes": 0,
-                        },
+                        snapshot_info=snapshot_info,
                         workload=None,
                         cancel={"requested": True, "observedStage": "snapshot", "stopMs": None},
                     ),
@@ -481,11 +590,6 @@ def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
             heavy_svd_size=spec["heavySvdSize"],
             stage_callback=stage_callback,
         )
-        snapshot_info = {
-            "channels": acquired["channels"],
-            "samples": acquired["samples"],
-            "bytes": acquired["snapshotBytes"],
-        }
         del snapshot
         result = _build_job_result(
             spec,
@@ -504,9 +608,11 @@ def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
                 "stopMs": None,
             },
         )
-        result["memory"]["maxRssBytes"] = max(
+        worker_rss = max(
             int(acquired.get("maxRssBytes") or 0), int(workload.get("maxRssBytes") or 0)
         )
+        result["memory"]["maxRssBytes"] = worker_rss
+        result["memory"]["workerMaxRssBytes"] = worker_rss
         send_message({"type": "result", "result": result})
     except SpikeError as exc:
         send_message({"type": "error", "code": exc.code, "message": exc.message})
@@ -520,7 +626,7 @@ def _process_entry(conn: Any, spec: dict[str, Any]) -> None:
         )
     finally:
         try:
-            conn.close()
+            result_conn.close()
         except Exception:
             pass
 
@@ -558,11 +664,23 @@ def _build_job_result(
             "samples": snapshot_info.get("samples"),
             "bytes": snapshot_info.get("bytes", 0),
             "maxBytes": MAX_SNAPSHOT_BYTES,
+            "blockChannels": snapshot_info.get("blockChannels", spec.get("blockChannels")),
+            "blockChannelsRequested": snapshot_info.get(
+                "blockChannelsRequested", spec.get("blockChannelsRequested")
+            ),
+            "estimatedTransientBytes": snapshot_info.get(
+                "estimatedTransientBytes", spec.get("estimatedTransientBytes")
+            ),
+            "transientBudgetBytes": snapshot_info.get(
+                "transientBudgetBytes", spec.get("transientBudgetBytes")
+            ),
         },
         "workload": workload,
         "cancel": cancel or {"requested": False, "observedStage": None, "stopMs": None},
         "memory": {
             "maxRssBytes": int((workload or {}).get("maxRssBytes") or _maxrss_bytes()),
+            "workerMaxRssBytes": int((workload or {}).get("maxRssBytes") or _maxrss_bytes()),
+            "parentMaxRssBytes": _maxrss_bytes(),
         },
         "environment": {
             "platform": platform.platform(),
@@ -611,20 +729,23 @@ class SpikeJobManager:
 
     def _start_process_job_locked(self, job: _ActiveJob) -> None:
         ctx = multiprocessing.get_context("spawn")
-        parent_conn, child_conn = ctx.Pipe(duplex=False)
+        result_recv, result_send = ctx.Pipe(duplex=False)
+        death_recv, death_send = ctx.Pipe(duplex=False)
         process = ctx.Process(
             target=_process_entry,
-            args=(child_conn, job.spec),
+            args=(result_send, death_recv, job.spec),
             name=f"pattern-spike-{job.search_id}",
             daemon=True,
         )
         process.start()
-        try:
-            child_conn.close()
-        except Exception:
-            pass
+        for conn in (result_send, death_recv):
+            try:
+                conn.close()
+            except Exception:
+                pass
         job.process = process
-        job.conn = parent_conn
+        job.conn = result_recv
+        job.death_send = death_send
         job.thread_started_perf = time.perf_counter()
         job.monitor_thread = threading.Thread(
             target=self._monitor_process_job,
@@ -640,6 +761,17 @@ class SpikeJobManager:
                 job.current_stage = stage
 
     def _finish_job(self, job: _ActiveJob, response: dict[str, Any]) -> None:
+        if response.get("ok") is True and isinstance(response.get("result"), dict):
+            memory = response["result"].setdefault("memory", {})
+            parent_rss = _maxrss_bytes()
+            memory["parentMaxRssBytes"] = parent_rss
+            worker_rss = int(
+                memory.get("workerMaxRssBytes") or memory.get("maxRssBytes") or 0
+            )
+            if worker_rss <= 0:
+                worker_rss = parent_rss
+            memory["workerMaxRssBytes"] = worker_rss
+            memory["maxRssBytes"] = worker_rss
         with self._lock:
             if self._active is job:
                 self._active = None
@@ -657,6 +789,7 @@ class SpikeJobManager:
                 job.spec["ext"],
                 job.spec.get("scales", []),
                 cancel_event=job.cancel_event,
+                block_channels=int(job.spec.get("blockChannels") or SNAPSHOT_BLOCK_CHANNELS),
             )
             if acquired.get("cancelled"):
                 stop_ms = (
@@ -777,10 +910,20 @@ class SpikeJobManager:
             while True:
                 if conn is not None and conn.poll(0.02):
                     try:
-                        message = conn.recv()
-                    except (EOFError, OSError):
+                        raw = conn.recv_bytes(PATTERN_RESPONSE_MAX_BYTES + 4096)
+                        message = json.loads(raw.decode("utf-8"))
+                    except EOFError:
+                        # Child exited/crashed without sending a final message.
+                        break
+                    except SpikeError:
+                        message = None
+                    except Exception:
                         message = None
                     if message is None:
+                        error = {
+                            "code": "PATTERN_RESPONSE_TOO_LARGE",
+                            "message": "worker 訊息無法解析或超過 payload 上限",
+                        }
                         break
                     if message.get("type") == "stage":
                         self._set_stage(job, str(message.get("stage") or "unknown"))
@@ -827,7 +970,7 @@ class SpikeJobManager:
                 # Process exited unexpectedly or closed pipe without a result.
                 if process is not None and process.exitcode not in (None, 0):
                     error = {
-                        "code": "INTERNAL_ERROR",
+                        "code": "PATTERN_WORKER_CRASHED",
                         "message": f"spike worker process 異常結束（exit={process.exitcode}）",
                     }
                 else:
@@ -864,6 +1007,12 @@ class SpikeJobManager:
             try:
                 if conn is not None:
                     conn.close()
+            except Exception:
+                pass
+            try:
+                if job.death_send is not None:
+                    job.death_send.close()
+                    job.death_send = None
             except Exception:
                 pass
             self._terminate_process(process)

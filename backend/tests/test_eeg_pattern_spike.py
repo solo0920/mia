@@ -7,6 +7,9 @@ scaffolding. They intentionally do not assert any pattern-detection behavior.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -25,9 +28,11 @@ if str(ROOT) not in sys.path:
 
 from backend.eeg_patterns.spike import (
     MAX_SNAPSHOT_BYTES,
+    PATTERN_RESPONSE_MAX_BYTES,
     SpikeError,
     acquire_snapshot_from_path,
     build_spike_job_spec,
+    encode_worker_message,
     ensure_snapshot_fits,
     run_spike_workload,
 )
@@ -322,6 +327,266 @@ def test_sidecar_spike_cancel_unknown_search_is_not_accepted() -> None:
         missing = client.request("spike_cancel", {})
         assert missing.get("ok") is False
         assert missing["error"]["code"] == "BAD_REQUEST"
+    finally:
+        client.close()
+
+
+def _child_pids(parent_pid: int) -> list[int]:
+    output = subprocess.check_output(["ps", "-ax", "-o", "pid=,ppid=,command="], text=True)
+    children: list[int] = []
+    for line in output.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 2:
+            continue
+        try:
+            pid, ppid = int(parts[0]), int(parts[1])
+        except ValueError:
+            continue
+        command = parts[2] if len(parts) > 2 else ""
+        if ppid == parent_pid and "multiprocessing.spawn" in command:
+            children.append(pid)
+    return children
+
+
+def _wait_for_child(parent_pid: int, timeout: float = 10.0) -> int:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        children = _child_pids(parent_pid)
+        if children:
+            return children[0]
+        time.sleep(0.02)
+    raise AssertionError("worker process did not appear")
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = subprocess.check_output(["ps", "-o", "stat=", "-p", str(pid)], text=True).strip()
+        return stat != "" and not stat.startswith("Z")
+    except subprocess.CalledProcessError:
+        return False
+
+
+def _wait_dead(pid: int, timeout: float = 5.0) -> bool:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.02)
+    return not _pid_alive(pid)
+
+
+def test_payload_limit_and_worst_case_candidate_json() -> None:
+    kinds = [
+        "spike_sharp",
+        "focal_delta",
+        "generalized_slow",
+        "low_voltage_flat",
+        "spike_wave_3hz",
+        "burst_suppression",
+    ]
+    groups = []
+    for kind in kinds:
+        candidates = []
+        for idx in range(50):
+            candidates.append(
+                {
+                    "id": f"{kind}-{idx}",
+                    "kind": kind,
+                    "maturity": "priority" if kind in kinds[:4] else "experimental",
+                    "onsetSec": round(idx * 1.25, 3),
+                    "durationSec": 0.5,
+                    "channels": [f"EEG{i:02d}" for i in range(4)],
+                    "peakChannel": f"EEG{idx % 4:02d}",
+                    "peakTimeSec": round(idx * 1.25, 3),
+                    "peakAmplitudeUv": 42.125,
+                    "score": 0.87,
+                    "features": {f"feature_{j}": round(j * 0.1, 3) for j in range(12)},
+                    "qualityWarnings": ["warning-channel"] if idx == 0 else [],
+                    "artifactEvidence": ["eye_movement_like"] if idx == 1 else [],
+                }
+            )
+        groups.append(
+            {
+                "kind": kind,
+                "maturity": "priority" if kind in kinds[:4] else "experimental",
+                "totalCount": 143,
+                "returnedCount": 50,
+                "truncated": True,
+                "candidates": candidates,
+            }
+        )
+    payload = {"type": "result", "result": {"results": groups, "quality": {"warnings": []}}}
+    encoded = encode_worker_message(payload)
+    assert len(encoded) <= PATTERN_RESPONSE_MAX_BYTES
+    decoded = json.loads(encoded.decode("utf-8"))
+    assert len(decoded["result"]["results"]) == 6
+    assert all(len(group["candidates"]) == 50 for group in decoded["result"]["results"])
+
+    with pytest.raises(SpikeError) as exc_info:
+        encode_worker_message({"type": "result", "blob": "x" * (PATTERN_RESPONSE_MAX_BYTES + 1)})
+    assert exc_info.value.code == "PATTERN_RESPONSE_TOO_LARGE"
+
+
+def test_packaged_resource_list_includes_pattern_package() -> None:
+    config = (ROOT / "electron-builder.yml").read_text(encoding="utf-8")
+    assert "from: backend/eeg_patterns" in config
+    assert "to: backend/eeg_patterns" in config
+    # Ensure the pattern package is filtered against cache artifacts.
+    start = config.index("from: backend/eeg_patterns")
+    block = config[start : start + 400]
+    assert "!**/__pycache__/**" in block
+    assert "!**/*.pyc" in block
+
+
+def test_sidecar_process_crash_recovery() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        _, pending = client.send_async(
+            "spike_detect",
+            {
+                "searchId": "spike-crash-1",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 100000,
+                "heavySvdSize": 0,
+            },
+        )
+        child_pid = _wait_for_child(client.proc.pid)
+        os.kill(child_pid, signal.SIGKILL)
+        response = client.wait(pending, timeout=15.0)
+        assert response.get("ok") is False, response
+        assert response["error"]["code"] == "PATTERN_WORKER_CRASHED"
+
+        recovered = client.request(
+            "spike_detect",
+            {
+                "searchId": "spike-crash-recovered",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 1,
+                "heavySvdSize": 0,
+            },
+            timeout=30.0,
+        )
+        assert recovered.get("ok") is True, recovered
+        assert recovered["result"]["status"] == "completed"
+    finally:
+        client.close()
+
+
+def test_sidecar_sigkill_exits_worker_orphan() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    child_pid: int | None = None
+    try:
+        client.send_async(
+            "spike_detect",
+            {
+                "searchId": "spike-orphan-1",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 100000,
+                "heavySvdSize": 0,
+            },
+        )
+        child_pid = _wait_for_child(client.proc.pid)
+        os.kill(client.proc.pid, signal.SIGKILL)
+        client.proc.wait(timeout=5.0)
+        assert _wait_dead(child_pid, timeout=5.0), "worker process remained alive after sidecar SIGKILL"
+    finally:
+        if child_pid is not None and _pid_alive(child_pid):
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except Exception:
+                pass
+        client.close()
+
+
+def test_sidecar_process_cancel_and_restart() -> None:
+    if not REAL_EDF.is_file():
+        pytest.skip("S001R04.edf 不存在")
+    client, meta = _start_client_and_load(REAL_EDF)
+    try:
+        _, pending = client.send_async(
+            "spike_detect",
+            {
+                "searchId": "spike-process-cancel-1",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 100000,
+                "heavySvdSize": 0,
+            },
+        )
+        child_pid = _wait_for_child(client.proc.pid)
+        ack = client.request("spike_cancel", {"searchId": "spike-process-cancel-1"})
+        assert ack.get("ok") is True, ack
+        assert ack["result"]["accepted"] is True
+        cancelled = client.wait(pending, timeout=15.0)
+        assert cancelled.get("ok") is True, cancelled
+        assert cancelled["result"]["status"] == "cancelled"
+        assert _wait_dead(child_pid, timeout=5.0)
+
+        restarted = client.request(
+            "spike_detect",
+            {
+                "searchId": "spike-process-cancel-restarted",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 1,
+                "heavySvdSize": 0,
+            },
+            timeout=30.0,
+        )
+        assert restarted.get("ok") is True, restarted
+        assert restarted["result"]["status"] == "completed"
+    finally:
+        client.close()
+
+
+def test_sidecar_snapshot_failure_recovers(tmp_path: Path) -> None:
+    temp_file = tmp_path / "fixture.edf"
+    shutil.copyfile(FIXTURE_EDF, temp_file)
+    client, meta = _start_client_and_load(temp_file)
+    try:
+        temp_file.unlink()
+        failed = client.request(
+            "spike_detect",
+            {
+                "searchId": "spike-snapshot-fail",
+                "fileId": meta["fileId"],
+                "mode": "process",
+                "iterations": 1,
+                "heavySvdSize": 0,
+            },
+            timeout=30.0,
+        )
+        assert failed.get("ok") is False, failed
+        assert failed["error"]["code"] == "SNAPSHOT_FAILED"
+
+        loaded = client.request("load", {"path": str(FIXTURE_EDF)})
+        assert loaded.get("ok") is True, loaded
+        recovered = client.request(
+            "spike_detect",
+            {
+                "searchId": "spike-snapshot-recovered",
+                "fileId": loaded["result"]["fileId"],
+                "mode": "process",
+                "iterations": 1,
+                "heavySvdSize": 0,
+            },
+            timeout=30.0,
+        )
+        assert recovered.get("ok") is True, recovered
+        assert recovered["result"]["status"] == "completed"
     finally:
         client.close()
 

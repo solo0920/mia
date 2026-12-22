@@ -17,10 +17,36 @@ extraResources:
       - "**/*"
       - "!**/__pycache__/**"
       - "!**/*.pyc"
+  - from: backend/eeg_analysis
+    to: backend/eeg_analysis
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/eeg_patterns
+    to: backend/eeg_patterns
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/training
+    to: backend/training
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: models
+    to: models
+    filter:
+      - "**/*"
   - from: backend/fixtures/fixture.edf
     to: backend/fixtures/fixture.edf
   - from: README.md
     to: docs/README.md
+  - from: docs/pytorch-model-workbench.md
+    to: docs/pytorch-model-workbench.md
+  - from: docs/pytorch-workbench-runtime.md
+    to: docs/pytorch-workbench-runtime.md
   - from: updates/README.md
     to: docs/updates/README.md
   - from: openspec/specs
