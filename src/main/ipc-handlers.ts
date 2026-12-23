@@ -515,6 +515,17 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
         })
       )
     }),
+    [IPC.openspecAcceptAllAcceptanceItems]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '全部驗收參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const change = readString(rawInput.change, 'change', 'change 名稱', errors, {
+        maxLength: 256
+      })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(await deps.openspecService.acceptAllAcceptanceItems({ change }))
+    }),
     [IPC.openspecSetAcceptanceItemNote]: safe(async (rawInput) => {
       if (!isRecord(rawInput)) {
         return validationFail([{ field: '', message: '驗收註記參數必須是物件' }])

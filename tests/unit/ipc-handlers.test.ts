@@ -1079,4 +1079,40 @@ describe('EEG Analysis IPC handlers', () => {
       note: '待更多資料'
     })
   })
+
+  it('validates and forwards accept-all acceptance requests', async () => {
+    const { handlers, deps } = makeDeps()
+    const overview = {
+      workspaceRoot: '/tmp/mia',
+      workspaceFound: true,
+      changes: [],
+      generatedAt: '2026-12-23T00:00:00.000Z',
+      cliAvailable: true,
+      cliMessage: null
+    }
+    const result = {
+      overview,
+      change: 'add-alpha',
+      acceptedIndices: [0, 1],
+      acceptedItems: 2,
+      totalItems: 2,
+      allItemsAccepted: true,
+      manualAcceptancePassed: true,
+      archiveReady: true
+    }
+    const spy = vi
+      .spyOn(deps.openspecService, 'acceptAllAcceptanceItems')
+      .mockResolvedValue(result)
+
+    await expectFail(await handlers[IPC.openspecAcceptAllAcceptanceItems](null))
+    await expectFail(await handlers[IPC.openspecAcceptAllAcceptanceItems]({ change: '   ' }))
+    await expectFail(
+      await handlers[IPC.openspecAcceptAllAcceptanceItems]({ change: 'x'.repeat(257) })
+    )
+    expect(spy).not.toHaveBeenCalled()
+    expect(
+      await handlers[IPC.openspecAcceptAllAcceptanceItems]({ change: ' add-alpha ' })
+    ).toEqual({ ok: true, data: result })
+    expect(spy).toHaveBeenCalledWith({ change: 'add-alpha' })
+  })
 })

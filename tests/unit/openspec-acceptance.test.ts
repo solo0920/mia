@@ -365,6 +365,63 @@ describe('OpenspecService acceptance', () => {
     ).rejects.toMatchObject({ code: 'ACCEPTANCE_ITEM_MISMATCH' })
   })
 
+  it('accepts every pending acceptance item at once, records history and notes, and is idempotent', async () => {
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await writeFile(
+      path.join(alpha, 'acceptance-locations.json'),
+      JSON.stringify({
+        schema_version: 1,
+        tasks: {
+          '6.1': [
+            { label: '項目一', path: 'src/one.ts' },
+            { label: '項目二', path: 'src/two.ts' }
+          ]
+        }
+      })
+    )
+    const service = new OpenspecService(workspace, acceptancePath)
+    await service.setAcceptanceItemNote({
+      change: 'add-alpha',
+      index: 0,
+      path: 'src/one.ts',
+      note: '備註一'
+    })
+    const result = await service.acceptAllAcceptanceItems({ change: 'add-alpha' })
+    expect(result).toMatchObject({
+      change: 'add-alpha',
+      acceptedIndices: [0, 1],
+      acceptedItems: 2,
+      totalItems: 2,
+      allItemsAccepted: true,
+      manualAcceptancePassed: true,
+      archiveReady: true
+    })
+    const change = result.overview.changes.find((item) => item.name === 'add-alpha')!
+    expect(change.acceptanceTask?.checked).toBe(true)
+    expect(change.acceptanceTask?.locations?.every((item) => item.accepted)).toBe(true)
+    expect(change.history).toHaveLength(2)
+    expect(change.history.find((record) => record.index === 0)).toMatchObject({
+      path: 'src/one.ts',
+      label: '項目一',
+      accepted: true,
+      note: '備註一'
+    })
+    expect(await readFile(path.join(alpha, 'tasks.md'), 'utf8')).toContain(
+      '- [x] 6.1 [使用者驗收]'
+    )
+
+    const again = await service.acceptAllAcceptanceItems({ change: 'add-alpha' })
+    expect(again.acceptedIndices).toEqual([])
+    expect(again.overview.changes[0]?.history).toHaveLength(2)
+
+    await expect(
+      service.acceptAllAcceptanceItems({ change: 'add-beta' })
+    ).rejects.toMatchObject({ code: 'TASKS_NOT_FOUND' })
+    await expect(
+      service.acceptAllAcceptanceItems({ change: 'add-alpha' })
+    ).resolves.toMatchObject({ allItemsAccepted: true })
+  })
+
   it('persists acceptance notes and keeps previous acceptance records after passing, revoking, and reloading', async () => {
     const alpha = path.join(workspace, 'openspec/changes/add-alpha')
     await writeFile(

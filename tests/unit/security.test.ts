@@ -248,6 +248,7 @@ describe('local EEG pattern security boundary', () => {
     expect(INVOKE_CHANNELS).toContain(IPC.openspecReviewOverview)
     expect(INVOKE_CHANNELS).toContain(IPC.openspecReadReviewReport)
     expect(INVOKE_CHANNELS).toContain(IPC.openspecSetReviewDecision)
+    expect(INVOKE_CHANNELS).toContain(IPC.openspecAcceptAllAcceptanceItems)
     for (const forbidden of [
       'eeg:pattern-spawn',
       'eeg:pattern-exec',

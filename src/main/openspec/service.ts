@@ -38,6 +38,8 @@ import type {
   OpenSpecAcceptanceOverview,
   OpenSpecAcceptanceRecord,
   OpenSpecAcceptanceRecordDetail,
+  OpenSpecAcceptAllAcceptanceItemsInput,
+  OpenSpecAcceptAllAcceptanceItemsResult,
   OpenSpecAcceptanceRecordItem,
   OpenSpecAcceptanceRecordSummary,
   OpenSpecAcceptanceRecordsOverview,
@@ -2817,6 +2819,77 @@ export class OpenspecService {
         index: input.index,
         path: normalizedPath,
         accepted: input.accepted,
+        acceptedItems: entry?.acceptedItems ?? 0,
+        totalItems: entry?.totalItems ?? locations.length,
+        allItemsAccepted: entry?.allItemsAccepted ?? false,
+        manualAcceptancePassed: entry?.manualAcceptancePassed ?? false,
+        archiveReady: entry?.archiveReady ?? false
+      }
+    })
+  }
+
+  async acceptAllAcceptanceItems(
+    input: OpenSpecAcceptAllAcceptanceItemsInput
+  ): Promise<OpenSpecAcceptAllAcceptanceItemsResult> {
+    validateChangeName(input.change)
+    return await this.withChangeLock(input.change, async () => {
+      const { dir, workspacePath } = await this.changeDir(input.change)
+      const file = await this.readTasksFile(input.change)
+      const tasks = scanOpenSpecTasks(file.content)
+      const acceptanceTask = tasks.find((task) => task.acceptance) ?? null
+      if (!acceptanceTask) {
+        throw new OpenSpecError('此 change 沒有 [使用者驗收] 任務', 'TASKS_NOT_FOUND')
+      }
+      const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+      const locationsMap = await readAcceptanceLocationsMap(dir)
+      const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
+      if (!taskKey || locations.length === 0) {
+        throw new OpenSpecError('此 change 沒有驗收項目位置對照', 'ACCEPTANCE_ITEMS_NOT_FOUND')
+      }
+      const acceptance = this.acceptanceForWorkspace()
+      const notes = this.acceptanceNotesForWorkspace()
+      const at = new Date().toISOString()
+      const acceptedIndices: number[] = []
+      const changePrefix = `${workspacePath}/`
+      locations.forEach((item, index) => {
+        const normalizedPath = item.path.replace(/\\/g, '/').replace(/^\.\//, '')
+        const key = acceptanceItemKey(changePrefix, taskKey, index, normalizedPath)
+        const fingerprint = acceptanceItemFingerprint(taskKey, index, item)
+        if (acceptance.get(key)?.hash === fingerprint) return
+        acceptance.set(key, { hash: fingerprint, acceptedAt: at })
+        const note = notes.get(key)?.note
+        this.appendAcceptanceHistory({
+          changePath: workspacePath,
+          change: input.change,
+          kind: 'item',
+          path: normalizedPath,
+          label: item.label || normalizedPath,
+          accepted: true,
+          at,
+          index,
+          taskKey,
+          ...(note ? { note } : {})
+        })
+        acceptedIndices.push(index)
+      })
+
+      let overview = await this.acceptanceOverview()
+      let entry = overview.changes.find((change) => change.name === input.change) ?? null
+      if (entry?.acceptanceTask && entry.allItemsAccepted && !entry.acceptanceTask.checked) {
+        overview = await this.updateAcceptanceTaskCheckbox(
+          input.change,
+          acceptance,
+          entry.acceptanceTask.line,
+          true
+        )
+        entry = overview.changes.find((change) => change.name === input.change) ?? null
+      }
+      if (entry) await this.rebuildAcceptanceBackup(input.change, entry)
+      await this.saveAcceptanceStore()
+      return {
+        overview,
+        change: input.change,
+        acceptedIndices,
         acceptedItems: entry?.acceptedItems ?? 0,
         totalItems: entry?.totalItems ?? locations.length,
         allItemsAccepted: entry?.allItemsAccepted ?? false,

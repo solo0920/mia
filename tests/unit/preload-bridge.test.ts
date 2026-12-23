@@ -97,6 +97,8 @@ describe('createMiaBridge', () => {
         'setReviewDecision',
         'setDocumentAcceptance',
         'setAcceptanceItem',
+        'acceptAllAcceptanceItems',
+        'setAcceptanceItemNote',
         'onChanged'
       ],
       clipboard: ['writeText']
@@ -269,6 +271,12 @@ describe('createMiaBridge', () => {
     expect(calls[calls.length - 1]).toEqual({
       channel: IPC.openspecSetAcceptanceItem,
       args: [setItemInput]
+    })
+    const acceptAllInput = { change: 'add-demo' }
+    await api.openspec.acceptAllAcceptanceItems(acceptAllInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecAcceptAllAcceptanceItems,
+      args: [acceptAllInput]
     })
     const setItemNoteInput = {
       change: 'add-demo',

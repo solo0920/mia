@@ -431,6 +431,49 @@ async function renderAcceptance() {
       }
     }
   )
+  mia.api.openspec.acceptAllAcceptanceItems = vi.fn(async (input: { change: string }) => {
+    const fixture = changeFixtures.find((item) => item.name === input.change)
+    const locations =
+      fixture?.docs
+        .flatMap((doc) => doc.tasks ?? [])
+        .find((task) => task.acceptance)?.locations ?? []
+    const set = acceptedItemsByChange.get(input.change) ?? new Set<number>()
+    const acceptedIndices: number[] = []
+    const history = historyByChange.get(input.change) ?? []
+    locations.forEach((location, index) => {
+      if (set.has(index)) return
+      set.add(index)
+      acceptedIndices.push(index)
+      const note = notesByChange.get(input.change)?.get(index)
+      history.push({
+        kind: 'item',
+        change: input.change,
+        path: location.path,
+        label: location.label,
+        accepted: true,
+        at: '2026-12-20T11:00:00.000Z',
+        index,
+        ...(note ? { note } : {})
+      })
+    })
+    acceptedItemsByChange.set(input.change, set)
+    historyByChange.set(input.change, history)
+    const overview = buildAcceptanceOverview()
+    const change = overview.changes.find((item) => item.name === input.change)
+    return {
+      ok: true as const,
+      data: {
+        overview,
+        change: input.change,
+        acceptedIndices,
+        acceptedItems: change?.acceptedItems ?? 0,
+        totalItems: change?.totalItems ?? 0,
+        allItemsAccepted: change?.allItemsAccepted ?? false,
+        manualAcceptancePassed: change?.manualAcceptancePassed ?? false,
+        archiveReady: change?.archiveReady ?? false
+      }
+    }
+  })
   mia.api.openspec.setAcceptanceItemNote = vi.fn(
     async (input: OpenSpecSetAcceptanceItemNoteInput) => {
       const notes = notesByChange.get(input.change) ?? new Map<number, string>()
@@ -574,6 +617,46 @@ describe('acceptance (驗收) module', () => {
     )
     expect(within(sidePane).queryByRole('progressbar')).not.toBeInTheDocument()
     expect(within(sidePane).getByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
+  })
+
+  it('accepts all pending items with 全部驗收通過 next to 一鍵歸檔', async () => {
+    const { mia } = await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    const module = screen.getByLabelText('驗收模組')
+
+    const unavailable = await within(module).findByRole('button', {
+      name: '全部驗收通過不可用：此 change 尚無驗收項目位置對照'
+    })
+    expect(unavailable).toBeDisabled()
+
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    const acceptAllButton = await within(module).findByRole('button', {
+      name: '全部驗收通過：add-items'
+    })
+    expect(acceptAllButton).toBeEnabled()
+    expect(acceptAllButton).toHaveAttribute('title', '將 2 項待驗收項目全部標記為通過')
+    expect(acceptAllButton.nextElementSibling).toBe(
+      within(module).getByRole('button', { name: 'Archive 不可用：尚有 2/2 項驗收項目未通過' })
+    )
+
+    fireEvent.click(acceptAllButton)
+    await waitFor(() =>
+      expect(mia.api.openspec.acceptAllAcceptanceItems).toHaveBeenCalledWith({
+        change: 'add-items'
+      })
+    )
+    expect(mia.api.openspec.setAcceptanceItem).not.toHaveBeenCalled()
+    await waitFor(() => expect(within(module).getByText('人工驗收通過')).toBeInTheDocument())
+    expect(within(module).getByText('驗收項目：2/2')).toBeInTheDocument()
+    expect(await screen.findByText('全部驗收通過：add-items（2 項）')).toBeInTheDocument()
+    expect(within(module).getByRole('button', { name: '一鍵歸檔：add-items' })).toBeEnabled()
+    expect(
+      within(module).getByRole('button', {
+        name: '全部驗收通過不可用：所有驗收項目已通過'
+      })
+    ).toBeDisabled()
   })
 
   it('lists acceptance items in aside, highlights item code, and auto-completes acceptance after all items pass', async () => {

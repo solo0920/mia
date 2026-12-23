@@ -119,6 +119,8 @@ import type {
   MenuAction,
   MiaApi,
   OpenSpecAcceptanceItemContent,
+  OpenSpecAcceptAllAcceptanceItemsInput,
+  OpenSpecAcceptAllAcceptanceItemsResult,
   OpenSpecAcceptanceItemRequest,
   OpenSpecAcceptanceOverview,
   OpenSpecAcceptanceRecordDetail,
@@ -554,6 +556,8 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
         invoke<OpenSpecSetDocumentAcceptanceResult>(IPC.openspecSetDocumentAcceptance, input),
       setAcceptanceItem: (input: OpenSpecSetAcceptanceItemInput) =>
         invoke<OpenSpecSetAcceptanceItemResult>(IPC.openspecSetAcceptanceItem, input),
+      acceptAllAcceptanceItems: (input: OpenSpecAcceptAllAcceptanceItemsInput) =>
+        invoke<OpenSpecAcceptAllAcceptanceItemsResult>(IPC.openspecAcceptAllAcceptanceItems, input),
       setAcceptanceItemNote: (input: OpenSpecSetAcceptanceItemNoteInput) =>
         invoke<OpenSpecSetAcceptanceItemNoteResult>(IPC.openspecSetAcceptanceItemNote, input),
       onChanged: (callback: (event: { changedAt: string }) => void) =>

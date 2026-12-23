@@ -21,11 +21,13 @@ export function AcceptanceModule(): React.JSX.Element {
   const load = useAcceptanceStore((s) => s.load)
   const refreshFromExternalChange = useAcceptanceStore((s) => s.refreshFromExternalChange)
   const archiveCurrent = useAcceptanceStore((s) => s.archiveCurrent)
+  const acceptAllItems = useAcceptanceStore((s) => s.acceptAllItems)
   const selectedItemIndex = useAcceptanceStore((s) => s.selectedItemIndex)
   const itemContent = useAcceptanceStore((s) => s.itemContent)
   const itemLoading = useAcceptanceStore((s) => s.itemLoading)
   const itemError = useAcceptanceStore((s) => s.itemError)
   const [archiving, setArchiving] = useState(false)
+  const [acceptingAll, setAcceptingAll] = useState(false)
 
   useEffect(() => {
     if (activeModule !== 'openspec' || activeTab !== 'acceptance') return
@@ -123,6 +125,14 @@ export function AcceptanceModule(): React.JSX.Element {
   }
 
   const acceptanceLocations = selectedChange.acceptanceTask?.locations ?? []
+  const pendingAcceptanceCount = acceptanceLocations.filter((item) => !item.accepted).length
+  const canAcceptAll = acceptanceLocations.length > 0 && pendingAcceptanceCount > 0
+  const acceptAllReason =
+    acceptanceLocations.length === 0
+      ? '此 change 尚無驗收項目位置對照'
+      : pendingAcceptanceCount === 0
+        ? '所有驗收項目已通過'
+        : `將 ${pendingAcceptanceCount} 項待驗收項目全部標記為通過`
   const selectedItem =
     selectedItemIndex !== null ? acceptanceLocations[selectedItemIndex] ?? null : null
   const archiveReason = selectedChange.archiveReady
@@ -153,6 +163,26 @@ export function AcceptanceModule(): React.JSX.Element {
       else pushToast('error', `歸檔失敗：${result.message ?? '未知錯誤'}`)
     } finally {
       setArchiving(false)
+    }
+  }
+
+  const acceptAll = async (): Promise<void> => {
+    if (!canAcceptAll || acceptingAll || actionBusy || archiving) return
+    const name = selectedChange.name
+    setAcceptingAll(true)
+    try {
+      const result = await acceptAllItems()
+      if (result.ok) {
+        const count = result.acceptedCount ?? 0
+        pushToast(
+          'success',
+          count > 0 ? `全部驗收通過：${name}（${count} 項）` : `所有驗收項目已通過：${name}`
+        )
+      } else {
+        pushToast('error', `全部驗收失敗：${result.message ?? '未知錯誤'}`)
+      }
+    } finally {
+      setAcceptingAll(false)
     }
   }
 
@@ -201,8 +231,22 @@ export function AcceptanceModule(): React.JSX.Element {
           </button>
           <button
             type="button"
+            className="btn btn-small acceptance-accept-all-btn"
+            disabled={!canAcceptAll || actionBusy || archiving || acceptingAll}
+            title={acceptAllReason}
+            aria-label={
+              canAcceptAll
+                ? `全部驗收通過：${selectedChange.name}`
+                : `全部驗收通過不可用：${acceptAllReason}`
+            }
+            onClick={() => void acceptAll()}
+          >
+            {acceptingAll ? '全部驗收中…' : '全部驗收通過'}
+          </button>
+          <button
+            type="button"
             className="btn btn-small openspec-archive-btn acceptance-archive-btn"
-            disabled={!selectedChange.archiveReady || actionBusy || archiving}
+            disabled={!selectedChange.archiveReady || actionBusy || archiving || acceptingAll}
             title={archiveReason}
             aria-label={
               selectedChange.archiveReady

@@ -27,6 +27,7 @@ export interface AcceptanceState {
     index: number,
     accepted: boolean
   ): Promise<{ ok: boolean; message?: string }>
+  acceptAllItems(): Promise<{ ok: boolean; acceptedCount?: number; message?: string }>
   setAcceptanceItemNote(
     index: number,
     note: string
@@ -255,6 +256,36 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
       return { ok: true }
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : '無法更新驗收項目狀態'
+      set({ actionBusy: false, actionError: message })
+      return { ok: false, message }
+    }
+  },
+
+  async acceptAllItems() {
+    const mia = getMia()
+    const change = findChange(get().overview, get().selectedChangePath)
+    const locations = change?.acceptanceTask?.locations ?? []
+    if (!mia || !change) {
+      return { ok: false, message: '目前沒有待驗收的 change' }
+    }
+    if (locations.length === 0) {
+      return { ok: false, message: '此 change 沒有可驗收的項目' }
+    }
+    if (get().actionBusy) return { ok: false, message: '目前有其他操作進行中' }
+    const pendingCount = locations.filter((item) => !item.accepted).length
+    if (pendingCount === 0) return { ok: true, acceptedCount: 0 }
+    set({ actionBusy: true, actionError: null })
+    try {
+      const res = await mia.openspec.acceptAllAcceptanceItems({ change: change.name })
+      if (!res.ok) {
+        set({ actionBusy: false, actionError: res.error.message })
+        return { ok: false, message: res.error.message }
+      }
+      set({ actionBusy: false, overview: res.data.overview, actionError: null })
+      void useReviewInboxStore.getState().refreshSummary()
+      return { ok: true, acceptedCount: res.data.acceptedIndices.length }
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : '無法全部驗收通過'
       set({ actionBusy: false, actionError: message })
       return { ok: false, message }
     }

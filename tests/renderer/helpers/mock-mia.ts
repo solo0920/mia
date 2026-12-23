@@ -3009,6 +3009,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
       setAcceptanceItem: vi.fn(async () =>
         fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
       ),
+      acceptAllAcceptanceItems: vi.fn(async () =>
+        fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
+      ),
       setAcceptanceItemNote: vi.fn(async () =>
         fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
       ),

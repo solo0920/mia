@@ -962,6 +962,22 @@ export interface OpenSpecSetAcceptanceItemResult {
   archiveReady: boolean
 }
 
+export interface OpenSpecAcceptAllAcceptanceItemsInput {
+  change: string
+}
+
+export interface OpenSpecAcceptAllAcceptanceItemsResult {
+  overview: OpenSpecAcceptanceOverview
+  change: string
+  /** Indices of items newly accepted by this call. */
+  acceptedIndices: number[]
+  acceptedItems: number
+  totalItems: number
+  allItemsAccepted: boolean
+  manualAcceptancePassed: boolean
+  archiveReady: boolean
+}
+
 export interface OpenSpecSetAcceptanceItemNoteInput {
   change: string
   index: number
@@ -3722,6 +3738,9 @@ export interface MiaApi {
     setAcceptanceItem(
       input: OpenSpecSetAcceptanceItemInput
     ): Promise<Result<OpenSpecSetAcceptanceItemResult>>
+    acceptAllAcceptanceItems(
+      input: OpenSpecAcceptAllAcceptanceItemsInput
+    ): Promise<Result<OpenSpecAcceptAllAcceptanceItemsResult>>
     setAcceptanceItemNote(
       input: OpenSpecSetAcceptanceItemNoteInput
     ): Promise<Result<OpenSpecSetAcceptanceItemNoteResult>>
