@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "tasks": {
+    "6.1": [
+      {
+        "label": "驗收備份持久化與快照重建",
+        "path": "src/main/openspec/service.ts",
+        "symbol": "loadAcceptanceStore / saveAcceptanceStore / rebuildAcceptanceBackup",
+        "note": "確認 version 3 acceptanceBackups 相容載入、單一 change 快照重建、項目內容快取、註記與事件歷史保留，以及歸檔前補齊已通過項目內容。"
+      },
+      {
+        "label": "歸檔後保留備份與清理有效狀態",
+        "path": "src/main/openspec/service.ts",
+        "symbol": "archive",
+        "note": "確認成功歸檔後標記 archivedPath／archivedAt 並只清除該 change 的有效指紋、工作註記與工作歷史，acceptanceBackups 仍保留；歸檔失敗不破壞原快照。"
+      },
+      {
+        "label": "驗收記錄查詢 API",
+        "path": "src/main/openspec/service.ts",
+        "symbol": "acceptanceRecords / readAcceptanceRecord",
+        "note": "確認列出 active／已歸檔 change 摘要、依更新時間排序、拒絕不存在或無效 change，且快照內容不被外部變更。"
+      },
+      {
+        "label": "Shared 型別與 IPC 通道",
+        "path": "src/shared/types.ts",
+        "symbol": "OpenSpecAcceptanceRecordSummary / OpenSpecAcceptanceRecordDetail",
+        "note": "確認摘要與唯讀快照型別包含項目、文件、歷史與歸檔欄位，並與主程序回傳一致。"
+      },
+      {
+        "label": "IPC allowlist",
+        "path": "src/shared/channels.ts",
+        "symbol": "openspecAcceptanceRecords / openspecReadAcceptanceRecord",
+        "note": "確認新通道列入 allowlist，未放行任意檔案或非預期通道。"
+      },
+      {
+        "label": "主程序 IPC handler 驗證",
+        "path": "src/main/ipc-handlers.ts",
+        "symbol": "openspec:acceptance-records / openspec:read-acceptance-record",
+        "note": "確認查詢輸入必須為物件、change 長度與格式驗證，並正確轉送 service 錯誤。"
+      },
+      {
+        "label": "Preload 凍結橋接",
+        "path": "src/preload/bridge.ts",
+        "symbol": "acceptanceRecords / readAcceptanceRecord",
+        "note": "確認 renderer 只能透過 allowlist API 查詢備份，無新增 Node 或任意 IPC 權限。"
+      },
+      {
+        "label": "驗收記錄 store",
+        "path": "src/renderer/src/store/acceptance-records-store.ts",
+        "symbol": "useAcceptanceRecordsStore",
+        "note": "確認清單載入、change 選取、詳細快照載入、loading／error 狀態與 openspec:changed 重新整理。"
+      },
+      {
+        "label": "驗收記錄 aside",
+        "path": "src/renderer/src/modules/AcceptanceRecordsAside.tsx",
+        "symbol": "AcceptanceRecordsAside",
+        "note": "確認顯示含已歸檔標記的 change 與項目清單，無備份時顯示空狀態。"
+      },
+      {
+        "label": "驗收記錄唯讀主要內容",
+        "path": "src/renderer/src/modules/AcceptanceRecordsModule.tsx",
+        "symbol": "AcceptanceRecordsModule",
+        "note": "確認唯讀顯示備份項目內容、狀態與事件歷史，不提供驗收／註記修改／歸檔操作。"
+      },
+      {
+        "label": "驗收記錄右側資訊面板",
+        "path": "src/renderer/src/modules/AcceptanceRecordsSidePane.tsx",
+        "symbol": "AcceptanceRecordsSidePane",
+        "note": "確認顯示備份通過狀態、驗收時間、目前註記與同項目先前註記，無資料時顯示空狀態。"
+      },
+      {
+        "label": "驗收模組整合",
+        "path": "src/renderer/src/modules/AcceptanceModule.tsx",
+        "symbol": "AcceptanceModule",
+        "note": "確認保留逐項驗收與快捷鍵 Y，不重複顯示完整驗收歷史，缺少驗收項目時明確顯示設定錯誤且不可驗收。"
+      },
+      {
+        "label": "驗收右側面板整合",
+        "path": "src/renderer/src/modules/AcceptanceSidePane.tsx",
+        "symbol": "AcceptanceSidePane",
+        "note": "確認保留註記輸入與儲存、驗收通過／取消按鈕，移除先前註記重複區塊。"
+      },
+      {
+        "label": "導覽模組註冊",
+        "path": "src/renderer/src/App.tsx",
+        "symbol": "activeModule / acceptance-records",
+        "note": "確認驗收記錄 module 對應 aside、main 與 side pane，模組切換正常。"
+      },
+      {
+        "label": "導覽列按鈕與圖示",
+        "path": "src/renderer/src/components/NavRail.tsx",
+        "symbol": "acceptance-records",
+        "note": "確認左側 nav 顯示驗收記錄按鈕與可辨識圖示。"
+      },
+      {
+        "label": "預設導覽順序",
+        "path": "src/shared/nav-order.ts",
+        "symbol": "DEFAULT_NAV_ORDER",
+        "note": "確認 acceptance-records 預設排在 acceptance 之後並可持久化。"
+      },
+      {
+        "label": "主程序驗收與備份測試",
+        "path": "tests/unit/openspec-acceptance.test.ts",
+        "symbol": "OpenspecService acceptance",
+        "note": "確認涵蓋快照、歸檔保留、舊版相容、查詢排序、錯誤碼與缺少驗收項目防呆。"
+      },
+      {
+        "label": "驗收記錄模組測試",
+        "path": "tests/renderer/acceptance-records.test.tsx",
+        "symbol": "acceptance records module",
+        "note": "確認涵蓋唯讀顯示、註記、事件歷史、歸檔標記與空狀態。"
+      },
+      {
+        "label": "驗收模組回歸測試",
+        "path": "tests/renderer/acceptance.test.tsx",
+        "symbol": "acceptance module",
+        "note": "確認逐項驗收、快捷鍵 Y、註記、自動勾選、缺少驗收項目錯誤與歸檔流程。"
+      },
+      {
+        "label": "OpenSpec 檢視規格",
+        "path": "openspec/specs/openspec-review/spec.md",
+        "symbol": "驗收模組與人工驗收項目",
+        "note": "確認規格反映強制驗收項目、缺少 sidecar 防呆、註記與備份流程。"
+      },
+      {
+        "label": "工作台版面規格",
+        "path": "openspec/specs/workbench-layout/spec.md",
+        "symbol": "aside / 驗收記錄",
+        "note": "確認導覽列、aside 與各模組版面規格包含驗收記錄。"
+      }
+    ]
+  }
+}

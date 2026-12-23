@@ -87,6 +87,9 @@ const MAX_ACCEPTANCE_LOCATION_ENTRIES = 30
 const MAX_ACCEPTANCE_ITEM_BYTES = 512 * 1024
 const MAX_ACCEPTANCE_NOTE_LENGTH = 4000
 const MAX_ACCEPTANCE_HISTORY_RECORDS = 200
+const ACCEPTANCE_SETUP_ERROR =
+  '缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目'
+const ACCEPTANCE_SETUP_BLOCKER = `人工驗收項目尚未設定：${ACCEPTANCE_SETUP_ERROR}`
 
 export class OpenSpecError extends Error {
   readonly code: string
@@ -257,7 +260,8 @@ export async function resolveOpencodeBinary(): Promise<string> {
 export function buildApplyPrompt(change: string, remainingTasks: string[]): string {
   const lines = [
     `請套用 OpenSpec change「${change}」：先執行 openspec instructions apply --change ${change} --json，並閱讀此 change 的 proposal、design、specs、tasks。依 tasks 順序實作所有未完成的實作任務，每完成一項且驗證通過後才勾選該項；不要擅自擴大變更範圍；遇到規格衝突或阻塞時停止並說明。`,
-    '不得勾選、代勾或取消任何標示 [使用者驗收] 的 task；也不要執行 openspec archive。全部實作任務完成後停止，交給使用者人工驗收。'
+    '不得勾選、代勾或取消任何標示 [使用者驗收] 的 task；也不要執行 openspec archive。全部實作任務完成後停止，交給使用者人工驗收。',
+    `完成實作後確認 openspec/changes/${change}/acceptance-locations.json 存在，且 tasks 中 [使用者驗收] 任務編號（例如 "6.1"）至少對應 1 個實際變更檔案項目；若缺少或為空，依實際變更補齊，不得留空或捏造項目。`
   ]
   if (remainingTasks.length > 0) {
     lines.push('目前未完成的實作 tasks：')
@@ -1937,6 +1941,16 @@ export class OpenspecService {
             : '找不到 tasks.md（0/0），無法歸檔'
         )
       }
+      const acceptanceTask = parsedTasks.find((task) => task.acceptance) ?? null
+      if (acceptanceTask) {
+        const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+        const locationsMap = await readAcceptanceLocationsMap(dir)
+        const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
+        if (!taskKey || locations.length === 0) {
+          archiveBlocked = true
+          archiveBlockers.push(ACCEPTANCE_SETUP_BLOCKER)
+        }
+      }
       if (!cliAvailable) {
         archiveBlocked = true
         archiveBlockers.push(`無法執行 openspec CLI：${cliMessage ?? '找不到 openspec 指令'}`)
@@ -2273,6 +2287,8 @@ export class OpenspecService {
     const taskKey = acceptanceTaskNumber(acceptanceTask.text)
     const changePrefix = `${summary.workspacePath}/`
     const rawLocations = acceptanceTask.locations ?? []
+    const acceptanceSetupError =
+      taskKey === null || rawLocations.length === 0 ? ACCEPTANCE_SETUP_ERROR : null
     const notes = this.acceptanceNotesForWorkspace()
     const locations = rawLocations.map((location, index) => {
       const itemPath = location.path.replace(/\\/g, '/').replace(/^\.\//, '')
@@ -2305,11 +2321,12 @@ export class OpenspecService {
     const acceptedItems = locations.filter((location) => location.accepted).length
     const allItemsAccepted = totalItems > 0 && acceptedItems === totalItems
     const manualAcceptancePassed =
-      totalItems > 0
-        ? allItemsAccepted && acceptanceTask.checked
-        : allDocumentsAccepted && acceptanceTask.checked
-    const archiveBlockers = [...summary.archiveBlockers]
-    if (totalItems > 0) {
+      acceptanceSetupError === null && allItemsAccepted && acceptanceTask.checked
+    const archiveBlockers = [
+      ...(acceptanceSetupError ? [ACCEPTANCE_SETUP_BLOCKER] : []),
+      ...summary.archiveBlockers.filter((blocker) => blocker !== ACCEPTANCE_SETUP_BLOCKER)
+    ]
+    if (acceptanceSetupError === null) {
       if (!allItemsAccepted) {
         archiveBlockers.unshift(
           `尚有 ${totalItems - acceptedItems}/${totalItems} 項驗收項目未通過`
@@ -2317,12 +2334,6 @@ export class OpenspecService {
       } else if (!acceptanceTask.checked) {
         archiveBlockers.unshift('人工驗收任務尚未勾選')
       }
-    } else if (!allDocumentsAccepted) {
-      archiveBlockers.unshift(
-        `尚有 ${totalDocuments - acceptedCount}/${totalDocuments} 份驗收文件未通過`
-      )
-    } else if (!acceptanceTask.checked) {
-      archiveBlockers.unshift('人工驗收任務尚未勾選')
     }
     const archiveReady =
       manualAcceptancePassed &&
@@ -2343,6 +2354,7 @@ export class OpenspecService {
       acceptedItems,
       totalItems,
       allItemsAccepted,
+      acceptanceSetupError,
       acceptanceTask: {
         line: acceptanceTask.line,
         checked: acceptanceTask.checked,
@@ -2755,7 +2767,7 @@ export class OpenspecService {
       const locationsMap = await readAcceptanceLocationsMap(dir)
       const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
       if (!taskKey || locations.length === 0) {
-        throw new OpenSpecError('此 change 沒有驗收項目位置對照', 'ACCEPTANCE_ITEMS_NOT_FOUND')
+        throw new OpenSpecError(ACCEPTANCE_SETUP_ERROR, 'ACCEPTANCE_ITEMS_NOT_FOUND')
       }
       if (input.index >= locations.length) {
         throw new OpenSpecError('無效的驗收項目索引', 'INVALID_ACCEPTANCE_ITEM')
@@ -2929,7 +2941,7 @@ export class OpenspecService {
       const locationsMap = await readAcceptanceLocationsMap(dir)
       const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
       if (!taskKey || locations.length === 0) {
-        throw new OpenSpecError('此 change 沒有驗收項目位置對照', 'ACCEPTANCE_ITEMS_NOT_FOUND')
+        throw new OpenSpecError(ACCEPTANCE_SETUP_ERROR, 'ACCEPTANCE_ITEMS_NOT_FOUND')
       }
       if (input.index >= locations.length) {
         throw new OpenSpecError('無效的驗收項目索引', 'INVALID_ACCEPTANCE_ITEM')
@@ -2986,7 +2998,10 @@ export class OpenspecService {
       throw new OpenSpecError('無效的 OpenSpec 文件路徑', 'INVALID_PATH')
     }
     return await this.withChangeLock(input.change, async () => {
-      await this.changeDir(input.change)
+      const setupIssue = await this.acceptanceSetupIssueForChange(input.change)
+      if (setupIssue) {
+        throw new OpenSpecError(setupIssue, 'ACCEPTANCE_ITEMS_NOT_FOUND')
+      }
       const document = await this.readDocument(normalized)
       if (document.hash !== input.baseHash) {
         throw new OpenSpecError('文件已變更，請重新載入後再驗收', 'DOC_CHANGED')
@@ -3008,23 +3023,8 @@ export class OpenspecService {
         at
       })
 
-      let overview = await this.acceptanceOverview()
-      let entry = overview.changes.find((change) => change.name === input.change) ?? null
-      if (entry?.acceptanceTask && entry.totalItems === 0) {
-        const shouldCheck =
-          input.accepted && entry.allDocumentsAccepted && !entry.acceptanceTask.checked
-        const shouldUncheck =
-          !input.accepted && !entry.allDocumentsAccepted && entry.acceptanceTask.checked
-        if (shouldCheck || shouldUncheck) {
-          overview = await this.updateAcceptanceTaskCheckbox(
-            input.change,
-            acceptance,
-            entry.acceptanceTask.line,
-            shouldCheck
-          )
-          entry = overview.changes.find((change) => change.name === input.change) ?? null
-        }
-      }
+      const overview = await this.acceptanceOverview()
+      const entry = overview.changes.find((change) => change.name === input.change) ?? null
       if (entry) await this.rebuildAcceptanceBackup(input.change, entry)
       await this.saveAcceptanceStore()
       return {
@@ -3036,6 +3036,18 @@ export class OpenspecService {
         archiveReady: entry?.archiveReady ?? false
       }
     })
+  }
+
+  private async acceptanceSetupIssueForChange(change: string): Promise<string | null> {
+    const { dir } = await this.changeDir(change)
+    const file = await this.readTasksFile(change)
+    const tasks = scanOpenSpecTasks(file.content)
+    const acceptanceTask = tasks.find((task) => task.acceptance) ?? null
+    if (!acceptanceTask) return null
+    const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+    const locationsMap = await readAcceptanceLocationsMap(dir)
+    const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
+    return !taskKey || locations.length === 0 ? ACCEPTANCE_SETUP_ERROR : null
   }
 
   private async readTasksFile(change: string): Promise<{ dir: string; tasksPath: string; content: string; hash: string }> {
@@ -3195,6 +3207,10 @@ export class OpenspecService {
     if (tasks.length === 0) {
       throw new OpenSpecError(`找不到可套用的 tasks：${change}`, 'TASKS_NOT_FOUND')
     }
+    const setupIssue = await this.acceptanceSetupIssueForChange(change)
+    if (setupIssue) {
+      throw new OpenSpecError(setupIssue, 'ACCEPTANCE_ITEMS_NOT_FOUND')
+    }
     const remaining = tasks.filter((task) => !task.checked && !task.acceptance)
     if (remaining.length === 0) {
       const pendingAcceptance = tasks.some((task) => !task.checked && task.acceptance)
@@ -3252,6 +3268,10 @@ export class OpenspecService {
     const tasks = scanOpenSpecTasks(file.content)
     if (tasks.length === 0) {
       throw new OpenSpecError(`找不到可套用的 tasks：${change}`, 'TASKS_NOT_FOUND')
+    }
+    const setupIssue = await this.acceptanceSetupIssueForChange(change)
+    if (setupIssue) {
+      throw new OpenSpecError(setupIssue, 'ACCEPTANCE_ITEMS_NOT_FOUND')
     }
     const remaining = tasks.filter((task) => !task.checked && !task.acceptance)
     if (remaining.length === 0) {
@@ -3514,11 +3534,20 @@ export class OpenspecService {
               verifyDetail = message
               remainingTaskDetails = buildRemainingTaskDetails(after, lastAssistantReport)
             } else {
-              status = 'completed'
-              message = 'Apply 完成，等待使用者驗收'
-              verifyStatus = 'completed'
-              verifyDetail = '所有實作任務已完成，等待使用者驗收'
-              traceStatus = 'completed'
+              const setupIssue = await this.acceptanceSetupIssueForChange(change).catch(
+                () => ACCEPTANCE_SETUP_ERROR
+              )
+              if (setupIssue) {
+                status = 'failed'
+                message = `Apply 完成但人工驗收項目尚未設定：${setupIssue}`
+                verifyDetail = message
+              } else {
+                status = 'completed'
+                message = 'Apply 完成，等待使用者驗收'
+                verifyStatus = 'completed'
+                verifyDetail = '所有實作任務已完成，等待使用者驗收'
+                traceStatus = 'completed'
+              }
             }
           }
           verifyEnd = Date.now()
@@ -3652,6 +3681,12 @@ export class OpenspecService {
       const finalOverview = await this.acceptanceOverview()
       const finalEntry =
         finalOverview.changes.find((item) => item.name === change) ?? null
+      if (finalEntry?.acceptanceSetupError) {
+        throw new OpenSpecError(ACCEPTANCE_SETUP_BLOCKER, 'ACCEPTANCE_ITEMS_NOT_FOUND')
+      }
+      if (finalEntry && !finalEntry.manualAcceptancePassed) {
+        throw new OpenSpecError('人工驗收尚未完成，無法歸檔', 'ACCEPTANCE_INCOMPLETE')
+      }
       if (finalEntry) await this.rebuildAcceptanceBackup(change, finalEntry)
       await this.saveAcceptanceStore()
 

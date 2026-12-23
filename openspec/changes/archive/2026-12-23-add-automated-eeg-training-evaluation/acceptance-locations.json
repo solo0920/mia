@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "tasks": {
+    "6.1": [
+      {
+        "label": "資料 provenance 與不可變 snapshot",
+        "path": "backend/pytorch_workbench/automation/provenance.py",
+        "symbol": "manifest / snapshot / verify",
+        "note": "確認逐檔 SHA-256 manifest、不可變 snapshot、PROVENANCE_INTEGRITY_FAILED／PROVENANCE_CONFLICT 與 verify 行為。"
+      },
+      {
+        "label": "資料品質檢查與增強工具",
+        "path": "backend/pytorch_workbench/automation/quality.py",
+        "symbol": "channel flatline / IQR / augmentation",
+        "note": "確認 channel flatline、非有限值檢查、IQR 髒 epoch 剔除與訓練增強工具函數。"
+      },
+      {
+        "label": "自動化 baseline ladder",
+        "path": "backend/pytorch_workbench/automation/baselines.py",
+        "symbol": "Dummy / CSP+LDA / Riemann MDM",
+        "note": "確認 numpy／scipy baseline 實作、退化資料 available:false 與比較表產出。"
+      },
+      {
+        "label": "SQLite WAL 實驗帳本",
+        "path": "backend/pytorch_workbench/automation/ledger.py",
+        "symbol": "append / list / verify / summary",
+        "note": "確認 append-only hash chain、WAL、完整性驗證與 LEDGER_INTEGRITY_FAILED。"
+      },
+      {
+        "label": "多階段 HPO",
+        "path": "backend/pytorch_workbench/automation/hpo.py",
+        "symbol": "whitelist / pruning / trials",
+        "note": "確認白名單參數、maxTrials 上限、中位數 pruning、最佳 trial 與帳本事件。"
+      },
+      {
+        "label": "自動化服務與閘門流程",
+        "path": "backend/pytorch_workbench/automation/service.py",
+        "symbol": "evaluation gate / promotion / reload / rollback / triggers",
+        "note": "確認 gate checks（provenance、holdout、metrics、baseline、masking、frequency、ONNX parity、latency）、Champion／Challenger 晉升、HotReloadService 與重訓觸發。"
+      },
+      {
+        "label": "防洩漏切分與因果／EA 前處理",
+        "path": "backend/pytorch_workbench/datasets.py",
+        "symbol": "compute_split / build_split_plan / extract_epochs",
+        "note": "確認 golden holdout 鎖、HOLDOUT_LOCK_CONFLICT／LEAKAGE、受試者分組、LOSO fold、causal IIR 與 frozen EA 校準。"
+      },
+      {
+        "label": "訓練配置與自動化評測管理",
+        "path": "backend/pytorch_workbench/manager.py",
+        "symbol": "normalize_config / submit_training / submission",
+        "note": "確認前處理、IQR、訓練配方欄位驗證與自動化 submission 流程。"
+      },
+      {
+        "label": "訓練與自動化評測 worker",
+        "path": "backend/pytorch_workbench/worker.py",
+        "symbol": "run_training / run_evaluation / automated_evaluate",
+        "note": "確認 AdamW、warmup+cosine、label smoothing、sampler、EEGNet max-norm、增強、SWA、sanity check、resume 相容與 automated_evaluate 輸出。"
+      },
+      {
+        "label": "分類指標與受試者統計",
+        "path": "backend/pytorch_workbench/metrics.py",
+        "symbol": "compute_classification_metrics / summarize_subject_metrics",
+        "note": "確認 logLoss、Cohen's κ、balanced accuracy、Macro-F1、P10 最差受試者與標準差。"
+      },
+      {
+        "label": "自動化 API 路由",
+        "path": "backend/server/pytorch_models.py",
+        "symbol": "/api/v1/pytorch/workbench/automation/*",
+        "note": "確認 provenance、quality、hpo、evaluations、promotions、reload、rollback、triggers、context API 與錯誤回應。"
+      },
+      {
+        "label": "服務角色與 scoped token 分類",
+        "path": "backend/server/service_roles.py",
+        "symbol": "training / evaluation / shared",
+        "note": "確認自動化 API 路徑前綴分類、403 SERVICE_ROLE_FORBIDDEN 與 401 token 行為。"
+      },
+      {
+        "label": "Artifact Registry 不可變登錄",
+        "path": "backend/model_trust/registry.py",
+        "symbol": "ArtifactRegistry",
+        "note": "確認晉升 artifact 登錄不可覆寫、hash 驗證與 local-only／restricted_governance 分類。"
+      },
+      {
+        "label": "Shared 型別與 IPC 通道",
+        "path": "src/shared/types.ts",
+        "symbol": "PyTorchWorkbenchContext.automation",
+        "note": "確認 automation 型別與主程序／renderer 契約一致。"
+      },
+      {
+        "label": "IPC allowlist 與主程序轉送",
+        "path": "src/main/ipc-handlers.ts",
+        "symbol": "pytorch automation channels",
+        "note": "確認新通道在 allowlist 中且有輸入驗證，不暴露任意 shell 或檔案存取。"
+      },
+      {
+        "label": "Preload 橋接",
+        "path": "src/preload/bridge.ts",
+        "symbol": "pytorch automation API",
+        "note": "確認凍結 API 與型別一致，renderer 無法繞過 IPC。"
+      },
+      {
+        "label": "主程序 PyTorch 服務",
+        "path": "src/main/pytorch/service.ts",
+        "symbol": "automation",
+        "note": "確認 automation context／操作正確轉送後端並處理錯誤。"
+      },
+      {
+        "label": "PyTorch store 自動化狀態",
+        "path": "src/renderer/src/store/pytorch-store.ts",
+        "symbol": "automation state / actions",
+        "note": "確認 provenance、品質、HPO、gate、baseline、P10、Champion、reload／rollback 與重訓狀態管理。"
+      },
+      {
+        "label": "前端自動化面板",
+        "path": "src/renderer/src/modules/PyTorchAutomationPanel.tsx",
+        "symbol": "PyTorchAutomationPanel",
+        "note": "確認面板顯示 provenance、HPO trials、gate／baseline／P10、Champion 與 reload／rollback 操作與狀態。"
+      },
+      {
+        "label": "PyTorch runtime 面板整合",
+        "path": "src/renderer/src/modules/PyTorchRuntimePanel.tsx",
+        "symbol": "PyTorchRuntimePanel",
+        "note": "確認自動化面板整合、研究用途聲明與既有進階訓練操作不退化。"
+      },
+      {
+        "label": "後端自動化與治理測試",
+        "path": "backend/tests/test_pytorch_workbench_automation.py",
+        "symbol": "automation tests",
+        "note": "確認 provenance、IQR／EA／causal、baseline ladder、HPO、ledger、gate、promotion、reload／rollback、retrigger、角色與 API 測試。"
+      },
+      {
+        "label": "服務隔離與 Registry 測試",
+        "path": "backend/tests/test_service_isolation_registry.py",
+        "symbol": "service isolation / registry",
+        "note": "確認 training／evaluation 角色分離、scoped token 與 Artifact Registry 不可變驗證。"
+      },
+      {
+        "label": "PyTorch 進階功能測試",
+        "path": "backend/tests/test_pytorch_advanced.py",
+        "symbol": "advanced workbench",
+        "note": "確認進階訓練選項、續訓、export parity、benchmark 與 adapt 回歸。"
+      },
+      {
+        "label": "串流推論測試",
+        "path": "backend/tests/test_streaming_inference.py",
+        "symbol": "streaming inference",
+        "note": "確認串流推論、滑動窗與 annotations 契約未受影響。"
+      },
+      {
+        "label": "前端自動化測試",
+        "path": "tests/renderer/pytorch-automation.test.tsx",
+        "symbol": "PyTorch automation UI",
+        "note": "確認 automation 面板、store 操作、狀態與錯誤顯示。"
+      },
+      {
+        "label": "PyTorch runtime 文件",
+        "path": "docs/pytorch-workbench-runtime.md",
+        "symbol": "自動化流程與治理邊界",
+        "note": "確認文件說明自動化流程、研究治理邊界、外部驗證 blocked 與驗證指令。"
+      },
+      {
+        "label": "README 功能與驗證摘要",
+        "path": "README.md",
+        "symbol": "自動化訓練與評測",
+        "note": "確認 README 反映新功能、測試結果與研究用途／非臨床限制。"
+      }
+    ]
+  }
+}

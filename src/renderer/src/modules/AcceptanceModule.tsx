@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { AcceptanceItemCode } from '../components/AcceptanceItemCode'
 import { MarkdownView } from '../components/MarkdownView'
 import { getMia } from '../lib/mia'
@@ -49,33 +49,45 @@ export function AcceptanceModule(): React.JSX.Element {
       ? (selectedChange.acceptanceTask?.locations ?? [])[selectedItemIndex] ?? null
       : null
 
-  useEffect(() => {
-    if (activeModule !== 'openspec' || activeTab !== 'acceptance' || !shortcutItem) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.key.toLowerCase() !== 'y'
-      ) {
-        return
-      }
-      const target = event.target as HTMLElement | null
-      if (target) {
-        if (target.isContentEditable) return
-        const tag = target.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      }
-      const state = useAcceptanceStore.getState()
-      if (state.selectedItemIndex === null || state.actionBusy) return
-      event.preventDefault()
-      void state.acceptSelectedItemAndAdvance()
+  const handleMainKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (
+      event.defaultPrevented ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.key.toLowerCase() !== 'y'
+    ) {
+      return
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeModule, activeTab, shortcutItem])
+    const target = event.target as HTMLElement | null
+    if (target) {
+      if (target.isContentEditable) return
+      const tag = target.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+    }
+    const state = useAcceptanceStore.getState()
+    if (
+      state.selectedItemIndex === null ||
+      state.actionBusy ||
+      !selectedChange ||
+      !shortcutItem
+    ) {
+      return
+    }
+    event.preventDefault()
+    void state.acceptSelectedItemAndAdvance()
+  }
+
+  const focusMainOnBackgroundPress = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement | null
+    if (!target) return
+    const interactive = target.closest(
+      'button, a, input, textarea, select, [contenteditable], [tabindex]'
+    )
+    if (interactive && interactive !== event.currentTarget) return
+    event.currentTarget.focus()
+  }
 
   if (!overview) {
     if (error) {
@@ -187,7 +199,13 @@ export function AcceptanceModule(): React.JSX.Element {
   }
 
   return (
-    <div className="module-fill openspec-module acceptance-module" aria-label="驗收模組">
+    <div
+      className="module-fill openspec-module acceptance-module"
+      aria-label="驗收模組"
+      tabIndex={-1}
+      onKeyDown={handleMainKeyDown}
+      onMouseDown={focusMainOnBackgroundPress}
+    >
       <div className="openspec-header acceptance-header">
         <div className="openspec-header-main">
           <div className="openspec-title-row">
@@ -208,7 +226,10 @@ export function AcceptanceModule(): React.JSX.Element {
               人工驗收：{selectedChange.manualAcceptancePassed ? '已通過' : '尚未通過'}
             </span>
             <span>
-              驗收項目：{selectedChange.acceptedItems}/{selectedChange.totalItems}
+              驗收項目：
+              {selectedChange.acceptanceSetupError
+                ? '未設定'
+                : `${selectedChange.acceptedItems}/${selectedChange.totalItems}`}
             </span>
             <span>
               歸檔：
@@ -332,11 +353,17 @@ export function AcceptanceModule(): React.JSX.Element {
         ) : (
           <div className="openspec-doc-card acceptance-doc-card acceptance-item-empty">
             <h3>驗收項目</h3>
-            <p className="muted">
-              {acceptanceLocations.length === 0
-                ? '此 change 尚無驗收項目位置對照。'
-                : '請從左側選擇驗收項目。'}
-            </p>
+            {selectedChange.acceptanceSetupError ? (
+              <div className="error-box" role="alert">
+                無法進行人工驗收：{selectedChange.acceptanceSetupError}
+              </div>
+            ) : (
+              <p className="muted">
+                {acceptanceLocations.length === 0
+                  ? '此 change 尚未設定驗收項目。'
+                  : '請從左側選擇驗收項目。'}
+              </p>
+            )}
           </div>
         )}
       </div>

@@ -27,7 +27,8 @@ function buildApplyPrompt(change: OpenSpecChangeSummary): string {
   const remaining = change.remainingTasks
   const lines = [
     `請套用 OpenSpec change「${change.name}」：先執行 openspec instructions apply --change ${change.name} --json，並閱讀此 change 的 proposal、design、specs、tasks。依 tasks 順序實作，每完成一項才勾選；不要擅自擴大變更範圍；遇到規格衝突或阻塞先詢問。`,
-    '不得勾選或代勾標示 [使用者驗收] 的 task；這些項目只能由使用者驗收。'
+    '不得勾選或代勾標示 [使用者驗收] 的 task；這些項目只能由使用者驗收。',
+    `完成實作後確認 openspec/changes/${change.name}/acceptance-locations.json 存在，且 tasks 中 [使用者驗收] 任務編號（例如 "6.1"）至少對應 1 個實際變更檔案項目；若缺少或為空，依實際變更補齊，不得留空或捏造項目。`
   ]
   if (remaining.length > 0) {
     lines.push('目前未完成 tasks：')

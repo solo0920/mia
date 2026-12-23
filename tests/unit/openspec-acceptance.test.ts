@@ -100,7 +100,7 @@ afterEach(async () => {
 })
 
 describe('OpenspecService acceptance', () => {
-  it('lists active changes that have manual acceptance tasks with all related documents', async () => {
+  it('lists active changes with manual acceptance tasks and reports missing item sidecars as setup errors', async () => {
     const service = new OpenspecService(workspace, acceptancePath)
     const overview = await service.acceptanceOverview()
     expect(overview.workspaceFound).toBe(true)
@@ -116,6 +116,9 @@ describe('OpenspecService acceptance', () => {
       acceptedCount: 0,
       totalDocuments: 4,
       allDocumentsAccepted: false,
+      totalItems: 0,
+      acceptanceSetupError:
+        '缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目',
       manualAcceptancePassed: false,
       archiveReady: false,
       acceptanceTask: {
@@ -125,7 +128,47 @@ describe('OpenspecService acceptance', () => {
       }
     })
     expect(alpha?.documents.every((doc) => !doc.accepted && doc.acceptedAt === null)).toBe(true)
-    expect(alpha?.archiveBlockers[0]).toContain('4/4 份驗收文件未通過')
+    expect(alpha?.archiveBlockers).toContain(
+      '人工驗收項目尚未設定：缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目'
+    )
+    expect(alpha?.archiveBlockers.some((blocker) => blocker.includes('驗收文件'))).toBe(false)
+
+    await expect(
+      service.setAcceptanceItem({
+        change: 'add-alpha',
+        index: 0,
+        path: 'src/one.ts',
+        accepted: true
+      })
+    ).rejects.toMatchObject({ code: 'ACCEPTANCE_ITEMS_NOT_FOUND' })
+    await expect(
+      service.setAcceptanceItemNote({
+        change: 'add-alpha',
+        index: 0,
+        path: 'src/one.ts',
+        note: '不可驗收'
+      })
+    ).rejects.toMatchObject({ code: 'ACCEPTANCE_ITEMS_NOT_FOUND' })
+    await expect(
+      service.setDocumentAcceptance({
+        change: 'add-alpha',
+        path: alpha!.documents[0]!.path,
+        accepted: true,
+        baseHash: alpha!.documents[0]!.hash
+      })
+    ).rejects.toMatchObject({ code: 'ACCEPTANCE_ITEMS_NOT_FOUND' })
+  })
+
+  it('rejects archive when acceptance items are not configured even if tasks.md is checked', async () => {
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await writeFile(
+      path.join(alpha, 'tasks.md'),
+      '# Tasks\n\n- [x] 1.1 done\n- [x] 1.2 done\n- [x] 6.1 [使用者驗收] 使用者審閱\n'
+    )
+    const service = new OpenspecService(workspace, acceptancePath)
+    await expect(service.archive('add-alpha')).rejects.toMatchObject({
+      code: 'ACCEPTANCE_ITEMS_NOT_FOUND'
+    })
   })
 
   it('attaches item-by-item acceptance location hints from the change sidecar file', async () => {
@@ -194,6 +237,8 @@ describe('OpenspecService acceptance', () => {
     await writeFile(path.join(alpha, 'acceptance-locations.json'), '{ invalid json')
     const afterMalformed = await service.acceptanceOverview()
     expect(afterMalformed.changes[0]?.acceptanceTask?.locations).toBeUndefined()
+    expect(afterMalformed.changes[0]?.acceptanceSetupError).toContain('acceptance-locations.json')
+    expect(afterMalformed.changes[0]?.archiveReady).toBe(false)
     const tasksAfterMalformed = await service.readDocument('openspec/changes/add-alpha/tasks.md')
     expect(tasksAfterMalformed.tasks.find((item) => item.acceptance)?.locations).toBeUndefined()
   })
@@ -552,12 +597,21 @@ describe('OpenspecService acceptance', () => {
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
   })
 
-  it('accepts each document, auto-checks [使用者驗收] on the last one, and persists state', async () => {
+  it('tracks document state separately but requires valid acceptance items to complete manual acceptance', async () => {
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await mkdir(path.join(workspace, 'src'), { recursive: true })
+    await writeFile(path.join(workspace, 'src/one.ts'), 'export const one = 1\n')
+    await writeFile(
+      path.join(alpha, 'acceptance-locations.json'),
+      JSON.stringify({
+        schema_version: 1,
+        tasks: { '6.1': [{ label: '項目一', path: 'src/one.ts' }] }
+      })
+    )
     const service = new OpenspecService(workspace, acceptancePath)
     const overview = await service.acceptanceOverview()
-    const alpha = overview.changes[0]!
-    const docs = alpha.documents
-    for (const doc of docs.slice(0, 3)) {
+    const docs = overview.changes[0]!.documents
+    for (const doc of docs) {
       const result = await service.setDocumentAcceptance({
         change: 'add-alpha',
         path: doc.path,
@@ -569,42 +623,42 @@ describe('OpenspecService acceptance', () => {
       expect(result.archiveReady).toBe(false)
     }
 
-    const beforeLast = await service.acceptanceOverview()
-    expect(beforeLast.changes[0]).toMatchObject({
-      acceptedCount: 3,
+    const afterDocs = await service.acceptanceOverview()
+    expect(afterDocs.changes[0]).toMatchObject({
+      acceptedCount: 4,
       totalDocuments: 4,
-      manualAcceptancePassed: false
+      allDocumentsAccepted: true,
+      acceptedItems: 0,
+      totalItems: 1,
+      manualAcceptancePassed: false,
+      archiveReady: false
     })
-    const tasksOnDiskBefore = await readFile(
-      path.join(workspace, 'openspec/changes/add-alpha/tasks.md'),
-      'utf8'
+    expect(await readFile(path.join(alpha, 'tasks.md'), 'utf8')).toContain(
+      '- [ ] 6.1 [使用者驗收]'
     )
-    expect(tasksOnDiskBefore).toContain('- [ ] 6.1 [使用者驗收]')
 
-    const lastResult = await service.setDocumentAcceptance({
+    const accepted = await service.setAcceptanceItem({
       change: 'add-alpha',
-      path: docs[3]!.path,
-      accepted: true,
-      baseHash: docs[3]!.hash
+      index: 0,
+      path: 'src/one.ts',
+      accepted: true
     })
-    expect(lastResult.manualAcceptancePassed).toBe(true)
-    expect(lastResult.archiveReady).toBe(true)
-    const finalAlpha = lastResult.overview.changes.find((change) => change.name === 'add-alpha')
-    expect(finalAlpha?.acceptanceTask?.checked).toBe(true)
-    expect(finalAlpha?.documents.every((doc) => doc.accepted)).toBe(true)
-    expect(finalAlpha?.archiveBlockers).toEqual([])
-
-    const tasksOnDisk = await readFile(
-      path.join(workspace, 'openspec/changes/add-alpha/tasks.md'),
-      'utf8'
+    expect(accepted).toMatchObject({
+      manualAcceptancePassed: true,
+      archiveReady: true
+    })
+    expect(accepted.overview.changes[0]?.acceptanceTask?.checked).toBe(true)
+    expect(accepted.overview.changes[0]?.archiveBlockers).toEqual([])
+    expect(await readFile(path.join(alpha, 'tasks.md'), 'utf8')).toContain(
+      '- [x] 6.1 [使用者驗收]'
     )
-    expect(tasksOnDisk).toContain('- [x] 6.1 [使用者驗收]')
 
-    // A fresh service instance reloads persisted acceptance by content hash.
+    // A fresh service instance reloads persisted document and item state by content hash.
     const reloaded = new OpenspecService(workspace, acceptancePath)
     const persisted = await reloaded.acceptanceOverview()
     expect(persisted.changes[0]).toMatchObject({
       acceptedCount: 4,
+      acceptedItems: 1,
       manualAcceptancePassed: true,
       archiveReady: true
     })
@@ -612,10 +666,18 @@ describe('OpenspecService acceptance', () => {
     const saved = JSON.parse(await readFile(acceptancePath, 'utf8')) as {
       workspaces: Record<string, Record<string, unknown>>
     }
-    expect(Object.keys(saved.workspaces[workspace] ?? {})).toHaveLength(4)
+    expect(Object.keys(saved.workspaces[workspace] ?? {})).toHaveLength(5)
   })
 
-  it('invalidates acceptance when document content changes and rejects stale hashes', async () => {
+  it('invalidates document state when document content changes and rejects stale hashes', async () => {
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await writeFile(
+      path.join(alpha, 'acceptance-locations.json'),
+      JSON.stringify({
+        schema_version: 1,
+        tasks: { '6.1': [{ label: '項目一', path: 'src/one.ts' }] }
+      })
+    )
     const service = new OpenspecService(workspace, acceptancePath)
     const overview = await service.acceptanceOverview()
     const proposal = overview.changes[0]!.documents.find((doc) => doc.name === 'proposal.md')!
@@ -645,11 +707,19 @@ describe('OpenspecService acceptance', () => {
     ).rejects.toMatchObject({ code: 'DOC_CHANGED' })
   })
 
-  it('rejects documents outside the change and unchecks acceptance when revoking a document', async () => {
+  it('rejects documents outside the change and keeps item acceptance independent of documents', async () => {
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await writeFile(
+      path.join(alpha, 'acceptance-locations.json'),
+      JSON.stringify({
+        schema_version: 1,
+        tasks: { '6.1': [{ label: '項目一', path: 'src/one.ts' }] }
+      })
+    )
     const service = new OpenspecService(workspace, acceptancePath)
     const overview = await service.acceptanceOverview()
-    const alpha = overview.changes[0]!
-    for (const doc of alpha.documents) {
+    const alphaChange = overview.changes[0]!
+    for (const doc of alphaChange.documents) {
       await service.setDocumentAcceptance({
         change: 'add-alpha',
         path: doc.path,
@@ -658,9 +728,9 @@ describe('OpenspecService acceptance', () => {
       })
     }
     const accepted = await service.acceptanceOverview()
-    expect(accepted.changes[0]?.manualAcceptancePassed).toBe(true)
+    expect(accepted.changes[0]?.manualAcceptancePassed).toBe(false)
 
-    const proposal = alpha.documents.find((doc) => doc.name === 'proposal.md')!
+    const proposal = alphaChange.documents.find((doc) => doc.name === 'proposal.md')!
     await expect(
       service.setDocumentAcceptance({
         change: 'add-alpha',
@@ -686,16 +756,21 @@ describe('OpenspecService acceptance', () => {
   })
 
   it('cleans up effective acceptance state while retaining the backup after archive', async () => {
-    const service = new OpenspecService(workspace, acceptancePath)
-    const overview = await service.acceptanceOverview()
-    for (const doc of overview.changes[0]!.documents) {
-      await service.setDocumentAcceptance({
-        change: 'add-alpha',
-        path: doc.path,
-        accepted: true,
-        baseHash: doc.hash
+    const alpha = path.join(workspace, 'openspec/changes/add-alpha')
+    await writeFile(
+      path.join(alpha, 'acceptance-locations.json'),
+      JSON.stringify({
+        schema_version: 1,
+        tasks: { '6.1': [{ label: '項目一', path: 'src/one.ts' }] }
       })
-    }
+    )
+    const service = new OpenspecService(workspace, acceptancePath)
+    await service.setAcceptanceItem({
+      change: 'add-alpha',
+      index: 0,
+      path: 'src/one.ts',
+      accepted: true
+    })
     const archived = await service.archive('add-alpha')
     expect(archived.ok).toBe(true)
     const after = await service.acceptanceOverview()

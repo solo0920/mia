@@ -83,10 +83,18 @@ export function AcceptanceAsideContent({
             {selectedChange ? (
               <section className="aside-section acceptance-item-section" aria-label="驗收項目">
                 <h3>
-                  驗收項目（{selectedChange.acceptanceTask?.locations?.length ?? 0}）
+                  驗收項目（
+                  {selectedChange.acceptanceSetupError
+                    ? '未設定'
+                    : selectedChange.acceptanceTask?.locations?.length ?? 0}
+                  ）
                 </h3>
-                {(selectedChange.acceptanceTask?.locations?.length ?? 0) === 0 ? (
-                  <p className="empty-hint">此 change 尚無驗收項目位置對照。</p>
+                {selectedChange.acceptanceSetupError ? (
+                  <p className="error-box" role="alert">
+                    無法進行人工驗收：{selectedChange.acceptanceSetupError}
+                  </p>
+                ) : (selectedChange.acceptanceTask?.locations?.length ?? 0) === 0 ? (
+                  <p className="empty-hint">此 change 尚未設定驗收項目。</p>
                 ) : (
                   <ul className="acceptance-item-list">
                     {(selectedChange.acceptanceTask?.locations ?? []).map((item, index) => {

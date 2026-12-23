@@ -68,6 +68,13 @@ export function explainApplyFailureMessage(message: string): ErrorExplanation {
         '確認 openspec/changes/<change>/tasks.md 存在、可讀取且未被其他程式鎖定，然後重新整理工作區並重新按 Apply。'
     }
   }
+  if (/acceptance-locations\.json/.test(text)) {
+    return {
+      cause: text,
+      resolution:
+        '在 change 目錄建立 acceptance-locations.json，於 tasks \'6.1\' 設定至少 1 個實際變更檔案項目後，重新按 Apply。'
+    }
+  }
   const exitCode = text.match(/exit\s+([^\s）)]+)/i)
   if (exitCode) {
     return {
@@ -205,6 +212,13 @@ export function explainOpenSpecError(
       resolution: '重新整理 OpenSpec 工作區載入最新 tasks.md，確認內容後再操作。'
     }
   }
+  if (/acceptance-locations\.json/.test(text)) {
+    return {
+      cause: text,
+      resolution:
+        '在 change 目錄建立 acceptance-locations.json，於 tasks \'6.1\' 設定至少 1 個實際變更檔案項目後重新整理；缺少驗收項目時不可進行驗收或歸檔。'
+    }
+  }
   if (/找不到 change|無效的 change|change 不是有效/.test(text)) {
     return {
       cause: `OpenSpec change 不存在或狀態無效：${text}`,
@@ -263,6 +277,13 @@ export function explainArchiveBlocker(blocker: string): ErrorExplanation {
     return {
       cause: '最後的人工驗收任務尚未由使用者審閱並勾選。',
       resolution: '請使用者完成人工驗收並手動勾選 [使用者驗收] 任務，再由使用者按「一鍵歸檔」。'
+    }
+  }
+  if (/acceptance-locations\.json/.test(text)) {
+    return {
+      cause: text,
+      resolution:
+        '在 change 目錄建立 acceptance-locations.json，於 tasks \'6.1\' 設定至少 1 個實際變更檔案項目；缺少驗收項目時不可驗收或歸檔。'
     }
   }
   return {

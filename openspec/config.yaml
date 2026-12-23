@@ -9,6 +9,14 @@ rules:
   tasks:
     - "tasks.md 的全部實作任務（n 項）之後，MUST 新增第 n+1 項作為唯一一項獨立的 [使用者驗收] 任務（本專案以獨立分組 ## 6. 人工驗收 的 6.1 [使用者驗收] 表示）；不得在各分組重複插入人工驗收任務。"
     - "[使用者驗收] 任務由使用者人工審閱後自行勾選；AI 不得代勾、代取消或捏造驗收結果；批次操作與 Apply 流程不得勾選 [使用者驗收] 任務。"
+    - "建立或更新 tasks.md 時 MUST 同步建立／維持同目錄的 acceptance-locations.json（schema_version: 1，tasks 以 [使用者驗收] 任務編號如 \"6.1\" 為 key）；該任務 MUST 至少對應 1 個驗收項目，每項含 label 與位於工作區內實際變更或預計新增檔案的相對 path（可選 symbol／line／note），不得為空陣列或虛構無關檔案，且 AI 僅能建立待驗收清單、不得勾選驗收結果。"
+    - "缺少 acceptance-locations.json、格式錯誤或 [使用者驗收] 任務未對應任何驗收項目時，不得進入可驗收狀態；系統 MUST 顯示設定錯誤並阻擋人工驗收與歸檔。"
+
+operations:
+  apply:
+    guidance:
+      - "完成實作後確認 change 目錄的 acceptance-locations.json 存在、格式有效，且 [使用者驗收] 任務編號（例如 \"6.1\"）至少對應 1 個實際變更檔案項目；缺少或空陣列時依實際變更補齊，不可留空或捏造。"
+      - "不得勾選或代勾 [使用者驗收] 任務，也不得執行 openspec archive。"
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

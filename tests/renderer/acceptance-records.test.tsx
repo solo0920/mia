@@ -335,6 +335,14 @@ describe('acceptance records (驗收記錄) module', () => {
     expect(code.querySelector('[data-token-type="keyword"]')).not.toBeNull()
     expect(code.querySelector('[data-token-type="comment"]')?.textContent).toContain('demo comment')
     expect(code.querySelector('[data-token-type="string"]')?.textContent).toContain('react')
+    const functionLine = code.querySelector('[data-line-number="3"]') as HTMLElement
+    fireEvent.mouseEnter(functionLine, { clientX: 360 })
+    const codeTooltip = await screen.findByRole('tooltip')
+    expect(codeTooltip).toHaveTextContent('函式 demoItem')
+    expect(codeTooltip).toHaveTextContent('功能說明')
+    expect(codeTooltip).toHaveTextContent('用途')
+    fireEvent.mouseLeave(functionLine)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
     expect(within(module).getByRole('region', { name: '文件驗收狀態' })).toHaveTextContent(
       'Proposal'
     )

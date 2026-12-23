@@ -15,7 +15,7 @@ MIA 是一套以 **Electron + React + TypeScript** 打造的跨平台（Windows 
 - **工作台版面**：左側 `nav` 圖示列 → 模組 `aside` → `main` → 右側可收合 `side pane`，具可拖曳／鍵盤操作的無障礙分隔線與寬度記憶；`side pane` 每次啟動預設展開（收合僅當次有效）。
 - **Chrome DevTools 檢視**：「檢視」選單、右鍵選單 `Inspect Element` / `Reload`、F12 / Ctrl+Shift+I / macOS Cmd+Option+I。
 - **OpenSpec 審核**：左側 nav 第一位為「OpenSpec」且啟動預設開啟，可審視 `openspec/changes` 的 tasks／proposal／design／delta specs 與已歸檔變更（文件分頁以 Tasks 為第一且預設顯示）；Markdown 安全渲染、互動任務 checkbox（樂觀鎖寫回；`[使用者驗收]` checkbox 唯讀停用，不可手動點選，由驗收流程自動勾選）、「Apply」一鍵透過 OpenCode 套用所有未完成實作任務後交給使用者人工驗收（不代勾 `[使用者驗收]`），執行中顯示 OpenCode 處理流程 waterfall（階段、span、耗時與 Token 統計）並可即時「取消」中斷 OpenCode、外部變更自動更新與提示、歸檔摘要整理與複製、已歸檔唯讀檢視；全部 tasks 完成且 `openspec validate --strict` 通過後，人工點擊「一鍵歸檔」執行 `openspec archive`。工作區解析順序為 `MIA_OPENSPEC_ROOT`、開發模式專案根目錄、`~/projects/mia`、目前工作目錄。
-- **人工驗收**：左側 nav 新增「驗收」按鈕，列出 active 且有待 `[使用者驗收]` 任務的 change；aside 只顯示 change 選擇器與逐項驗收項目清單（不再顯示文件清單），切換 change 自動選取第一個待驗收項目；main 只顯示所選驗收項目的語法高亮／行號檔案內容與說明（無項目時顯示空狀態，不顯示 Proposal／Design 等文件內容或文件驗收進度），右側資訊面板只顯示目前驗收項目的驗收通過內容（項目、路徑、symbol、行號、檢查重點、狀態與驗收時間）及「驗收通過／取消驗收通過」按鈕（無項目時顯示項目進度與空狀態）；main 顯示驗收項目時按 `Y`（大小寫皆可）可執行與「驗收通過」相同操作並自動跳至下一個尚未通過項目（全部通過則停留；表單焦點／修飾鍵不觸發），按鈕具 `aria-keyshortcuts="Y"` 與快捷鍵提示。每個驗收項目逐項保存通過狀態；全部項目通過時自動勾選 `tasks.md` `[使用者驗收]` 並完成人工驗收，取消任一項目即取消勾選；`[使用者驗收]` checkbox 不可手動點選，僅由驗收流程自動勾選／取消；可「回 OpenSpec」或直接「一鍵歸檔」。驗收項目檔案僅能讀取 sidecar 宣告且位於工作區內的非 symlink 文字檔（拒絕任意路徑、穿越、二進位或過大檔案）；sidecar 缺失或格式錯誤時忽略且不影響驗收。
+- **人工驗收**：左側 nav 新增「驗收」按鈕，列出 active 且有待 `[使用者驗收]` 任務的 change；aside 只顯示 change 選擇器與逐項驗收項目清單（不再顯示文件清單），切換 change 自動選取第一個待驗收項目；main 只顯示所選驗收項目的語法高亮／行號檔案內容與說明（無項目／sidecar 缺失或格式錯誤時顯示設定錯誤，不顯示 Proposal／Design 等文件內容或文件驗收進度，也不提供驗收操作），右側資訊面板只顯示目前驗收項目的驗收通過內容（項目、路徑、symbol、行號、檢查重點、狀態與驗收時間）及「驗收通過／取消驗收通過」按鈕（無項目時顯示「未設定」與設定錯誤）；「註記」輸入框依內容自動增高，未觸及右側資訊面板底部前不顯示內部捲軸，到達面板底部後才顯示垂直捲軸；main 顯示驗收項目時按 `Y`（大小寫皆可）可執行與「驗收通過」相同操作並自動跳至下一個尚未通過項目（全部通過則停留；焦點須位於 main 驗收內容區，aside／右側資訊面板／表單焦點／修飾鍵不觸發），按鈕具 `aria-keyshortcuts="Y"` 與快捷鍵提示。每個驗收項目逐項保存通過狀態；全部項目通過時自動勾選 `tasks.md` `[使用者驗收]` 並完成人工驗收，取消任一項目即取消勾選；`[使用者驗收]` checkbox 不可手動點選，僅由驗收流程自動勾選／取消；可「回 OpenSpec」或直接「一鍵歸檔」。驗收項目檔案僅能讀取 sidecar 宣告且位於工作區內的非 symlink 文字檔（拒絕任意路徑、穿越、二進位或過大檔案）；每個具 `[使用者驗收]` 任務的 active change MUST 有有效 `acceptance-locations.json` 且該任務至少對應 1 個驗收項目，sidecar 缺失、格式錯誤、空陣列或任務編號不符時視為設定錯誤：不可進行驗收、不可自動勾選、不可歸檔，且 OpenSpec／驗收模組都會顯示明確阻擋原因；建立 tasks 流程（`openspec/config.yaml` 與 Apply 提示）同步要求在建立／更新 `tasks.md` 時建立或維持 sidecar，Apply 前後也會檢查，缺少時拒絕執行或標示失敗。
 - **關於對話框**：原生選單「說明 → 關於 MIA Workstation」（macOS 應用程式選單「關於」亦同）直接開啟模態對話框顯示版本、Electron/Chromium/Node.js、平台/架構與使用者資料目錄，可複製診斷資訊，不切換目前模組。
 - **設定與最近項目**：JSON 設定（原子寫入、損毀 `.bak` 復原）、遠端後端設定、EEG 引擎解譯器設定與測試、關於／診斷資訊複製、最近 10 筆開啟來源；設定另含「外部驗證」分類，可選取本機授權評估輸入 JSON 與授權紀錄 JSON、設定匹配容差後執行受治理外部驗證並顯示 per-kind 指標、report SHA-256 與非臨床聲明（不自動下載、不連外）。
 - **安全邊界**：`contextIsolation` 啟用、`nodeIntegration` 停用、凍結的 `window.mia` 白名單橋接、嚴格 CSP、外部導航封鎖；所有後端／更新網路請求僅由主程序發起。
@@ -368,7 +368,7 @@ npx electron-builder --dir
 
 | 操作 | 快速鍵／方式 |
 | --- | --- |
-| 切換模組 | 左側 nav 按鈕（Tab 聚焦後 Enter / Space）；「OpenSpec」按鈕可審核 changes 與一鍵歸檔；「驗收」按鈕可逐份審閱人工驗收文件並標記通過。 |
+| 切換模組 | 左側 nav 按鈕（Tab 聚焦後 Enter / Space）；「OpenSpec」按鈕可審核 changes 與一鍵歸檔；「驗收」按鈕可逐項審閱人工驗收項目（缺少有效 `acceptance-locations.json` 時顯示設定錯誤並禁止驗收／歸檔）。 |
 | 全域 fuzzy 搜尋 | 最上方搜尋框輸入頁面、功能、設定或專案文件名稱；`↑`/`↓` 選取、`Enter` 執行、`Escape` 關閉。 |
 | 切換右側 side pane | 工作台右上角的小型圖示切換按鈕，或 `Ctrl+B`（macOS `Cmd+B`）。 |
 | 切換開發者工具 | 「檢視 > 切換開發者工具」、`F12`、`Ctrl+Shift+I`（macOS `Cmd+Option+I`）。 |

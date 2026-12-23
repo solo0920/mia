@@ -276,21 +276,21 @@ async function renderAcceptance() {
     const totalItems = locations.length
     const acceptedItems = locations.filter((item) => item.accepted).length
     const allItemsAccepted = totalItems > 0 && acceptedItems === totalItems
-    const taskChecked =
-      totalItems > 0 ? allItemsAccepted : allDocumentsAccepted
-    const manualAcceptancePassed =
-      totalItems > 0
-        ? allItemsAccepted && taskChecked
-        : allDocumentsAccepted && taskChecked
+    const acceptanceSetupError =
+      totalItems === 0
+        ? '缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目'
+        : null
+    const taskChecked = totalItems > 0 && allItemsAccepted
+    const manualAcceptancePassed = acceptanceSetupError === null && allItemsAccepted && taskChecked
     const archiveReady = manualAcceptancePassed
     const totalTasks = fixture.name === 'add-items' ? 2 : 3
     const archiveBlockers = archiveReady
       ? []
-      : totalItems > 0
-        ? allItemsAccepted
+      : acceptanceSetupError
+        ? [`人工驗收項目尚未設定：${acceptanceSetupError}`]
+        : allItemsAccepted
           ? ['人工驗收任務尚未勾選']
           : [`尚有 ${totalItems - acceptedItems}/${totalItems} 項驗收項目未通過`]
-        : [`尚有 ${documents.length - acceptedCount}/${documents.length} 份驗收文件未通過`]
     return {
       name: fixture.name,
       workspacePath: fixture.workspacePath,
@@ -303,6 +303,7 @@ async function renderAcceptance() {
       acceptedItems,
       totalItems,
       allItemsAccepted,
+      acceptanceSetupError,
       acceptanceTask: {
         line: 4,
         checked: taskChecked,
@@ -601,22 +602,30 @@ describe('acceptance (驗收) module', () => {
     expect(within(aside).queryByRole('button', { name: /proposal\.md/ })).not.toBeInTheDocument()
     expect(within(aside).queryByRole('button', { name: /design\.md/ })).not.toBeInTheDocument()
     const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
-    expect(itemSection).toHaveTextContent('驗收項目（0）')
-    expect(itemSection).toHaveTextContent('此 change 尚無驗收項目位置對照。')
+    expect(itemSection).toHaveTextContent('驗收項目（未設定）')
+    expect(itemSection).toHaveTextContent(
+      '無法進行人工驗收：缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目'
+    )
+    expect(itemSection).not.toHaveTextContent('此 change 尚無驗收項目位置對照。')
 
     const module = screen.getByLabelText('驗收模組')
-    expect(await within(module).findByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
+    expect(await within(module).findByRole('alert')).toHaveTextContent(
+      '無法進行人工驗收：缺少或無效的 acceptance-locations.json'
+    )
     expect(within(module).queryByRole('heading', { name: 'Proposal 內容' })).not.toBeInTheDocument()
     expect(within(module).queryByText('文件驗收：0/4（0%）')).not.toBeInTheDocument()
-    expect(within(module).getByText('驗收項目：0/0')).toBeInTheDocument()
+    expect(within(module).getByText('驗收項目：未設定')).toBeInTheDocument()
+    expect(within(module).getByRole('button', { name: /Archive 不可用/ })).toBeDisabled()
     expect(mia.api.openspec.setDocumentAcceptance).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(mia.api.openspec.setAcceptanceItem).not.toHaveBeenCalled()
 
     const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
     expect(within(sidePane).getByRole('region', { name: '驗收項目進度' })).toHaveTextContent(
-      '0/0'
+      '未設定'
     )
     expect(within(sidePane).queryByRole('progressbar')).not.toBeInTheDocument()
-    expect(within(sidePane).getByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
+    expect(within(sidePane).getByRole('alert')).toHaveTextContent('缺少或無效的 acceptance-locations.json')
   })
 
   it('accepts all pending items with 全部驗收通過 next to 一鍵歸檔', async () => {
@@ -769,6 +778,107 @@ describe('acceptance (驗收) module', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
+  it('shows code block function tooltips on hover and keyboard focus', async () => {
+    await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    const module = screen.getByLabelText('驗收模組')
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    const itemRegion = await within(module).findByRole('region', { name: '驗收項目內容' })
+    const code = within(itemRegion).getByLabelText('EegAnalysisWorkbench.tsx 內容')
+    expect(code.parentElement?.querySelector('.acceptance-code-hint')).toHaveTextContent(
+      '將滑鼠移入程式碼區塊或聚焦該行'
+    )
+    const importLine = code.querySelector('[data-line-number="1"]') as HTMLElement
+    const functionLine = code.querySelector('[data-line-number="3"]') as HTMLElement
+    expect(importLine).toHaveClass('has-analysis')
+    expect(importLine).toHaveAttribute('tabindex', '0')
+    expect(importLine).toHaveAttribute('aria-label', '第 1 行：匯入模組')
+    expect(functionLine).toHaveAttribute('aria-label', '第 3 行：元件 EegAnalysisWorkbench')
+
+    fireEvent.mouseEnter(importLine, { clientX: 500 })
+    const importTooltip = await screen.findByRole('tooltip')
+    expect(importTooltip).toHaveTextContent('匯入模組')
+    expect(importTooltip).toHaveTextContent('功能說明')
+    expect(importTooltip).toHaveTextContent('react')
+    expect(importTooltip).toHaveTextContent('L1–L1')
+    expect(importLine).toHaveAttribute('aria-describedby', importTooltip.id)
+    expect(importLine).toHaveClass('block-hovered')
+
+    fireEvent.mouseMove(importLine, { clientX: 560 })
+    expect(screen.getByRole('tooltip')).toHaveAttribute('data-horizontal')
+    fireEvent.mouseLeave(importLine)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+    expect(importLine).not.toHaveAttribute('aria-describedby')
+
+    fireEvent.focus(functionLine)
+    const functionTooltip = await screen.findByRole('tooltip')
+    expect(functionTooltip).toHaveTextContent('元件 EegAnalysisWorkbench')
+    expect(functionTooltip).toHaveTextContent('功能說明')
+    expect(functionTooltip).toHaveTextContent('用途')
+    expect(functionTooltip).toHaveTextContent('JSX')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+
+    // Hovering another block switches the tooltip content.
+    const returnLine = code.querySelector('[data-line-number="4"]') as HTMLElement
+    fireEvent.mouseEnter(returnLine, { clientX: 420 })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('元件 EegAnalysisWorkbench')
+  })
+
+  it('auto-grows the note textarea without a scrollbar until it reaches the side pane bottom', async () => {
+    await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    const module = screen.getByLabelText('驗收模組')
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    await within(module).findByRole('region', { name: '驗收項目內容' })
+    const itemPane = within(sidePane).getByRole('region', {
+      name: '驗收項目的驗收通過內容'
+    })
+    const noteInput = within(itemPane).getByLabelText('註記') as HTMLTextAreaElement
+    expect(noteInput).toHaveAttribute('rows', '3')
+    expect(noteInput.style.height).toBe('72px')
+    expect(noteInput.style.overflowY).toBe('hidden')
+
+    const scroller = noteInput.closest('.side-pane-scroll') as HTMLElement
+    const makeRect = (top: number, bottom: number): DOMRect =>
+      ({
+        top,
+        bottom,
+        height: bottom - top,
+        left: 0,
+        right: 296,
+        width: 296,
+        x: 0,
+        y: top,
+        toJSON: () => ({})
+      }) as DOMRect
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(makeRect(0, 400))
+    vi.spyOn(noteInput, 'getBoundingClientRect').mockReturnValue(makeRect(120, 192))
+    let contentHeight = 200
+    Object.defineProperty(noteInput, 'scrollHeight', {
+      configurable: true,
+      get: () => contentHeight
+    })
+
+    fireEvent.change(noteInput, {
+      target: { value: '第一行\n第二行\n第三行\n第四行\n第五行' }
+    })
+    await waitFor(() => expect(noteInput.style.height).toBe('200px'))
+    expect(noteInput.style.overflowY).toBe('hidden')
+
+    contentHeight = 520
+    fireEvent.change(noteInput, {
+      target: { value: '長註記\n'.repeat(30) }
+    })
+    await waitFor(() => expect(noteInput.style.height).toBe('280px'))
+    expect(noteInput.style.overflowY).toBe('auto')
+  })
+
   it('uses shortcut Y to accept the current item and jump to the next pending item', async () => {
     const { mia } = await renderAcceptance()
     const aside = screen.getByRole('complementary', { name: '模組面板' })
@@ -788,9 +898,20 @@ describe('acceptance (驗收) module', () => {
     const acceptButton = within(sidePane).getByRole('button', { name: '驗收通過' })
     expect(acceptButton).toHaveAttribute('aria-keyshortcuts', 'Y')
     expect(acceptButton).toHaveAttribute('title', '快捷鍵：Y')
-    expect(sidePane).toHaveTextContent('快捷鍵：按 Y 驗收目前項目並自動跳至下一個尚未通過項目')
+    expect(sidePane).toHaveTextContent(
+      '快捷鍵：焦點位於主要內容區時按 Y 驗收目前項目並自動跳至下一個尚未通過項目'
+    )
+    expect(module).toHaveAttribute('tabindex', '-1')
 
-    fireEvent.keyDown(window, { key: 'y' })
+    // Shortcut is scoped to the main content: aside and info panel must not trigger it.
+    fireEvent.keyDown(aside, { key: 'y' })
+    fireEvent.keyDown(sidePane, { key: 'y' })
+    fireEvent.keyDown(acceptButton, { key: 'y' })
+    expect(mia.api.openspec.setAcceptanceItem).not.toHaveBeenCalled()
+
+    fireEvent.mouseDown(within(module).getByRole('region', { name: '驗收項目內容' }))
+    expect(document.activeElement).toBe(module)
+    fireEvent.keyDown(module, { key: 'y' })
     await waitFor(() =>
       expect(mia.api.openspec.setAcceptanceItem).toHaveBeenCalledWith({
         change: 'add-items',
@@ -816,7 +937,7 @@ describe('acceptance (驗收) module', () => {
     expect(secondPane).toHaveTextContent('尚未通過')
 
     // Uppercase Y works too; all items accepted, no next pending item remains.
-    fireEvent.keyDown(window, { key: 'Y' })
+    fireEvent.keyDown(module, { key: 'Y' })
     await waitFor(() =>
       expect(mia.api.openspec.setAcceptanceItem).toHaveBeenLastCalledWith({
         change: 'add-items',
@@ -924,11 +1045,13 @@ describe('acceptance (驗收) module', () => {
       target: { value: 'openspec/changes/add-other' }
     })
     expect(await within(module).findByRole('heading', { level: 2, name: 'add-other' })).toBeInTheDocument()
-    expect(await within(module).findByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
-    expect(within(module).queryByText('Other Proposal')).not.toBeInTheDocument()
-    expect(within(aside).getByRole('region', { name: '驗收項目' })).toHaveTextContent(
-      '此 change 尚無驗收項目位置對照。'
+    expect(await within(module).findByRole('alert')).toHaveTextContent(
+      '無法進行人工驗收：缺少或無效的 acceptance-locations.json'
     )
+    expect(within(module).queryByText('Other Proposal')).not.toBeInTheDocument()
+    const otherItemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    expect(otherItemSection).toHaveTextContent('驗收項目（未設定）')
+    expect(otherItemSection).toHaveTextContent('無法進行人工驗收：缺少或無效的 acceptance-locations.json')
     expect(within(aside).queryByRole('region', { name: '人工驗收文件' })).not.toBeInTheDocument()
 
     emitChanged()

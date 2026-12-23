@@ -186,27 +186,55 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 - **THEN** 模組仍顯示本機 change 文件，但標示 CLI 不可用且 Archive 按鈕保持停用
 
 ### Requirement: 驗收模組與人工驗收項目
-應用程式 SHALL 在左側 nav 提供「驗收」按鈕（預設位於 OpenSpec 之後），開啟後以獨立模組列出所有 active 且 `tasks.md` 具有 `[使用者驗收]` 任務的 change。aside SHALL 顯示 change 選擇器與驗收項目清單，MUST NOT 顯示文件清單（不渲染 `acceptance-doc-section`）。切換 change 時 SHALL 自動選取第一個尚未通過項目（全部通過則選第一個項目）。main MUST 只顯示所選驗收項目內容與說明，無項目時顯示空狀態，MUST NOT 顯示 Proposal／Design 等文件內容、文件驗收進度或完整驗收歷史清單。右側資訊面板 MUST 只顯示目前項目的驗收通過內容、註記輸入與按鈕；無項目時顯示項目進度（acceptedItems／totalItems）與空狀態提示，MUST NOT 顯示文件資訊或文件驗收按鈕。
+應用程式 SHALL 在左側 nav 提供「驗收」按鈕（預設位於 OpenSpec 之後），開啟後以獨立模組列出所有 active 且 `tasks.md` 具有 `[使用者驗收]` 任務的 change。aside SHALL 顯示 change 選擇器與驗收項目清單，MUST NOT 顯示文件清單。切換 change 時 SHALL 自動選取第一個尚未通過項目（全部通過則選第一個項目）。main MUST 只顯示所選驗收項目內容與說明；無項目或 sidecar 無效時 MUST 顯示設定錯誤且不得提供驗收操作，MUST NOT 顯示文件內容、文件驗收進度或完整驗收歷史清單。右側資訊面板 MUST 只顯示目前項目的驗收通過內容、註記輸入與按鈕；無項目時顯示設定錯誤，MUST NOT 顯示文件資訊或文件驗收按鈕。
 
 #### Scenario: 檢視人工驗收模組
 - **WHEN** 使用者點擊 nav 的「驗收」按鈕或切換 change
-- **THEN** aside 顯示 change 選擇器與驗收項目清單，自動載入第一個待驗收項目；main 只顯示該驗收項目內容，右側資訊面板只顯示該項目驗收資訊、註記輸入與按鈕；無驗收項目時顯示空狀態且不顯示任何文件內容或文件清單
+- **THEN** aside 顯示 change 選擇器與驗收項目清單，自動載入第一個待驗收項目；main 只顯示該驗收項目內容，右側資訊面板只顯示該項目驗收資訊、註記輸入與按鈕；無驗收項目或 sidecar 無效時顯示設定錯誤且不提供驗收操作，也不顯示任何文件內容或文件清單
+
+### Requirement: 人工驗收項目設定防呆
+
+每個具 `[使用者驗收]` 任務的 active change MUST 具備有效 `acceptance-locations.json`，且該任務 MUST 至少對應 1 個驗收項目。sidecar 缺失、格式錯誤、空陣列或任務編號不符時，系統 MUST 標示驗收設定錯誤，不得提供驗收操作、不得自動勾選、不得以文件驗收替代通過，並 MUST 阻擋歸檔。建立 `tasks.md` 的流程 MUST 同步要求建立或維持 sidecar，Apply 前後也 MUST 檢查。
+
+#### Scenario: 缺少或無效的驗收項目設定
+- **WHEN** active change 具有 `[使用者驗收]` 任務，但 `acceptance-locations.json` 不存在、格式錯誤、無對應項目或為空陣列
+- **THEN** OpenSpec 與驗收模組顯示明確設定錯誤與歸檔阻擋原因，不顯示可操作驗收按鈕，任何驗收請求被拒絕，也不自動勾選 `[使用者驗收]`
+
+#### Scenario: 建立 tasks 同步建立驗收項目
+- **WHEN** 建立或更新 `tasks.md` 的流程執行
+- **THEN** 專案規則要求同步建立或維持 `acceptance-locations.json`，且 `[使用者驗收]` 任務編號至少對應 1 個實際變更檔案項目
 
 ### Requirement: 人工驗收項目清單與內容檢視
 
-系統 SHALL 讀取 change 目錄的 `acceptance-locations.json`（`tasks` 以任務編號對應項目陣列，每項含 `label`／`path`，可選 `symbol`／`line`／`note`），將 `locations` 掛載至相符的 `[使用者驗收]` 任務；檔案缺失、symlink、過大或格式錯誤時 MUST 忽略。驗收 aside SHALL 逐項列出驗收項目；點選或自動選取項目後 main MUST 載入並顯示該項目檔案內容與說明，程式碼 SHALL 套用主題語法高亮與行號，右側資訊面板 MUST 顯示該項目的驗收通過內容。主程序 MUST 僅允許讀取 sidecar 宣告且位於工作區內的非 symlink 文字檔，拒絕任意路徑、路徑穿越、二進位或過大檔案。
+系統 SHALL 讀取 change 目錄的 `acceptance-locations.json`（`tasks` 以任務編號對應項目陣列，每項含 `label`／`path`，可選 `symbol`／`line`／`note`），將 `locations` 掛載至相符的 `[使用者驗收]` 任務。驗收 aside SHALL 逐項列出驗收項目；點選或自動選取項目後 main MUST 載入並顯示該項目檔案內容與說明，程式碼 SHALL 套用主題語法高亮與行號，右側資訊面板 MUST 顯示該項目的驗收通過內容。主程序 MUST 僅允許讀取 sidecar 宣告且位於工作區內的非 symlink 文字檔，拒絕任意路徑、路徑穿越、二進位或過大檔案。
 
 #### Scenario: 點選驗收項目
 - **WHEN** 使用者在驗收 aside 點選或由系統自動選取某個驗收項目
 - **THEN** main 顯示該項目名稱、路徑、symbol、檢查重點與語法高亮檔案內容；右側資訊面板顯示該項目的驗收通過內容
 
 #### Scenario: 位置對照檔無效或路徑不安全
-- **WHEN** `acceptance-locations.json` 不存在、格式錯誤，或請求的項目檔案不在 sidecar 清單內／為 symlink／超出工作區／二進位／過大
-- **THEN** 無效 sidecar 被忽略且不影響驗收流程；不安全的檔案請求被拒絕並顯示可讀錯誤，不自動勾選任務
+- **WHEN** `acceptance-locations.json` 不存在、格式錯誤、無對應任務項目，或請求的項目檔案不在 sidecar 清單內／為 symlink／超出工作區／二進位／過大
+- **THEN** sidecar 無效時顯示驗收設定錯誤並阻擋驗收、自動勾選與歸檔；不安全的檔案請求被拒絕並顯示可讀錯誤，不自動勾選任務
+
+### Requirement: 驗收程式碼區塊功能說明工具提示
+
+驗收模組與驗收記錄顯示驗收項目程式碼時，SHALL 以唯讀方式分析 TypeScript／TSX、JavaScript／JSX 與 Python 的程式碼區塊（檔案、匯入、介面／型別、類別、函式／方法、變數與流程控制），並於使用者將滑鼠移入或鍵盤聚焦程式碼行時顯示包含功能說明、用途、區塊解析與留意事項的 tooltip；同時間最多顯示一個，移出、失焦、按 Escape、捲動或視窗尺寸變更時 SHALL 隱藏，且不得修改原始碼或驗收狀態。無法解析的檔案類型 SHALL 仍顯示檔案總覽說明且不影響內容顯示。
+
+#### Scenario: 滑鼠移入程式碼區塊
+- **WHEN** 使用者將滑鼠移入驗收項目的匯入、介面、函式或流程控制程式碼行
+- **THEN** 顯示對應區塊的 tooltip，包含區塊名稱、行號範圍、功能說明、用途、區塊解析與留意事項，且被移入的行標示為目前區塊
+
+#### Scenario: 鍵盤聚焦與關閉工具提示
+- **WHEN** 使用者以鍵盤聚焦程式碼行後按下 Escape，或將滑鼠移出、使焦點離開、捲動頁面或改變視窗尺寸
+- **THEN** tooltip 立即隱藏且對應程式碼行移除 `aria-describedby`
+
+#### Scenario: 驗收記錄唯讀內容沿用工具提示
+- **WHEN** 使用者在驗收記錄模組檢視已備份的程式碼項目並移入程式碼行
+- **THEN** 以相同唯讀工具提示顯示備份程式碼的區塊功能說明，且不提供任何修改操作
 
 ### Requirement: 驗收項目逐項通過與人工驗收自動勾選
 
-驗收項目 SHALL 逐項保存通過狀態（依 change、任務編號、索引與 sidecar 內容指紋；內容變更使舊狀態失效）；右側資訊面板 SHALL 提供「驗收通過」按鈕，已通過項目 SHALL 可「取消驗收通過」。有驗收項目之 change 全部項目通過時，主程序 MUST 自動勾選 `tasks.md` 的 `[使用者驗收]` 任務並使人工驗收通過；取消任一項目時 MUST 取消勾選；無驗收項目之 change 沿用文件全數通過後自動勾選規則。
+驗收項目 SHALL 逐項保存通過狀態（依 change、任務編號、索引與 sidecar 內容指紋；內容變更使舊狀態失效）；右側資訊面板 SHALL 提供「驗收通過」按鈕，已通過項目 SHALL 可「取消驗收通過」。有驗收項目之 change 全部項目通過時，主程序 MUST 自動勾選 `tasks.md` 的 `[使用者驗收]` 任務並使人工驗收通過；取消任一項目時 MUST 取消勾選；無效、缺少或空的 sidecar MUST NOT 被視為已驗收，亦 MUST NOT 退回文件驗收自動通過，必須先補齊至少 1 個有效驗收項目。
 
 #### Scenario: 每個驗收項目都通過
 - **WHEN** 使用者依序點選每個驗收項目的「驗收通過」按鈕且全部通過
@@ -218,7 +246,11 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 
 ### Requirement: 驗收註記與驗收紀錄
 
-右側驗收資訊面板 SHALL 提供「註記」輸入框與儲存按鈕，讓使用者記錄驗收時發現的問題或意見，並依變更、任務編號、索引與項目路徑持久保存；註記內容變更 MUST NOT 使既有驗收通過狀態失效。每次驗收項目或文件通過／取消驗收通過、儲存或清除註記、以及歸檔前，主程序 SHALL 將當下驗收內容備份至「驗收記錄」；驗收模組主要內容區 MUST NOT 重複顯示完整驗收歷史清單，歷史紀錄與先前註記統一由「驗收記錄」模組呈現。
+右側驗收資訊面板 SHALL 提供「註記」輸入框與儲存按鈕，讓使用者記錄驗收時發現的問題或意見，並依變更、任務編號、索引與項目路徑持久保存；註記內容變更 MUST NOT 使既有驗收通過狀態失效。右側註記輸入框 SHALL 依輸入內容自動增高；未觸及右側資訊面板底部前 MUST NOT 顯示內部捲軸，外框到達面板底部後 MAY 啟用內部垂直捲軸。每次驗收項目或文件通過／取消驗收通過、儲存或清除註記、以及歸檔前，主程序 SHALL 將當下驗收內容備份至「驗收記錄」；驗收模組主要內容區 MUST NOT 重複顯示完整驗收歷史清單，歷史紀錄與先前註記統一由「驗收記錄」模組呈現。
+
+#### Scenario: 註記輸入框自動增高
+- **WHEN** 使用者在右側「註記」輸入多行內容超過預設三行高度
+- **THEN** 輸入框依內容自動增高且不顯示內部捲軸；當輸入框外框到達右側資訊面板底部時改為顯示垂直捲軸
 
 #### Scenario: 儲存並保留註記
 - **WHEN** 使用者在右側面板的「註記」輸入框填寫內容並儲存，之後切換到其他項目再切換回來
@@ -234,7 +266,7 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 
 ### Requirement: 驗收快捷鍵 Y
 
-驗收模組且 main 顯示驗收項目時，按 `Y`（大小寫皆可）SHALL 執行與右側「驗收通過」按鈕相同之逐項驗收；成功後 MUST 自動選取並顯示下一個尚未通過的驗收項目（自目前索引向後循環尋找，全部通過則停留目前項目）。焦點位於 input／textarea／select／contenteditable、含 Ctrl／Meta／Alt 修飾鍵、按鍵重複或無顯示項目時 MUST NOT 觸發。右側按鈕 SHALL 標示 `aria-keyshortcuts="Y"` 與快捷鍵提示。
+驗收模組且 main 顯示驗收項目時，焦點位於驗收主要內容區內按 `Y`（大小寫皆可）SHALL 執行與右側「驗收通過」按鈕相同之逐項驗收；成功後 MUST 自動選取並顯示下一個尚未通過的驗收項目（自目前索引向後循環尋找，全部通過則停留目前項目）。焦點位於 aside、右側資訊面板、input／textarea／select／contenteditable、含 Ctrl／Meta／Alt 修飾鍵、按鍵重複或無顯示項目時 MUST NOT 觸發。主要內容區 SHALL 可接收焦點（點擊非互動背景時聚焦），右側按鈕 SHALL 標示 `aria-keyshortcuts="Y"` 與快捷鍵提示。
 
 #### Scenario: 按 Y 驗收並跳下一項
 - **WHEN** main 正顯示尚未通過的驗收項目且使用者按下 `Y`
@@ -243,6 +275,10 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 #### Scenario: 焦點在表單控制項時不觸發
 - **WHEN** 焦點位於變更選擇 select 或其他 input／textarea／contenteditable，或按鍵含修飾鍵
 - **THEN** 按 `Y` 不呼叫驗收 API、不改變目前項目
+
+#### Scenario: 焦點在 aside 或右側資訊面板時不觸發
+- **WHEN** 焦點位於驗收 aside 的 change 選擇器／項目按鈕，或右側資訊面板的按鈕／註記輸入
+- **THEN** 按 `Y` 不呼叫驗收 API、不改變目前項目；只有焦點位於主要內容區時才觸發快捷鍵
 
 ### Requirement: 人工驗收完成、回 OpenSpec 與歸檔
 

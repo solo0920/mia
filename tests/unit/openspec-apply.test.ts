@@ -57,6 +57,14 @@ beforeEach(async () => {
   tasksPath = path.join(workspace, 'openspec/changes/add-alpha/tasks.md')
   await mkdir(path.dirname(tasksPath), { recursive: true })
   await writeFile(tasksPath, TASKS, 'utf8')
+  await writeFile(
+    path.join(path.dirname(tasksPath), 'acceptance-locations.json'),
+    JSON.stringify({
+      schema_version: 1,
+      tasks: { '6.1': [{ label: 'Feature 驗收', path: 'src/feature.ts' }] }
+    }),
+    'utf8'
+  )
 })
 
 afterEach(async () => {
@@ -110,6 +118,7 @@ process.exit(0);
     expect(prompt).not.toContain('6.1 [使用者驗收]')
     expect(prompt).toContain('不得勾選、代勾或取消任何標示 [使用者驗收] 的 task')
     expect(prompt).toContain('交給使用者人工驗收')
+    expect(prompt).toContain('acceptance-locations.json')
 
     const onDisk = await readFile(tasksPath, 'utf8')
     expect(onDisk).toContain('- [x] 1.2 implement feature')
@@ -118,6 +127,26 @@ process.exit(0);
     await expect(service.apply('add-alpha')).rejects.toMatchObject({
       code: 'NOTHING_TO_APPLY',
       message: '所有實作任務已完成，等待使用者驗收'
+    })
+  })
+
+  it('blocks apply when the acceptance item sidecar is missing or empty', async () => {
+    const sidecarPath = path.join(path.dirname(tasksPath), 'acceptance-locations.json')
+    await writeFile(
+      sidecarPath,
+      JSON.stringify({ schema_version: 1, tasks: { '6.1': [] } }),
+      'utf8'
+    )
+    const service = new OpenspecService(workspace)
+    await expect(service.preflightApply('add-alpha')).rejects.toMatchObject({
+      code: 'ACCEPTANCE_ITEMS_NOT_FOUND'
+    })
+    await expect(service.apply('add-alpha')).rejects.toMatchObject({
+      code: 'ACCEPTANCE_ITEMS_NOT_FOUND'
+    })
+    await rm(sidecarPath)
+    await expect(service.apply('add-alpha')).rejects.toMatchObject({
+      code: 'ACCEPTANCE_ITEMS_NOT_FOUND'
     })
   })
 

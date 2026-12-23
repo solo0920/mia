@@ -65,3 +65,31 @@ Artifact authorization、staging pending、finalize 成功、拒絕與 orphan �
 #### Scenario: 未授權呼叫
 - **WHEN** 未帶有效 Bearer token 呼叫 artifact API
 - **THEN** 回傳 401 且不執行任何狀態變更
+
+### Requirement: 模型匯出 Artifact Registry 登錄與不可變治理
+
+系統 SHALL 提供不可變 Artifact Registry（`<data_root>/model-registry/artifacts/`）與受保護 API `/api/v1/model-trust/artifacts`。註冊 MUST 驗證 SHA-256、format、size、hash、安全 id 與 `registeredBy`，紀錄 MUST write-exclusive／唯讀、以 canonical `record_sha256` 驗證完整性並標示 `source_unverified`／`restricted_governance`／`local_only`、禁止遠端傳輸。衝突回 `ARTIFACT_CONFLICT`；PyTorch 匯出成功後 SHALL 自動登錄，失敗 MUST 保存 `artifactRegistryError`；Audit 與 UI SHALL 顯示登錄結果。
+
+#### Scenario: 首次登錄與冪等重送
+- **WHEN** 以相同匯出 payload 註冊 artifact 兩次
+- **THEN** 回傳相同 `artifact_id` 與 `record_sha256`；清單僅一筆且分類為 restricted_governance／local_only／禁止遠端傳輸
+
+#### Scenario: 衝突與竄改偵測
+- **WHEN** 相同 SHA-256 以不同 size 重新註冊，或已儲存紀錄被修改
+- **THEN** 衝突回 `ARTIFACT_CONFLICT`；竄改於讀取時回 `ARTIFACT_INTEGRITY_FAILED`，不將損毀紀錄視為有效
+
+#### Scenario: 匯出後自動登錄與失敗揭露
+- **WHEN** PyTorch 模型匯出成功
+- **THEN** 匯出報告含 `artifactId` 與 registry record hash；若 registry 失敗則含 `artifactRegistryError` 且不宣稱已登錄
+
+### Requirement: 自動化 provenance 與晉升 artifact 登錄
+
+自動化評測與晉升 SHALL 將 ONNX 模型或 promotion 紀錄登錄於不可變 `ArtifactRegistry`，payload MUST 包含 `sha256`、`format`、`sizeBytes`、`jobId`、`modelId`、`version`、`contractSha256`、`checkpointSha256`、`registeredBy` 與 note；Artifact Registry MUST 維持 `local_only` 與 `restricted_governance` 分類，不得允許遠端傳輸。資料 provenance manifest MUST 保存逐檔 SHA-256 與整體 manifest hash，重複登錄相同內容 MUST 為 idempotent，內容衝突或完整性失敗 MUST 明確拒絕。晉升紀錄 MUST 引用 gate report 與 evaluation hash，並在 ledger 留下對應事件。
+
+#### Scenario: 自動化匯出登錄 Artifact Registry
+- **WHEN** 自動化評測產生 ONNX 輸出並晉升成功
+- **THEN** `GET /api/v1/model-trust/artifacts` 可看到對應 artifact（`format=onnx`、local-only、具 contract／checkpoint hash），重複登錄相同內容回傳相同 artifact id
+
+#### Scenario: 資料 provenance 完整性
+- **WHEN** provenance snapshot 檔案在寫入後被修改且呼叫 verify
+- **THEN** 回傳 `PROVENANCE_INTEGRITY_FAILED`，不宣稱 provenance 有效

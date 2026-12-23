@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 import { useAcceptanceStore } from '../store/acceptance-store'
+
+const NOTE_MIN_HEIGHT = 72
 
 function formatTime(iso: string | null): string {
   if (!iso) return '—'
@@ -26,9 +34,62 @@ export function AcceptanceSidePane(): React.JSX.Element {
     selectedItemIndex !== null ? acceptanceLocations[selectedItemIndex] ?? null : null
 
   const [noteDraft, setNoteDraft] = useState('')
+  const noteRef = useRef<HTMLTextAreaElement | null>(null)
   useEffect(() => {
     setNoteDraft(selectedItem?.acceptanceNote ?? '')
   }, [selectedChangePath, selectedItemIndex, selectedItem?.acceptanceNote])
+
+  const resizeNoteTextarea = useCallback(() => {
+    const textarea = noteRef.current
+    if (!textarea) return
+    const scrollContainer = textarea.closest('.side-pane-scroll') as HTMLElement | null
+    const textareaRect = textarea.getBoundingClientRect()
+    const containerRect = scrollContainer?.getBoundingClientRect()
+    let maxHeight = Number.POSITIVE_INFINITY
+    if (
+      scrollContainer &&
+      containerRect &&
+      containerRect.height > 0 &&
+      containerRect.bottom > 0
+    ) {
+      const bottomPadding =
+        Number.parseFloat(window.getComputedStyle(scrollContainer).paddingBottom) || 0
+      maxHeight = Math.max(
+        NOTE_MIN_HEIGHT,
+        Math.floor(containerRect.bottom - textareaRect.top - bottomPadding)
+      )
+    }
+
+    const scrollTop = textarea.scrollTop
+    textarea.style.height = 'auto'
+    const borderHeight = Math.max(0, textarea.offsetHeight - textarea.clientHeight)
+    const contentHeight = Math.max(NOTE_MIN_HEIGHT, textarea.scrollHeight + borderHeight)
+    const nextHeight = Math.min(contentHeight, maxHeight)
+    textarea.style.height = `${nextHeight}px`
+    textarea.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden'
+    textarea.scrollTop = scrollTop
+  }, [])
+
+  useLayoutEffect(() => {
+    resizeNoteTextarea()
+  }, [noteDraft, selectedChangePath, selectedItemIndex, resizeNoteTextarea])
+
+  useEffect(() => {
+    const textarea = noteRef.current
+    if (!textarea) return
+    const scrollContainer = textarea.closest('.side-pane-scroll') as HTMLElement | null
+    const onResize = (): void => resizeNoteTextarea()
+    window.addEventListener('resize', onResize)
+    const observer =
+      typeof ResizeObserver !== 'undefined' && scrollContainer
+        ? new ResizeObserver(onResize)
+        : null
+    if (observer && scrollContainer) observer.observe(scrollContainer)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+    }
+  }, [selectedChangePath, selectedItemIndex, resizeNoteTextarea])
 
   if (!overview) {
     return (
@@ -57,7 +118,9 @@ export function AcceptanceSidePane(): React.JSX.Element {
             <dd>{selectedChange.name}</dd>
             <dt>驗收項目</dt>
             <dd>
-              {selectedChange.acceptedItems}/{selectedChange.totalItems}
+              {selectedChange.acceptanceSetupError
+                ? '未設定'
+                : `${selectedChange.acceptedItems}/${selectedChange.totalItems}`}
             </dd>
             <dt>人工驗收</dt>
             <dd
@@ -70,11 +133,17 @@ export function AcceptanceSidePane(): React.JSX.Element {
               {selectedChange.manualAcceptancePassed ? '已通過' : '尚未通過'}
             </dd>
           </dl>
-          <p className="muted small">
-            {acceptanceLocations.length === 0
-              ? '此 change 尚無驗收項目位置對照。'
-              : '請從左側選擇驗收項目。'}
-          </p>
+          {selectedChange.acceptanceSetupError ? (
+            <div className="error-box" role="alert">
+              無法進行人工驗收：{selectedChange.acceptanceSetupError}
+            </div>
+          ) : (
+            <p className="muted small">
+              {acceptanceLocations.length === 0
+                ? '此 change 尚未設定驗收項目。'
+                : '請從左側選擇驗收項目。'}
+            </p>
+          )}
         </section>
       </div>
     )
@@ -145,6 +214,7 @@ export function AcceptanceSidePane(): React.JSX.Element {
             註記
           </label>
           <textarea
+            ref={noteRef}
             id="acceptance-item-note"
             aria-label="註記"
             rows={3}
@@ -194,7 +264,7 @@ export function AcceptanceSidePane(): React.JSX.Element {
           )}
         </div>
         <p className="muted small acceptance-shortcut-hint">
-          快捷鍵：按 <kbd>Y</kbd> 驗收目前項目並自動跳至下一個尚未通過項目。
+          快捷鍵：焦點位於主要內容區時按 <kbd>Y</kbd> 驗收目前項目並自動跳至下一個尚未通過項目。
         </p>
         {actionError ? (
           <div className="error-box" role="alert">

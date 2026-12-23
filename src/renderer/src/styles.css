@@ -7392,6 +7392,24 @@ input.top-search-input::placeholder {
   min-height: 1.55em;
 }
 
+.acceptance-code-line.has-analysis {
+  cursor: help;
+}
+
+.acceptance-code-line.has-analysis:hover,
+.acceptance-code-line.has-analysis.block-hovered,
+.acceptance-code-line.has-analysis:focus-visible {
+  background: rgba(86, 156, 214, 0.14);
+  outline: none;
+}
+
+.acceptance-code-line.has-analysis:hover .acceptance-code-line-number,
+.acceptance-code-line.has-analysis.block-hovered .acceptance-code-line-number,
+.acceptance-code-line.has-analysis:focus-visible .acceptance-code-line-number {
+  color: var(--accent-strong);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
 .acceptance-code-line-number {
   flex: 0 0 42px;
   text-align: right;
@@ -7401,6 +7419,10 @@ input.top-search-input::placeholder {
 
 .acceptance-code-line-content {
   white-space: pre;
+}
+
+.acceptance-code-hint {
+  margin: -6px 12px 12px;
 }
 
 .acceptance-item-markdown {
@@ -7416,7 +7438,7 @@ input.top-search-input::placeholder {
 
 .acceptance-note-field textarea {
   width: 100%;
-  min-height: 70px;
+  min-height: 72px;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -7425,7 +7447,8 @@ input.top-search-input::placeholder {
   font-family: inherit;
   font-size: 12px;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
+  overflow-y: hidden;
 }
 
 .acceptance-note-field textarea:focus {

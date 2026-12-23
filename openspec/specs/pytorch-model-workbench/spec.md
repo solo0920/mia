@@ -306,7 +306,6 @@ PreprocessingContract（A0）與 Model Trust Gate（A1）已於後續 change 實
 - **WHEN** 使用者查閱 UI、API 或報告中的 A0／A1 狀態
 - **THEN** 顯示實際契約／ Gate 狀態與非臨床研究用途聲明；legacy 模型不得取得新契約資格或 A1 `passed`
 
-
 ### Requirement: PreprocessingContract 綁定與拒絕條件
 
 PyTorch 工作台的訓練工作與模型驗收 MUST 綁定有效的 `PreprocessingContract` 與統計 artifact hash（`contract_sha256`、`stats_sha256`）；訓練完成後產生的 metadata／模型 bundle MUST 記錄契約版本、單位、有序通道、濾波器 family／phase、視窗 `n_times`、標準化 profile 與類別順序。以新契約訓練或驗收時，若模型契約與資料／前處理契約不一致、缺必要欄位、形狀或通道順序不符，MUST 以結構化錯誤拒絕（例如 `CONTRACT_MISMATCH`、`STATS_HASH_MISMATCH`、`MODEL_INPUT_MISMATCH`），不得靜默重採樣、轉單位或沿用舊統計。
@@ -390,3 +389,175 @@ Model Trust governance SHALL 提供模型版本生命週期儲存與 API：以�
 #### Scenario: 快照遭竄改
 - **WHEN** 已儲存的模型版本快照內容被修改
 - **THEN** 讀取與轉換回傳 `MODEL_VERSION_INTEGRITY_FAILED`，不採用遭竄改狀態
+
+### Requirement: 進階訓練選項與 checkpoint 續訓
+
+PyTorch 訓練設定 SHALL 支援 LR scheduler、early stopping、class weight、AMP、gradient accumulation／clipping、`torch.compile` 與 checkpoint resume；後端 MUST 驗證範圍並拒絕非法設定，保存 `effectiveTrainingOptions` 與 `resume_state.pt`。CPU 請求 AMP MUST 記錄 `ampReason=requires_cuda` 且不宣稱生效；compile 失敗回退並記錄原因。已完成 job SHALL 經 `POST /api/v1/pytorch/workbench/training-jobs/{id}/resume` 建立新 job 續訓且舊 job 不變；UI MUST 提供進階選項表單、生效狀態與續訓控制。
+
+#### Scenario: 交付含進階選項的訓練工作
+- **WHEN** 使用者於後端訓練頁設定 scheduler step、early stopping、class weight、gradient accumulation／clipping、AMP 與 torch.compile 後送出
+- **THEN** API 收到完整 config；job 回傳 `effectiveTrainingOptions` 與 `resume_state.pt`，CPU 上 AMP 顯示未生效原因，歷史卡片顯示實際選項
+
+#### Scenario: 從 checkpoint 續訓
+- **WHEN** 使用者對已完成訓練工作點擊「從 checkpoint 續訓」
+- **THEN** 後端建立新 job 並記錄 `resumedFromJobId`，載入 `resume_state.pt` 繼續訓練；原 job 與 checkpoint 保持不變
+
+#### Scenario: 非法進階設定被拒
+- **WHEN** 送出不在白名單的 scheduler 或超出範圍的 step／patience／accumulation 數值
+- **THEN** 後端回傳 `CONFIG_INVALID`，不建立訓練工作
+
+### Requirement: 單一超參數掃描與配對顯著性檢定
+
+研究實驗引擎 SHALL 支援 `kind=sweep`：只允許白名單單一超參數、2–8 個去重值（整數參數 MUST 為整數），並自動將 config 基準值納入為 `baseline` variant；其餘 variant 命名為 `<parameter>=<value>`。後端 MUST 以共同 test 受試者計算 paired t-test、bootstrap 95% CI、Cohen's d 與 Holm-Bonferroni 校正後 p 值；共同受試者少於 2 位時 MUST 標示 `available:false` 且不產生 p 值。摘要 MUST 包含小樣本警告、僅供研究與非因果／非臨床聲明。UI SHALL 可提交 sweep 並顯示各 variant 的配對受試者數、平均差、CI、p 值、校正後 p 值、顯著性與解讀，無效輸入時停用送出。
+
+#### Scenario: 產生單一超參數掃描摘要
+- **WHEN** 使用者以 dropouts 數值 `0.1,0.2` 對已完成 job 建立 sweep 實驗
+- **THEN** 實驗報告含 `sweep` 摘要、baseline 與 `dropout=0.2` 等 variants、paired 統計與 Holm 校正；UI 顯示 `超參數掃描結果` 表格
+
+#### Scenario: 共同受試者不足
+- **WHEN** 某 variant 與 baseline 沒有至少 2 位共同 test 受試者
+- **THEN** 該列 `available=false`、p 值為空並在 UI 標示受試者不足，不捏造顯著性
+
+#### Scenario: 拒絕無效掃描範圍
+- **WHEN** 掃描值少於 2 個、重複、超過 8 個或整數參數含小數
+- **THEN** UI 停用送出且後端回傳 `EXPERIMENT_SWEEP_INVALID`
+
+### Requirement: 模型匯出、效能量測、跨受試者校準與校準視覺化
+
+PyTorch 工作台 SHALL 為已完成訓練工作提供 ONNX 與 TorchScript 匯出及數值 parity 檢查（固定 dummy input、紀錄 `maxAbsDiff`／`atol`／`parityPassed`／input／output shape／SHA-256）；SHALL 提供模型大小、CPU／GPU latency（p50／p95／mean）與 process RSS／CUDA 記憶體峰值量測；SHALL 提供 D 階段 AdaBN／fine-tune 跨受試者校準，預設使用 job validation 受試者、自訂受試者 MUST NOT 與保留 test 重疊，來源 checkpoint MUST 保持不變。驗收報告 SHALL 保存 calibration bins、ECE、Brier、ROC 與列正規化混淆矩陣；UI MUST 顯示可靠度圖、正規化混淆矩陣與匯出／量測／校準面板及可讀錯誤。
+
+#### Scenario: 匯出 parity 並登錄模型 artifact
+- **WHEN** 使用者點擊匯出 ONNX 或 TorchScript
+- **THEN** 後端重建模型比對輸出、回傳 parity 與 artifact id；UI 顯示一致狀態、shape、hash、local-only 分類；匯出紀錄保存於 job
+
+#### Scenario: 效能量測與無 CUDA 回退
+- **WHEN** 使用者在無 CUDA 的後端執行效能量測
+- **THEN** 報表含模型大小、CPU latency、process peak RSS，GPU latency 明確標示 `cuda_unavailable`；UI 顯示同樣欄位
+
+#### Scenario: 校準不得包含保留 test 受試者
+- **WHEN** 請求 AdaBN／fine-tune 且 calibrationSubjects 包含 test 受試者
+- **THEN** 後端回傳 `ADAPT_SPLIT_INVALID` 且不產生 adapted checkpoint；合法校準回傳 `sourceModelUnchanged=true`
+
+#### Scenario: 驗收可靠度圖與正規化矩陣
+- **WHEN** 驗收報告含 calibration 與 `confusionMatrixNormalized`
+- **THEN** UI 渲染可靠度圖（ECE／Brier）、列正規化混淆矩陣與原混淆矩陣，不隱藏研究用途聲明
+
+### Requirement: PyTorch 官方文件與可選本機 LLM 導讀
+
+PyTorch 原始碼分析 SHALL 為使用的 API 產生官方文件連結並在 tooltip 顯示；系統 SHALL 可選設定本機 OpenAI 相容 LLM 端點（僅允許 loopback 位址）以產生區塊白話導讀，未設定或停用 MUST NOT 影響規則 tooltip 或對外連網。導讀結果 MUST 標示「AI 生成（本機 LLM）」、模型與免責聲明，並依來源 SHA-256／區塊／模型快取；錯誤 SHALL 以可讀訊息顯示且保留規則 tooltip。設定頁 SHALL 提供 endpoint、模型、啟用與儲存控制；環境變數可覆寫設定。
+
+#### Scenario: tooltip 顯示官方文件與 LLM 導讀
+- **WHEN** 使用者 hover 含 `nn.Linear` 的區塊並點擊「本機 LLM 導讀」
+- **THEN** tooltip 顯示 PyTorch 官方文件 URL；主程序呼叫 loopback endpoint 後 UI 顯示 AI 生成徽章、導讀內容與免責聲明
+
+#### Scenario: 本機 LLM 未設定或失敗
+- **WHEN** 使用者未設定 LLM 或端點回傳錯誤
+- **THEN** 規則 tooltip 仍可用；LLM 錯誤以可讀 alert 顯示，不捏造導讀
+
+#### Scenario: 儲存本機 LLM 設定
+- **WHEN** 使用者在設定頁輸入 loopback endpoint、模型並勾選啟用後儲存
+- **THEN** 設定經驗證後持久化，UI 顯示已儲存；非 loopback endpoint 被拒絕
+
+### Requirement: 資料檔案 SHA-256 provenance 與 golden holdout 鎖定
+
+自動化 workflow SHALL 為後端資料集每個 EEG 檔案計算 SHA-256 並寫入不可變 provenance manifest（含 `manifest_sha256`、subject、sizeBytes 與 snapshot 指標）；相同內容 MUST 為 idempotent，內容竄改 MUST 回 `PROVENANCE_INTEGRITY_FAILED`，不同記錄衝突 MUST 回 `PROVENANCE_CONFLICT`。系統 SHALL 能鎖定 golden holdout 受試者並保存 provenance 綁定；與既有鎖不一致 MUST 回 `HOLDOUT_LOCK_CONFLICT`。HPO、early stopping、SWA 選擇與 AdaBN 校準 MUST NOT 使用 golden holdout 受試者，違反 MUST 回 `HOLDOUT_LEAKAGE`。訓練切分與 LOSO／受試者分組規劃 MUST 使 train／validation／test 受試者互不重疊且排除 golden holdout 於開發折外。
+
+#### Scenario: 記錄與驗證資料 provenance
+- **WHEN** 使用者對 `eeg-fixture@1.0.0` 請求記錄 provenance
+- **THEN** 回傳含逐檔 SHA-256 與 `manifestSha256` 的不可變 manifest，再次請求相同內容回傳相同 hash；檔案被修改後 verify 回報不符
+
+#### Scenario: 鎖定 golden holdout 並阻止洩漏
+- **WHEN** 自動化流程鎖定 test 受試者為 golden holdout 後嘗試以重疊受試者作為 tuning／calibration 資料
+- **THEN** 系統回傳 `HOLDOUT_LEAKAGE`，training／HPO 的 split 不含任何 golden holdout 受試者
+
+#### Scenario: 受試者分組與 LOSO 切分無重疊
+- **WHEN** 對 4 位受試者規劃 `loso` 或 `grouped` 切分且鎖定 1 位 golden holdout
+- **THEN** 每個 fold 的 train 與 validation 受試者互斥，且不含 golden holdout；golden holdout 僅出現在最終評測
+
+### Requirement: 資料品質檢查、因果濾波、EA 與 IQR 髒樣本剔除
+
+PyTorch worker SHALL 支援 contract 的 `average_reference`、causal IIR SOS bandpass（`family=iir`,`phase=causal`）與 frozen EA 校準，並維持 legacy zero-phase FIR 行為。EA 校準矩陣 MUST 只由 train epochs 以 `freeze_ea_calibration` 計算並凍結於 `stats_artifact`，評估時 MUST 以 `apply_frozen_ea` 驗證 hash 與 metadata。系統 SHALL 提供 channel flatline／非有限值檢查與 IQR epoch 剔除；剔除門檻 MUST 只由 train 統計決定，至少保留 1 個 epoch，validation／test MUST NOT 被剔除；結果 MUST 記錄於 `model_meta.dataQuality`。IQR 剔除 MUST 可由 config `rejectIqrOutliers`／`iqrK` 控制。
+
+#### Scenario: causal 濾波與 EA 訓練
+- **WHEN** 以 `filterMode=causal`、`referenceType=average_reference`、`eaEnabled=true` 提交訓練
+- **THEN** 契約記錄 causal IIR 與 EA 設定，stats artifact 含 train-only EA 校準矩陣與 hash；驗收重建 frozen EA 後可完成推論
+
+#### Scenario: IQR 剔除離群 epoch
+- **WHEN** train epochs 中含明顯振幅離群的 epoch 且啟用 `rejectIqrOutliers`
+- **THEN** worker 剔除該 epoch 並記錄 removed 數量與門檻，validation 樣本不被剔除
+
+#### Scenario: EA 校準逸出 train split
+- **WHEN** EA 校準來源 split 標示 test 或受試者與評估 holdout 重疊
+- **THEN** 系統回傳 `EA_CALIBRATION_LEAKAGE` 且不產生模型
+
+### Requirement: 自動化訓練配方與可追溯生效選項
+
+PyTorch 訓練設定 SHALL 支援 AdamW、weight decay、warmup＋cosine 學習率、label smoothing、WeightedRandomSampler、EEGNet depthwise max-norm、時間遮罩／通道 dropout／高斯雜訊增強、SWA 權重平均與單 batch 過擬合 sanity check；非法數值 MUST 回 `CONFIG_INVALID`。實際生效選項（含 AMP／compile fallback 原因、SWA 是否採用、sanity check 結果與 max-norm layer 數）MUST 記錄於 `effectiveTrainingOptions` 與 `model_meta.json`；early stopping MUST 還原最佳 validation 權重。sanity check 若 loss 未下降 MUST 回 `SANITY_CHECK_FAILED`。
+
+#### Scenario: 以完整配方訓練
+- **WHEN** 使用者提交 `optimizerType=adamw`、`lrWarmupEpochs=1`、`labelSmoothing=0.1`、`sampler=weighted`、`eegnetMaxNorm=1`、增強參數、`swaEpochs=1` 與 `overfitSanityCheck=true`
+- **THEN** 訓練完成，`effectiveTrainingOptions` 包含 optimizer、warmup、labelSmoothing、sampler、maxNormLayerCount、augmentation、swa 與 sanityCheck 結果；舊有設定仍維持 backward compatible
+
+#### Scenario: 非法配方被拒
+- **WHEN** 送出超出範圍的 `labelSmoothing`、`lrWarmupEpochs`、`iqrK` 或未知 optimizerType
+- **THEN** 後端回傳 `CONFIG_INVALID`，不建立訓練工作
+
+### Requirement: 完整評測指標、P10 最差受試者與 baseline ladder
+
+自動化評測 SHALL 輸出 balanced accuracy、Macro-F1、Cohen's κ、log loss、ECE／Brier 校準指標、per-subject 指標與 `subjectSummary`（mean、std、P10 worst-tail、min、max、worstSubject）。系統 MUST 以 numpy／scipy 等價實作 Dummy、CSP+LDA 與 Riemann MDM baseline，並對同一 golden holdout 輸出 Dummy → 傳統 baseline → Champion → Challenger 的 baseline ladder；資料退化或非二元 MUST 標示 `available:false` 與原因，不得捏造指標。
+
+#### Scenario: 自動化評測產生指標與 baseline ladder
+- **WHEN** 對已完成訓練工作執行自動化評測
+- **THEN** 報告含 logLoss、cohenKappa、macroF1、subjectSummary.p10、worstSubject 與 baseline ladder 的 dummy／csp_lda／riemann_mdm／champion 列，每列有 metrics 或 available:false 原因
+
+#### Scenario: 二元 CSP+LDA 與 Riemann MDM 數值穩定
+- **WHEN** 以可分的合成 2-class epochs 訓練 baselines
+- **THEN** Dummy 使用 train 先驗，CSP+LDA 與 Riemann MDM 回傳可用指標，且 baseline 僅在 train split 擬合、在 holdout 評估
+
+### Requirement: HPO、本機實驗帳本與資料量／漂移觸發重訓
+
+系統 SHALL 提供本機多階段 HPO：白名單參數、每參數 2–8 個合法去重值、`maxTrials` ≤ 30、依 validation 指標中位數 pruning，並記錄 trial 的 jobId、params、objective 與狀態；非法設定 MUST 回 `HPO_CONFIG_INVALID`。系統 SHALL 提供 SQLite WAL append-only hash chain 實驗帳本，事件含 runId、kind、payload 與連鎖 hash；竄改 MUST 回 `LEDGER_INTEGRITY_FAILED`。系統 SHALL 比較目前 provenance 與 job 綁定 provenance（新增／變更檔案）及凍結 channel 統計（漂移門檻），回報 `new_data`／`data_drift` 觸發；`autoSubmit=true` 且觸發時 SHALL 建立重訓 job 並記錄，但不使用 golden holdout 於訓練。
+
+#### Scenario: 多階段 HPO 與 pruning
+- **WHEN** 對已完成 job 提交 2 階段、`maxTrials=2` 的 dropout／learningRate 搜尋
+- **THEN** study 含各 trial 的 jobId、params、stage、objective 與 pruned/completed 狀態，選出最佳 trial 並寫入 ledger 事件
+
+#### Scenario: 實驗帳本防竄改
+- **WHEN** 直接修改 ledger SQLite 的事件 payload
+- **THEN** verify 回傳 `LEDGER_INTEGRITY_FAILED`，不宣稱帳本有效
+
+#### Scenario: 新資料與漂移觸發重訓
+- **WHEN** 已綁定 provenance 的資料集新增檔案或通道統計偏移超過門檻後呼叫 triggers/check 且 `autoSubmit=true`
+- **THEN** 報告回報 `new_data`／`data_drift` 觸發與建議，並建立新的重訓 job，記錄 triggerJobId
+
+### Requirement: 自動化上線閘門、Champion 晉升與安全 reload／rollback
+
+自動化評測 SHALL 執行 provenance／holdout、主要指標、baseline ladder、Fp1/Fp2 遮蔽、>40 Hz 純雜訊、ONNX parity 與 P99 latency checks，逐項回報四態並保存不可變報告。Champion 晉升 MUST 要求 gate `passed`（否則 `GATE_NOT_PASSED`）且勝過現任 Champion（否則 `CHALLENGER_NOT_BETTER`）；通過後 SHALL 以 `HotReloadService` warm-up 與 contract-guarded reload 才更新 Champion，失敗回 `RELOAD_FAILED` 並保留原 Champion。Rollback 無前版 MUST 回 `NO_PREVIOUS_CHAMPION`。正式 A1 Gate 與 `provisional` 邊界 MUST 維持不變。
+
+#### Scenario: Gate 未通過不得晉升
+- **WHEN** 以嚴格 policy（如 `minBalancedAccuracy=1.0` 或 `maxP99LatencyMs=0.0001`）執行評測後嘗試晉升
+- **THEN** gate `overall.status` 為 `failed`，晉升回傳 `GATE_NOT_PASSED` 且 Champion 不變
+
+#### Scenario: 通過 gate 的 Challenger 晉升與 reload
+- **WHEN** 自動化評測在寬鬆但仍明確記錄的 policy 下全部 checks passed，且尚無 Champion 或新分數較高
+- **THEN** 晉升成功、Champion 更新、`HotReloadService` reload 歷史含 warm-up 成功紀錄、Artifact Registry 有對應 artifact，帳本可見 promotion 事件
+
+#### Scenario: Rollback 還原前版 Champion
+- **WHEN** 已有前版 Champion 時呼叫 rollback
+- **THEN** active 切回前版並通過 warm-up 驗證，reload 歷史記錄 rollback；無前版時回傳 `NO_PREVIOUS_CHAMPION`
+
+#### Scenario: 契約不同模型 reload 被拒
+- **WHEN** 嘗試以不同 contractSha256 的模型對目前 active 進行 reload 且未明確允許
+- **THEN** 回傳 `CONTRACT_MISMATCH`，目前 active 與 Champion 保持不變
+
+### Requirement: 自動化 API、角色分離與研究治理 UI
+
+系統 SHALL 於 `/api/v1/pytorch/workbench/automation/*` 提供 context、provenance、quality、hpo、evaluations、promotions、reload／rollback 與 triggers API；角色分類 MUST 依 `service_roles.py` 的 training／evaluation／shared 前綴並維持 scoped token 拒絕。前端 SHALL 以 `PyTorchAutomationPanel` 整合於 PyTorch 驗收頁，顯示 provenance、品質、HPO、gate、baseline ladder、P10、Champion 與 reload／rollback／重訓控制，並保留研究用途／非臨床聲明；外部驗證 MUST 維持 blocked，不得宣稱臨床或外部準確度。
+
+#### Scenario: 角色與 scoped token 存取自動化 API
+- **WHEN** 後端角色為 training、evaluation 時分別呼叫 automation 的 hpo／triggers 與 evaluations／promotions
+- **THEN** 相符角色與 token 可存取，跨角色回 `403 SERVICE_ROLE_FORBIDDEN`，缺 token 回 `401 SERVICE_TOKEN_REQUIRED`，context 以符合 shared 規則存取
+
+#### Scenario: 前端顯示自動化結果與操作
+- **WHEN** 使用者在 PyTorch 驗收頁查看自動化面板並觸發 provenance、HPO、評測或晉升操作
+- **THEN** 面板顯示 provenance hash、HPO 最佳 trial、gate 檢查、baseline ladder、P10 與 promotion／reload 結果，錯誤以可讀訊息呈現，不隱藏研究用途聲明

@@ -220,6 +220,46 @@ export interface OpenSpecAcceptanceItemContent {
   lineCount: number
 }
 
+export type AcceptanceCodeBlockKind =
+  | 'module'
+  | 'import'
+  | 'interface'
+  | 'type'
+  | 'class'
+  | 'function'
+  | 'method'
+  | 'variable'
+  | 'control'
+  | 'statement'
+
+export interface AcceptanceCodeBlock {
+  id: string
+  parentId: string | null
+  kind: AcceptanceCodeBlockKind
+  name: string
+  title: string
+  lineStart: number
+  lineEnd: number
+  depth: number
+  /** 區塊功能說明。 */
+  summary: string
+  /** 區塊在檔案中的用途。 */
+  purpose: string
+  /** 區塊內容與結構解析。 */
+  design: string
+  /** 閱讀或修改時需留意的事項。 */
+  watches: string[]
+}
+
+export interface AcceptanceCodeAnalysis {
+  language: string
+  lineCount: number
+  blocks: AcceptanceCodeBlock[]
+  /** Deepest explanatory block for each 1-based line (index 0 is unused). */
+  lineToBlockId: Array<string | null>
+  warnings: string[]
+}
+
 export interface OpenSpecTask {
   line: number
   checked: boolean
@@ -904,6 +944,8 @@ export interface OpenSpecAcceptanceChange {
   acceptedItems: number
   totalItems: number
   allItemsAccepted: boolean
+  /** Non-null when the change has a [使用者驗收] task but no usable acceptance item sidecar. */
+  acceptanceSetupError: string | null
   acceptanceTask: OpenSpecAcceptanceTask | null
   /** Acceptance records for this change, newest first. */
   history: OpenSpecAcceptanceRecord[]

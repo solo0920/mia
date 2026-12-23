@@ -42,6 +42,13 @@ beforeEach(async () => {
     path.join(alpha, 'specs/dataset-governance/spec.md'),
     '## ADDED Requirements\n\n### Requirement: 授權閘門\n\n#### Scenario: 拒絕\n'
   )
+  await writeFile(
+    path.join(alpha, 'acceptance-locations.json'),
+    JSON.stringify({
+      schema_version: 1,
+      tasks: { '1.2': [{ label: '人工驗收項目', path: 'README.md' }] }
+    })
+  )
   const beta = path.join(workspace, 'openspec/changes/add-beta')
   await mkdir(beta, { recursive: true })
   await writeFile(path.join(beta, 'proposal.md'), '# Proposal\n\n## Why\n\n第二個 change。\n')
@@ -155,6 +162,24 @@ describe('OpenspecService', () => {
     expect(overview.specs).toEqual(['workbench-layout'])
   })
 
+  it('flags active changes that lack valid acceptance items in archive blockers', async () => {
+    await writeFile(
+      path.join(workspace, 'openspec/changes/add-alpha/acceptance-locations.json'),
+      JSON.stringify({ schema_version: 1, tasks: { '1.2': [] } })
+    )
+    const service = new OpenspecService(workspace)
+    const overview = await service.overview()
+    const alpha = overview.changes[0]
+    expect(alpha?.archiveBlocked).toBe(true)
+    expect(alpha?.archiveBlockers).toEqual([
+      'tasks 尚未完成：1/2',
+      '人工驗收項目尚未設定：缺少或無效的 acceptance-locations.json，需為 [使用者驗收] 任務設定至少 1 個驗收項目'
+    ])
+    await expect(
+      service.preflightApply('add-alpha')
+    ).rejects.toMatchObject({ code: 'ACCEPTANCE_ITEMS_NOT_FOUND' })
+  })
+
   it('marks archive blockers for incomplete tasks and failed validate', async () => {
     await writeFile(
       validatePath,
@@ -186,7 +211,13 @@ describe('OpenspecService', () => {
     expect(doc.kind).toBe('tasks')
     expect(doc.tasks).toEqual([
       { line: 3, checked: true, text: '1.1 done', acceptance: false },
-      { line: 4, checked: false, text: '1.2 [使用者驗收] pending', acceptance: true }
+      {
+        line: 4,
+        checked: false,
+        text: '1.2 [使用者驗收] pending',
+        acceptance: true,
+        locations: [{ label: '人工驗收項目', path: 'README.md' }]
+      }
     ])
     await expect(service.readDocument('../README.md')).rejects.toMatchObject({
       code: 'INVALID_PATH'
