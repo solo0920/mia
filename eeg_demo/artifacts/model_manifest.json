@@ -1,4 +1,6 @@
 {
+  "a1_preregistration_sha256": "ccad15962b2440ebe36d17b4974d6a73efe80f28f7264b4e6368eac8fce941ac",
+  "artifact_version": "0.2.0",
   "artifacts": [
     {
       "metrics": {
@@ -17,40 +19,40 @@
         },
         "cv": {
           "accuracy": {
-            "mean": 0.547111,
+            "mean": 0.555556,
             "n": 5,
-            "std": 0.0247
+            "std": 0.033375
           },
           "aurocMacro": {
-            "mean": 0.55868,
+            "mean": 0.561732,
             "n": 5,
-            "std": 0.029242
+            "std": 0.023805
           },
           "balancedAccuracy": {
-            "mean": 0.546517,
+            "mean": 0.555176,
             "n": 5,
-            "std": 0.024498
+            "std": 0.033355
           },
           "ece": {
-            "mean": 0.127038,
+            "mean": 0.130913,
             "n": 5,
-            "std": 0.030859
+            "std": 0.019429
           },
           "logLoss": {
-            "mean": 0.761002,
+            "mean": 0.752113,
             "n": 5,
-            "std": 0.03714
+            "std": 0.016088
           },
           "macroF1": {
-            "mean": 0.543876,
+            "mean": 0.553761,
             "n": 5,
-            "std": 0.024706
+            "std": 0.033068
           }
         },
         "holdout": {
-          "accuracy": 0.577778,
-          "aurocMacro": 0.513889,
-          "balancedAccuracy": 0.5625,
+          "accuracy": 0.533333,
+          "aurocMacro": 0.484127,
+          "balancedAccuracy": 0.529762,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -58,26 +60,26 @@
             ],
             "matrix": [
               [
-                19,
-                5
+                14,
+                10
               ],
               [
-                14,
-                7
+                11,
+                10
               ]
             ]
           },
-          "ece": 0.123307,
+          "ece": 0.12722,
           "epochCount": 45,
-          "logLoss": 0.764327,
-          "macroF1": 0.545455
+          "logLoss": 0.754746,
+          "macroF1": 0.529617
         }
       },
       "path": "psd_classifier.pt",
       "role": "psd_ml",
-      "sha256": "a92e4af0d0434f0e3ce4d6e0948cb714df95ea0a703689a32ae13c2857391547",
+      "sha256": "c21ad134c30a791b1d3e7c79d53401b4a8cca95e901608006c59a92844386459",
       "size_bytes": 5539,
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "metrics": {
@@ -100,40 +102,40 @@
         },
         "cv": {
           "accuracy": {
-            "mean": 0.676,
+            "mean": 0.677482,
             "n": 5,
-            "std": 0.04894
+            "std": 0.049583
           },
           "aurocMacro": {
-            "mean": 0.731823,
+            "mean": 0.732326,
             "n": 5,
-            "std": 0.053988
+            "std": 0.055008
           },
           "balancedAccuracy": {
-            "mean": 0.675904,
+            "mean": 0.677438,
             "n": 5,
-            "std": 0.049053
+            "std": 0.049654
           },
           "ece": {
-            "mean": 0.079196,
+            "mean": 0.079867,
             "n": 5,
-            "std": 0.031609
+            "std": 0.032095
           },
           "logLoss": {
-            "mean": 0.617473,
+            "mean": 0.617522,
             "n": 5,
-            "std": 0.057037
+            "std": 0.062045
           },
           "macroF1": {
-            "mean": 0.675355,
+            "mean": 0.676722,
             "n": 5,
-            "std": 0.04934
+            "std": 0.05007
           }
         },
         "holdout": {
           "accuracy": 0.666667,
-          "aurocMacro": 0.789683,
-          "balancedAccuracy": 0.654762,
+          "aurocMacro": 0.775794,
+          "balancedAccuracy": 0.660714,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -141,29 +143,29 @@
             ],
             "matrix": [
               [
-                20,
-                4
+                18,
+                6
               ],
               [
-                11,
-                10
+                9,
+                12
               ]
             ]
           },
-          "ece": 0.116036,
+          "ece": 0.112264,
           "epochCount": 45,
-          "logLoss": 0.558987,
-          "macroF1": 0.649351
+          "logLoss": 0.591982,
+          "macroF1": 0.660633
         }
       },
       "path": "eegnet.pt",
       "role": "eegnet",
-      "sha256": "eee0135f938b6804f9a4cf994e4c0b06dfca71c66c66ea01c1fd5e4dc6d5f429",
+      "sha256": "fbfead7af5cacd19e3f368b7d7ceb838fe1304b147afc58e4153af8a152f0653",
       "size_bytes": 14025,
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ],
-  "created_at": "2026-12-23T11:22:01Z",
+  "created_at": "2026-12-23T12:52:15Z",
   "dataset": {
     "attribution": "EEG Motor Movement/Imagery Dataset (eegmmidb 1.0.0), Schalk et al., PhysioNet, DOI 10.13026/C28G6P, licensed under ODC-By-1.0.",
     "citation": "Schalk, G. (2009). EEG Motor Movement/Imagery Dataset (version 1.0.0). PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P",
@@ -225,14 +227,14 @@
     "baseline_csp_lda": {
       "cv": {
         "accuracy": {
-          "mean": 0.558518,
+          "mean": 0.561481,
           "n": 5,
-          "std": 0.012915
+          "std": 0.018533
         },
         "balancedAccuracy": {
-          "mean": 0.557697,
+          "mean": 0.560727,
           "n": 5,
-          "std": 0.013106
+          "std": 0.019109
         },
         "ece": {
           "mean": null,
@@ -240,14 +242,14 @@
           "std": null
         },
         "logLoss": {
-          "mean": 0.688268,
+          "mean": 0.691145,
           "n": 5,
-          "std": 0.006336
+          "std": 0.015895
         },
         "macroF1": {
-          "mean": 0.553801,
+          "mean": 0.555894,
           "n": 5,
-          "std": 0.012972
+          "std": 0.018836
         }
       },
       "holdout": {
@@ -257,24 +259,25 @@
           "balancedAccuracy": 0.5,
           "cohenKappa": 0.0,
           "epochCount": 45,
-          "logLoss": 0.718498,
+          "logLoss": 0.72532,
           "macroF1": 0.347826
         }
       },
       "method": "backend.pytorch_workbench.automation.baselines.evaluate_csp_lda"
     },
+    "confound_caveat": "EEGMMIDB cues are lateralized visual targets; scores may reflect ocular, gaze, blink, EMG, cue-processing, attention or other non-motor sources. Fp1/Fp2 are only a frontal proxy, not EOG ground truth. See eeg_demo/A1_PREREGISTRATION.md for planned channel ablation/confound checks.",
     "cv_folds": 5,
     "cv_mean_std": {
       "csp_lda": {
         "accuracy": {
-          "mean": 0.558518,
+          "mean": 0.561481,
           "n": 5,
-          "std": 0.012915
+          "std": 0.018533
         },
         "balancedAccuracy": {
-          "mean": 0.557697,
+          "mean": 0.560727,
           "n": 5,
-          "std": 0.013106
+          "std": 0.019109
         },
         "ece": {
           "mean": null,
@@ -282,78 +285,78 @@
           "std": null
         },
         "logLoss": {
-          "mean": 0.688268,
+          "mean": 0.691145,
           "n": 5,
-          "std": 0.006336
+          "std": 0.015895
         },
         "macroF1": {
-          "mean": 0.553801,
+          "mean": 0.555894,
           "n": 5,
-          "std": 0.012972
+          "std": 0.018836
         }
       },
       "eegnet": {
         "accuracy": {
-          "mean": 0.676,
+          "mean": 0.677482,
           "n": 5,
-          "std": 0.04894
+          "std": 0.049583
         },
         "aurocMacro": {
-          "mean": 0.731823,
+          "mean": 0.732326,
           "n": 5,
-          "std": 0.053988
+          "std": 0.055008
         },
         "balancedAccuracy": {
-          "mean": 0.675904,
+          "mean": 0.677438,
           "n": 5,
-          "std": 0.049053
+          "std": 0.049654
         },
         "ece": {
-          "mean": 0.079196,
+          "mean": 0.079867,
           "n": 5,
-          "std": 0.031609
+          "std": 0.032095
         },
         "logLoss": {
-          "mean": 0.617473,
+          "mean": 0.617522,
           "n": 5,
-          "std": 0.057037
+          "std": 0.062045
         },
         "macroF1": {
-          "mean": 0.675355,
+          "mean": 0.676722,
           "n": 5,
-          "std": 0.04934
+          "std": 0.05007
         }
       },
       "psd_ml": {
         "accuracy": {
-          "mean": 0.547111,
+          "mean": 0.555556,
           "n": 5,
-          "std": 0.0247
+          "std": 0.033375
         },
         "aurocMacro": {
-          "mean": 0.55868,
+          "mean": 0.561732,
           "n": 5,
-          "std": 0.029242
+          "std": 0.023805
         },
         "balancedAccuracy": {
-          "mean": 0.546517,
+          "mean": 0.555176,
           "n": 5,
-          "std": 0.024498
+          "std": 0.033355
         },
         "ece": {
-          "mean": 0.127038,
+          "mean": 0.130913,
           "n": 5,
-          "std": 0.030859
+          "std": 0.019429
         },
         "logLoss": {
-          "mean": 0.761002,
+          "mean": 0.752113,
           "n": 5,
-          "std": 0.03714
+          "std": 0.016088
         },
         "macroF1": {
-          "mean": 0.543876,
+          "mean": 0.553761,
           "n": 5,
-          "std": 0.024706
+          "std": 0.033068
         }
       }
     },
@@ -393,18 +396,18 @@
         "csp_lda": {
           "available": true,
           "metrics": {
-            "accuracy": 0.57037,
-            "balancedAccuracy": 0.569727,
-            "cohenKappa": 0.139608,
+            "accuracy": 0.585185,
+            "balancedAccuracy": 0.584984,
+            "cohenKappa": 0.170006,
             "epochCount": 270,
-            "logLoss": 0.678576,
-            "macroF1": 0.569212
+            "logLoss": 0.671278,
+            "macroF1": 0.58498
           }
         },
         "eegnet": {
           "accuracy": 0.62963,
-          "aurocMacro": 0.680808,
-          "balancedAccuracy": 0.62889,
+          "aurocMacro": 0.684759,
+          "balancedAccuracy": 0.62878,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -412,25 +415,25 @@
             ],
             "matrix": [
               [
-                93,
-                44
+                94,
+                43
               ],
               [
-                56,
-                77
+                57,
+                76
               ]
             ]
           },
-          "ece": 0.079312,
+          "ece": 0.084475,
           "epochCount": 270,
-          "logLoss": 0.656758,
-          "macroF1": 0.628324
+          "logLoss": 0.656372,
+          "macroF1": 0.627976
         },
         "fold": 0,
         "psd_ml": {
-          "accuracy": 0.548148,
-          "aurocMacro": 0.56369,
-          "balancedAccuracy": 0.546293,
+          "accuracy": 0.574074,
+          "aurocMacro": 0.572471,
+          "balancedAccuracy": 0.573267,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -438,19 +441,19 @@
             ],
             "matrix": [
               [
-                92,
-                45
+                86,
+                51
               ],
               [
-                77,
-                56
+                64,
+                69
               ]
             ]
           },
-          "ece": 0.149308,
+          "ece": 0.129462,
           "epochCount": 270,
-          "logLoss": 0.805924,
-          "macroF1": 0.53997
+          "logLoss": 0.769563,
+          "macroF1": 0.572379
         },
         "train_epochs": 1035,
         "train_subjects": [
@@ -492,17 +495,17 @@
         "csp_lda": {
           "available": true,
           "metrics": {
-            "accuracy": 0.548148,
-            "balancedAccuracy": 0.547465,
-            "cohenKappa": 0.095055,
+            "accuracy": 0.551852,
+            "balancedAccuracy": 0.551471,
+            "cohenKappa": 0.103015,
             "epochCount": 270,
-            "logLoss": 0.686844,
-            "macroF1": 0.543919
+            "logLoss": 0.685378,
+            "macroF1": 0.550464
           }
         },
         "eegnet": {
           "accuracy": 0.648148,
-          "aurocMacro": 0.716747,
+          "aurocMacro": 0.711918,
           "balancedAccuracy": 0.647717,
           "confusionMatrix": {
             "labels": [
@@ -520,16 +523,16 @@
               ]
             ]
           },
-          "ece": 0.053692,
+          "ece": 0.040576,
           "epochCount": 270,
-          "logLoss": 0.618119,
+          "logLoss": 0.621788,
           "macroF1": 0.646748
         },
         "fold": 1,
         "psd_ml": {
-          "accuracy": 0.551852,
-          "aurocMacro": 0.562939,
-          "balancedAccuracy": 0.551471,
+          "accuracy": 0.562963,
+          "aurocMacro": 0.546422,
+          "balancedAccuracy": 0.5625,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -537,8 +540,8 @@
             ],
             "matrix": [
               [
-                82,
-                54
+                85,
+                51
               ],
               [
                 67,
@@ -546,10 +549,10 @@
               ]
             ]
           },
-          "ece": 0.093004,
+          "ece": 0.113108,
           "epochCount": 270,
-          "logLoss": 0.720684,
-          "macroF1": 0.550464
+          "logLoss": 0.751571,
+          "macroF1": 0.561012
         },
         "train_epochs": 1035,
         "train_subjects": [
@@ -591,44 +594,18 @@
         "csp_lda": {
           "available": true,
           "metrics": {
-            "accuracy": 0.548148,
-            "balancedAccuracy": 0.545949,
-            "cohenKappa": 0.092262,
+            "accuracy": 0.533333,
+            "balancedAccuracy": 0.530962,
+            "cohenKappa": 0.06219,
             "epochCount": 270,
-            "logLoss": 0.694896,
-            "macroF1": 0.5425
+            "logLoss": 0.719164,
+            "macroF1": 0.526685
           }
         },
         "eegnet": {
-          "accuracy": 0.655556,
-          "aurocMacro": 0.702569,
-          "balancedAccuracy": 0.656291,
-          "confusionMatrix": {
-            "labels": [
-              "T1",
-              "T2"
-            ],
-            "matrix": [
-              [
-                86,
-                52
-              ],
-              [
-                41,
-                91
-              ]
-            ]
-          },
-          "ece": 0.140124,
-          "epochCount": 270,
-          "logLoss": 0.680429,
-          "macroF1": 0.655437
-        },
-        "fold": 2,
-        "psd_ml": {
-          "accuracy": 0.555556,
-          "aurocMacro": 0.551493,
-          "balancedAccuracy": 0.554513,
+          "accuracy": 0.651852,
+          "aurocMacro": 0.702075,
+          "balancedAccuracy": 0.652997,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -640,15 +617,41 @@
                 55
               ],
               [
-                65,
-                67
+                39,
+                93
               ]
             ]
           },
-          "ece": 0.13566,
+          "ece": 0.136651,
           "epochCount": 270,
-          "logLoss": 0.778503,
-          "macroF1": 0.553989
+          "logLoss": 0.685532,
+          "macroF1": 0.651374
+        },
+        "fold": 2,
+        "psd_ml": {
+          "accuracy": 0.525926,
+          "aurocMacro": 0.558026,
+          "balancedAccuracy": 0.525033,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                78,
+                60
+              ],
+              [
+                68,
+                64
+              ]
+            ]
+          },
+          "ece": 0.164614,
+          "epochCount": 270,
+          "logLoss": 0.769727,
+          "macroF1": 0.524648
         },
         "train_epochs": 1035,
         "train_subjects": [
@@ -690,18 +693,18 @@
         "csp_lda": {
           "available": true,
           "metrics": {
-            "accuracy": 0.548148,
-            "balancedAccuracy": 0.548148,
-            "cohenKappa": 0.096296,
+            "accuracy": 0.559259,
+            "balancedAccuracy": 0.559259,
+            "cohenKappa": 0.118519,
             "epochCount": 270,
-            "logLoss": 0.685472,
-            "macroF1": 0.543236
+            "logLoss": 0.685089,
+            "macroF1": 0.554807
           }
         },
         "eegnet": {
-          "accuracy": 0.677778,
-          "aurocMacro": 0.723182,
-          "balancedAccuracy": 0.677778,
+          "accuracy": 0.688889,
+          "aurocMacro": 0.723512,
+          "balancedAccuracy": 0.688889,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -709,8 +712,8 @@
             ],
             "matrix": [
               [
-                87,
-                48
+                90,
+                45
               ],
               [
                 39,
@@ -718,16 +721,16 @@
               ]
             ]
           },
-          "ece": 0.060597,
+          "ece": 0.076459,
           "epochCount": 270,
-          "logLoss": 0.618309,
-          "macroF1": 0.677419
+          "logLoss": 0.620782,
+          "macroF1": 0.688735
         },
         "fold": 3,
         "psd_ml": {
-          "accuracy": 0.577778,
-          "aurocMacro": 0.603347,
-          "balancedAccuracy": 0.577778,
+          "accuracy": 0.603704,
+          "aurocMacro": 0.600768,
+          "balancedAccuracy": 0.603704,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -735,19 +738,19 @@
             ],
             "matrix": [
               [
-                89,
-                46
+                92,
+                43
               ],
               [
-                68,
-                67
+                64,
+                71
               ]
             ]
           },
-          "ece": 0.089699,
+          "ece": 0.110879,
           "epochCount": 270,
-          "logLoss": 0.71319,
-          "macroF1": 0.574956
+          "logLoss": 0.728404,
+          "macroF1": 0.601292
         },
         "train_epochs": 1035,
         "train_subjects": [
@@ -790,17 +793,17 @@
           "available": true,
           "metrics": {
             "accuracy": 0.577778,
-            "balancedAccuracy": 0.577197,
-            "cohenKappa": 0.15457,
+            "balancedAccuracy": 0.57696,
+            "cohenKappa": 0.154169,
             "epochCount": 225,
-            "logLoss": 0.695551,
-            "macroF1": 0.570136
+            "logLoss": 0.694817,
+            "macroF1": 0.562535
           }
         },
         "eegnet": {
           "accuracy": 0.768889,
-          "aurocMacro": 0.835809,
-          "balancedAccuracy": 0.768845,
+          "aurocMacro": 0.839365,
+          "balancedAccuracy": 0.768805,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -808,25 +811,25 @@
             ],
             "matrix": [
               [
-                88,
-                25
+                89,
+                24
               ],
               [
-                27,
-                85
+                28,
+                84
               ]
             ]
           },
-          "ece": 0.062257,
+          "ece": 0.061176,
           "epochCount": 225,
-          "logLoss": 0.513752,
-          "macroF1": 0.768848
+          "logLoss": 0.503136,
+          "macroF1": 0.768775
         },
         "fold": 4,
         "psd_ml": {
-          "accuracy": 0.502222,
-          "aurocMacro": 0.511931,
-          "balancedAccuracy": 0.502528,
+          "accuracy": 0.511111,
+          "aurocMacro": 0.530973,
+          "balancedAccuracy": 0.511378,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -834,8 +837,8 @@
             ],
             "matrix": [
               [
-                49,
-                64
+                51,
+                62
               ],
               [
                 48,
@@ -843,10 +846,10 @@
               ]
             ]
           },
-          "ece": 0.167518,
+          "ece": 0.136504,
           "epochCount": 225,
-          "logLoss": 0.786711,
-          "macroF1": 0.5
+          "logLoss": 0.741301,
+          "macroF1": 0.509474
         },
         "train_epochs": 1080,
         "train_subjects": [
@@ -890,14 +893,14 @@
       "csp_lda": {
         "cv": {
           "accuracy": {
-            "mean": 0.558518,
+            "mean": 0.561481,
             "n": 5,
-            "std": 0.012915
+            "std": 0.018533
           },
           "balancedAccuracy": {
-            "mean": 0.557697,
+            "mean": 0.560727,
             "n": 5,
-            "std": 0.013106
+            "std": 0.019109
           },
           "ece": {
             "mean": null,
@@ -905,14 +908,14 @@
             "std": null
           },
           "logLoss": {
-            "mean": 0.688268,
+            "mean": 0.691145,
             "n": 5,
-            "std": 0.006336
+            "std": 0.015895
           },
           "macroF1": {
-            "mean": 0.553801,
+            "mean": 0.555894,
             "n": 5,
-            "std": 0.012972
+            "std": 0.018836
           }
         },
         "holdout": {
@@ -922,7 +925,7 @@
             "balancedAccuracy": 0.5,
             "cohenKappa": 0.0,
             "epochCount": 45,
-            "logLoss": 0.718498,
+            "logLoss": 0.72532,
             "macroF1": 0.347826
           }
         }
@@ -930,40 +933,40 @@
       "eegnet": {
         "cv": {
           "accuracy": {
-            "mean": 0.676,
+            "mean": 0.677482,
             "n": 5,
-            "std": 0.04894
+            "std": 0.049583
           },
           "aurocMacro": {
-            "mean": 0.731823,
+            "mean": 0.732326,
             "n": 5,
-            "std": 0.053988
+            "std": 0.055008
           },
           "balancedAccuracy": {
-            "mean": 0.675904,
+            "mean": 0.677438,
             "n": 5,
-            "std": 0.049053
+            "std": 0.049654
           },
           "ece": {
-            "mean": 0.079196,
+            "mean": 0.079867,
             "n": 5,
-            "std": 0.031609
+            "std": 0.032095
           },
           "logLoss": {
-            "mean": 0.617473,
+            "mean": 0.617522,
             "n": 5,
-            "std": 0.057037
+            "std": 0.062045
           },
           "macroF1": {
-            "mean": 0.675355,
+            "mean": 0.676722,
             "n": 5,
-            "std": 0.04934
+            "std": 0.05007
           }
         },
         "holdout": {
           "accuracy": 0.666667,
-          "aurocMacro": 0.789683,
-          "balancedAccuracy": 0.654762,
+          "aurocMacro": 0.775794,
+          "balancedAccuracy": 0.660714,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -971,19 +974,19 @@
             ],
             "matrix": [
               [
-                20,
-                4
+                18,
+                6
               ],
               [
-                11,
-                10
+                9,
+                12
               ]
             ]
           },
-          "ece": 0.116036,
+          "ece": 0.112264,
           "epochCount": 45,
-          "logLoss": 0.558987,
-          "macroF1": 0.649351
+          "logLoss": 0.591982,
+          "macroF1": 0.660633
         },
         "holdout_epochs": 45,
         "training_epochs": 1305
@@ -991,40 +994,40 @@
       "psd_ml": {
         "cv": {
           "accuracy": {
-            "mean": 0.547111,
+            "mean": 0.555556,
             "n": 5,
-            "std": 0.0247
+            "std": 0.033375
           },
           "aurocMacro": {
-            "mean": 0.55868,
+            "mean": 0.561732,
             "n": 5,
-            "std": 0.029242
+            "std": 0.023805
           },
           "balancedAccuracy": {
-            "mean": 0.546517,
+            "mean": 0.555176,
             "n": 5,
-            "std": 0.024498
+            "std": 0.033355
           },
           "ece": {
-            "mean": 0.127038,
+            "mean": 0.130913,
             "n": 5,
-            "std": 0.030859
+            "std": 0.019429
           },
           "logLoss": {
-            "mean": 0.761002,
+            "mean": 0.752113,
             "n": 5,
-            "std": 0.03714
+            "std": 0.016088
           },
           "macroF1": {
-            "mean": 0.543876,
+            "mean": 0.553761,
             "n": 5,
-            "std": 0.024706
+            "std": 0.033068
           }
         },
         "holdout": {
-          "accuracy": 0.577778,
-          "aurocMacro": 0.513889,
-          "balancedAccuracy": 0.5625,
+          "accuracy": 0.533333,
+          "aurocMacro": 0.484127,
+          "balancedAccuracy": 0.529762,
           "confusionMatrix": {
             "labels": [
               "T1",
@@ -1032,28 +1035,30 @@
             ],
             "matrix": [
               [
-                19,
-                5
+                14,
+                10
               ],
               [
-                14,
-                7
+                11,
+                10
               ]
             ]
           },
-          "ece": 0.123307,
+          "ece": 0.12722,
           "epochCount": 45,
-          "logLoss": 0.764327,
-          "macroF1": 0.545455
+          "logLoss": 0.754746,
+          "macroF1": 0.529617
         },
         "holdout_epochs": 45,
         "training_epochs": 1305
       }
     },
     "notes": [
-      "Hyperparameters were fixed before holdout evaluation; holdout is a single subject and is not used for model selection.",
+      "Hyperparameters (including EEGNet epochs=12, copied from the existing MIA default in backend/training/train.py) were held fixed across all folds and the final holdout evaluation in this run; no early stopping or per-fold selection is used.",
+      "There is no independent pre-registration or tuning log proving the initial WIP constants were chosen before seeing CV/holdout results; A1_PREREGISTRATION.md only constrains future experiments and does not retroactively prove initial provenance.",
       "Subject-wise splits prevent same-subject leakage between train and validation.",
-      "Research metrics only; not clinical accuracy."
+      "S030 is a single-subject holdout / demo fixture (45 trials; bundled R04 has 15 trials), not evidence of model generalisation.",
+      "Research metrics only; not clinical accuracy or evidence that ocular/gaze/EMG/cue-processing confounds are absent."
     ],
     "protocol": "5-fold subject-wise cross-validation on subjects S001-S029; S030 held out from final training and evaluated once as demo subject."
   },
@@ -1907,22 +1912,28 @@
       "type": "fir"
     },
     "ica": {
+      "auto_exclusion_note": "Rule-flagged candidate components are automatically excluded as an un-reviewed research-demo rule and used consistently in training and inference. The shared backend/denoising/ica.py contract normally expects manual review; this demo does not modify that shared module. Not a clinical artifact classifier.",
+      "auto_exclusion_policy": "research_demo_rule_unreviewed",
+      "component_policy": "effective_rank",
       "correlation_threshold": 0.8,
+      "effective_rank_all16": 15,
       "eog_proxy_channels": [
         "Fp1",
         "Fp2"
       ],
-      "eog_proxy_note": "EEGMMIDB has no dedicated EOG channels; filtered Fp1/Fp2 are used as a frontal blink proxy reference for rule-based candidate flagging only.",
+      "eog_proxy_note": "EEGMMIDB has no dedicated EOG channels; Fp1/Fp2 (when present) are used as a frontal blink proxy reference for rule-based candidate flagging only; this is not EOG ground truth.",
       "kurtosis_threshold": 8.0,
       "method": "fastica",
       "mode_for_training": "flagged",
-      "n_components": 16,
+      "note": "Components = effective numerical rank after average reference (16 ch -> 15), not fixed 16. Shared backend/denoising/ica.py is not modified.",
+      "rank_tolerance_relative": 1e-09,
       "seed": 42
     },
     "sfreq_hz": 128.0
   },
   "reproduction_command": "python -m eeg_demo.training --manifest datasets/manifests/eegmmidb/1.0.0.json --data-root var/mia-data/raw/eegmmidb/1.0.0 --out eeg_demo/artifacts",
   "schema_version": 1,
+  "supersedes_note": "Supersedes initial WIP artifacts (16-component ICA before rank-aware fix; commit 19a2fed). All artifacts were retrained after the rank-aware fix; hyperparameters were not tuned to match old metrics.",
   "task": {
     "classes": [
       {

@@ -25,6 +25,12 @@ def _manifest() -> dict:
 def test_model_manifest_integrity_and_hashes() -> None:
     manifest = _manifest()
     assert manifest["schema_version"] == 1
+    assert manifest["artifact_version"] == "0.2.0"
+    assert manifest["preprocessing"]["ica"]["component_policy"] == "effective_rank"
+    assert manifest["preprocessing"]["ica"]["effective_rank_all16"] == 15
+    assert manifest["a1_preregistration_sha256"] == sha256_file(
+        ROOT / "eeg_demo" / "A1_PREREGISTRATION.md"
+    )
     assert manifest["dataset"]["id"] == "eegmmidb"
     assert manifest["dataset"]["license"] == "ODC-By-1.0"
     assert manifest["dataset"]["runs"] == [4, 8, 12]
@@ -42,6 +48,7 @@ def test_model_manifest_integrity_and_hashes() -> None:
     for role, entry in artifacts.items():
         path = ARTIFACTS_DIR / entry["path"]
         assert path.is_file()
+        assert entry["version"] == "0.2.0"
         assert sha256_file(path) == entry["sha256"]
         assert path.stat().st_size == entry["size_bytes"]
         assert entry["metrics"]["cv"]
@@ -84,6 +91,16 @@ def test_model_card_and_attribution_files_exist() -> None:
     assert "S030" in card and "held out" in card.lower()
     assert "not a clinical" in card.lower()
     assert "run 4/8/12" in card or "runs 4/8/12" in card.lower()
+    assert "Artifact version: 0.2.0" in card
+    assert "16 channels → 15 components" in card
+    assert "un-reviewed research-demo rule" in card
+    assert "possible non-motor confounds" in card.lower()
+    assert "one-layer linear softmax" in card
+    assert "logistic regression" not in card.lower()
+    assert "referenced 90 EDF files" in card
+    assert "bundles only the single public demo fixture" in card
+    assert "ica_mode=none` is review-only" in card
+    assert "not evidence of model generalisation" in card
     assert (ROOT / "eeg_demo" / "samples" / "ATTRIBUTION.md").is_file()
     assert (ROOT / "eeg_demo" / "samples" / "LICENSE-ODC-By-1.0.txt").is_file()
     attribution = (ROOT / "eeg_demo" / "samples" / "ATTRIBUTION.md").read_text(encoding="utf-8")
