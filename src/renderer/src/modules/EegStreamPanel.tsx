@@ -11,6 +11,8 @@ import {
   deriveStreamIndicator,
   STREAM_INDICATOR_LABELS
 } from '../store/stream-store'
+import { EegDspPreview } from './EegDspPreview'
+import { EegInferencePanel } from './EegInferencePanel'
 import {
   attachStreamListeners,
   detachStreamListeners,
@@ -587,6 +589,10 @@ export function EegStreamPanel({
       ) : null}
 
       <EegStreamCanvas amplitudeUv={amplitudeUv} active={active} />
+
+      <EegDspPreview />
+
+      <EegInferencePanel active={active} />
 
       <dl className="eeg-stream-metrics" aria-label="即時串流監控">
         <div>

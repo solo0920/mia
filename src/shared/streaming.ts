@@ -1,4 +1,9 @@
-import type { EegStreamChunkEvent } from './types'
+import type {
+  DspBinaryPacket,
+  DspChunkRequest,
+  DspCreateRequest,
+  EegStreamChunkEvent
+} from './types'
 
 export const STREAM_ORIGIN = 'mia-electron-main://eeg-stream'
 export const STREAM_SUBPROTOCOL = 'mia.v1'
@@ -146,6 +151,213 @@ export function validateStreamChunkFrame(raw: unknown): StreamValidation<EegStre
     }
   }
   return { ok: true, value: raw as unknown as EegStreamChunkEvent }
+}
+
+export const DSP_PACKET_HEADER_SIZE = 24
+export const DSP_MAX_CHANNELS = 256
+export const DSP_MAX_SAMPLES_PER_CHUNK = 8192
+export const DSP_MAX_PROBS = 1024
+
+export function decodeDspBinaryPacket(payload: ArrayBuffer | ArrayBufferView): DspBinaryPacket {
+  const bytes =
+    payload instanceof ArrayBuffer
+      ? new Uint8Array(payload)
+      : new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
+  if (bytes.byteLength < DSP_PACKET_HEADER_SIZE) {
+    throw new Error('DSP 封包短於 24-byte header')
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const timestamp = view.getFloat64(0, true)
+  const readyFlag = view.getUint32(8, true)
+  const numChannels = view.getUint32(12, true)
+  const nSamples = view.getUint32(16, true)
+  const numClasses = view.getUint32(20, true)
+  if (readyFlag !== 0 && readyFlag !== 1) throw new Error('DSP header ready 無效')
+  if (numChannels < 1 || nSamples < 1 || numClasses < 1) {
+    throw new Error('DSP header 維度必須為正整數')
+  }
+  if (!Number.isFinite(timestamp)) throw new Error('DSP timestamp 非有限數')
+  const expected = DSP_PACKET_HEADER_SIZE + 4 * numClasses + 4 * numChannels * nSamples
+  if (bytes.byteLength !== expected) throw new Error('DSP 封包長度與 header 不符')
+  const probs: number[] = []
+  let offset = DSP_PACKET_HEADER_SIZE
+  for (let index = 0; index < numClasses; index++) {
+    const value = view.getFloat32(offset, true)
+    if (!Number.isFinite(value)) throw new Error('DSP probs 含非有限數值')
+    probs.push(value)
+    offset += 4
+  }
+  const wave: number[][] = []
+  for (let channel = 0; channel < numChannels; channel++) {
+    const row: number[] = []
+    for (let sample = 0; sample < nSamples; sample++) {
+      const value = view.getFloat32(offset, true)
+      if (!Number.isFinite(value)) throw new Error('DSP wave 含非有限數值')
+      row.push(value)
+      offset += 4
+    }
+    wave.push(row)
+  }
+  return { timestamp, ready: readyFlag === 1, numChannels, nSamples, numClasses, probs, wave }
+}
+
+export function validateDspCreateRequest(raw: unknown): StreamValidation<DspCreateRequest> {
+  if (!isRecord(raw)) return { ok: false, error: 'DSP session 請求必須是物件' }
+  const unknown = hasExactKeys(raw, new Set(['contract', 'normalizationStats', 'eaMatrix']))
+  if (unknown) return { ok: false, error: `DSP session ${unknown}` }
+  if (!isRecord(raw.contract)) return { ok: false, error: 'contract 必須是物件' }
+  let serialized = ''
+  try {
+    serialized = JSON.stringify(raw.contract)
+  } catch {
+    return { ok: false, error: 'contract 無法序列化' }
+  }
+  if (serialized.length > 512 * 1024) return { ok: false, error: 'contract 過大' }
+  if (raw.normalizationStats !== undefined && !isRecord(raw.normalizationStats)) {
+    return { ok: false, error: 'normalizationStats 必須是物件' }
+  }
+  if (raw.eaMatrix !== undefined) {
+    const matrix = raw.eaMatrix
+    if (
+      !Array.isArray(matrix) ||
+      matrix.length === 0 ||
+      matrix.some(
+        (row) =>
+          !Array.isArray(row) ||
+          row.length !== matrix.length ||
+          row.some((value) => !isFiniteNumber(value))
+      )
+    ) {
+      return { ok: false, error: 'eaMatrix 必須是有限的方陣' }
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      contract: raw.contract,
+      ...(raw.normalizationStats !== undefined
+        ? { normalizationStats: raw.normalizationStats as Record<string, unknown> }
+        : {}),
+      ...(raw.eaMatrix !== undefined ? { eaMatrix: raw.eaMatrix as number[][] } : {})
+    }
+  }
+}
+
+export function validateDspChunkRequest(raw: unknown): StreamValidation<DspChunkRequest> {
+  if (!isRecord(raw)) return { ok: false, error: 'DSP chunk 請求必須是物件' }
+  const unknown = hasExactKeys(raw, new Set(['dspSessionId', 'samples', 'timestamp', 'probs']))
+  if (unknown) return { ok: false, error: `DSP chunk ${unknown}` }
+  if (
+    typeof raw.dspSessionId !== 'string' ||
+    !/^dsp-[a-f0-9]{1,32}$/.test(raw.dspSessionId)
+  ) {
+    return { ok: false, error: 'dspSessionId 無效' }
+  }
+  if (!Array.isArray(raw.samples) || raw.samples.length < 1 || raw.samples.length > DSP_MAX_CHANNELS) {
+    return { ok: false, error: 'samples 必須是非空通道二維陣列' }
+  }
+  let width = -1
+  for (const row of raw.samples) {
+    if (!Array.isArray(row) || row.length < 1 || row.length > DSP_MAX_SAMPLES_PER_CHUNK) {
+      return { ok: false, error: 'samples 每列長度無效' }
+    }
+    if (width === -1) width = row.length
+    if (row.length !== width) return { ok: false, error: 'samples 各通道長度必須一致' }
+    for (const value of row) {
+      if (!isFiniteNumber(value)) return { ok: false, error: 'samples 含非有限數值' }
+    }
+  }
+  if (!isFiniteNumber(raw.timestamp)) return { ok: false, error: 'timestamp 必須是有限數值' }
+  if (raw.probs !== undefined) {
+    if (
+      !Array.isArray(raw.probs) ||
+      raw.probs.length < 1 ||
+      raw.probs.length > DSP_MAX_PROBS ||
+      raw.probs.some((value) => !isFiniteNumber(value))
+    ) {
+      return { ok: false, error: 'probs 必須是非空有限數值陣列' }
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      dspSessionId: raw.dspSessionId,
+      samples: raw.samples as number[][],
+      timestamp: raw.timestamp,
+      ...(raw.probs !== undefined ? { probs: raw.probs as number[] } : {})
+    }
+  }
+}
+
+export function buildCausalFixtureContract(
+  channelNames: string[],
+  samplingRateHz = 256,
+  windowSamples = 256
+): Record<string, unknown> {
+  const names = channelNames.length > 0 ? [...channelNames] : ['Fz', 'Cz', 'Pz', 'Oz']
+  const rate = samplingRateHz > 0 ? samplingRateHz : 256
+  const nTimes = Math.max(1, Math.round(windowSamples))
+  const nyquist = rate / 2
+  return {
+    schema_version: 1,
+    contract_version: 'eeg-preprocessing-contract-1.0.0',
+    unit: 'uV',
+    source_unit: 'V',
+    conversion_factor: 1000000.0,
+    sampling_rate_hz: rate,
+    channel_names: names,
+    channel_count: names.length,
+    channel_types: names.map(() => 'eeg'),
+    reference: { type: 'none', channels: [] },
+    filters: [
+      {
+        kind: 'bandpass',
+        family: 'iir',
+        phase: 'causal',
+        low_hz: 1.0,
+        high_hz: Math.min(40.0, Math.max(2.0, nyquist - 1.0)),
+        order: 4
+      }
+    ],
+    resample: { enabled: false, target_hz: null },
+    epoch: {
+      tmin_sec: 0.0,
+      tmax_sec: nTimes / rate,
+      n_times: nTimes,
+      endpoint_inclusive: false,
+      stride_sec: 0.0,
+      baseline: null
+    },
+    pipeline_steps: [
+      { id: 'step-filter', op: 'filter', op_version: '1' },
+      { id: 'step-epoch', op: 'epoch', op_version: '1' },
+      { id: 'step-normalization', op: 'normalization', op_version: '1' }
+    ],
+    normalization: {
+      profile: 'none',
+      fit_scope: 'not_applicable',
+      stats_sha256: null
+    },
+    spatial_alignment: {
+      enabled: false,
+      order: 'reference_before_ea',
+      eigenvalue_policy: 'truncate',
+      relative_eigen_floor: 1e-6,
+      relative_psd_tolerance: 1e-9,
+      covariance_estimator: 'center_sample',
+      calibration: null
+    },
+    events: {
+      timebase: 'relative_seconds',
+      marker_map: {},
+      late_marker_policy: 'pending_next_flush'
+    },
+    model_input: {
+      shape: [1, 1, names.length, nTimes],
+      num_classes: 2,
+      class_order: ['T1', 'T2']
+    }
+  }
 }
 
 export function validateEegStreamChunkEvent(raw: unknown): StreamValidation<EegStreamChunkEvent> {
@@ -390,5 +602,106 @@ export function parseStreamServerFrame(raw: unknown): StreamValidation<StreamSer
     }
     default:
       return { ok: false, error: `未知訊框類型：${String(raw.type)}` }
+  }
+}
+
+export interface InferenceCreateInputValidated {
+  jobId: string
+  labelSource: 'manual' | 'simulated' | 'none'
+  historySize?: number
+}
+
+export function validateInferenceCreateInput(raw: unknown): StreamValidation<InferenceCreateInputValidated> {
+  if (!isRecord(raw)) return { ok: false, error: '推論工作階段參數必須是物件' }
+  const unknown = hasExactKeys(raw, new Set(['jobId', 'labelSource', 'historySize']))
+  if (unknown) return { ok: false, error: `推論工作階段 ${unknown}` }
+  if (typeof raw.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(raw.jobId)) {
+    return { ok: false, error: 'jobId 必須是 PTJOB-NNNN 格式' }
+  }
+  let labelSource: 'manual' | 'simulated' | 'none' = 'manual'
+  if (raw.labelSource !== undefined) {
+    if (raw.labelSource !== 'manual' && raw.labelSource !== 'simulated' && raw.labelSource !== 'none') {
+      return { ok: false, error: 'labelSource 必須是 manual、simulated 或 none' }
+    }
+    labelSource = raw.labelSource
+  }
+  let historySize: number | undefined
+  if (raw.historySize !== undefined) {
+    if (
+      typeof raw.historySize !== 'number' ||
+      !Number.isInteger(raw.historySize) ||
+      raw.historySize < 4 ||
+      raw.historySize > 256
+    ) {
+      return { ok: false, error: 'historySize 必須是 4–256 整數' }
+    }
+    historySize = raw.historySize
+  }
+  return { ok: true, value: { jobId: raw.jobId, labelSource, ...(historySize !== undefined ? { historySize } : {}) } }
+}
+
+export interface InferenceChunkRequestValidated {
+  inferenceSessionId: string
+  samples: number[][]
+  timestamp?: number
+  samplingRate?: number
+  truth?: number | string
+}
+
+export function validateInferenceChunkRequest(raw: unknown): StreamValidation<InferenceChunkRequestValidated> {
+  if (!isRecord(raw)) return { ok: false, error: '推論 chunk 請求必須是物件' }
+  const unknown = hasExactKeys(raw, new Set(['inferenceSessionId', 'samples', 'timestamp', 'samplingRate', 'truth']))
+  if (unknown) return { ok: false, error: `推論 chunk ${unknown}` }
+  if (typeof raw.inferenceSessionId !== 'string' || !/^inf-[a-f0-9]{1,32}$/.test(raw.inferenceSessionId)) {
+    return { ok: false, error: 'inferenceSessionId 無效' }
+  }
+  if (!Array.isArray(raw.samples) || raw.samples.length < 1 || raw.samples.length > DSP_MAX_CHANNELS) {
+    return { ok: false, error: 'samples 必須是非空通道二維陣列' }
+  }
+  let width = -1
+  for (const row of raw.samples) {
+    if (!Array.isArray(row) || row.length < 1 || row.length > DSP_MAX_SAMPLES_PER_CHUNK) {
+      return { ok: false, error: 'samples 每列長度無效' }
+    }
+    if (width === -1) width = row.length
+    if (row.length !== width) return { ok: false, error: 'samples 各通道長度必須一致' }
+    for (const value of row) {
+      if (!isFiniteNumber(value)) return { ok: false, error: 'samples 含非有限數值' }
+    }
+  }
+  let timestamp: number | undefined
+  if (raw.timestamp !== undefined) {
+    if (!isFiniteNumber(raw.timestamp)) return { ok: false, error: 'timestamp 必須是有限數值' }
+    timestamp = raw.timestamp
+  }
+  let samplingRate: number | undefined
+  if (raw.samplingRate !== undefined) {
+    if (!isFiniteNumber(raw.samplingRate) || raw.samplingRate <= 0) {
+      return { ok: false, error: 'samplingRate 必須是正有限數值' }
+    }
+    samplingRate = raw.samplingRate
+  }
+  let truth: number | string | undefined
+  if (raw.truth !== undefined) {
+    if (typeof raw.truth === 'number') {
+      if (!Number.isInteger(raw.truth) || raw.truth < 0 || raw.truth > 31) {
+        return { ok: false, error: 'truth 數字必須是 0–31 整數' }
+      }
+      truth = raw.truth
+    } else if (typeof raw.truth === 'string' && raw.truth.trim() !== '' && raw.truth.length <= 64) {
+      truth = raw.truth
+    } else {
+      return { ok: false, error: 'truth 必須是類別索引或名稱' }
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      inferenceSessionId: raw.inferenceSessionId,
+      samples: raw.samples as number[][],
+      ...(timestamp !== undefined ? { timestamp } : {}),
+      ...(samplingRate !== undefined ? { samplingRate } : {}),
+      ...(truth !== undefined ? { truth } : {})
+    }
   }
 }

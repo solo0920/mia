@@ -410,20 +410,52 @@ async function main() {
   assert.equal(security.frozenEegAnalysis, true)
   assert.equal(security.frozenPytorch, true)
   assert.deepEqual(security.pytorchKeys, [
+    'adaptModel',
     'analyzeSource',
+    'automationContext',
+    'benchmarkModel',
+    'checkAutomationQuality',
+    'checkAutomationTriggers',
     'comparisonReport',
+    'confirmModelTrustPolicy',
+    'createModelLifecycleVersion',
+    'evaluateAutomation',
     'evaluateModel',
+    'explainBlock',
+    'exportModel',
+    'getLocalLlmConfig',
     'getSource',
     'importTheme',
+    'interpretabilityForJob',
     'listEvaluations',
     'listTrainingJobs',
+    'modelCards',
+    'modelLifecycleVersions',
+    'modelTrustAudit',
+    'modelTrustPolicy',
     'overview',
+    'promoteAutomation',
+    'recordAutomationProvenance',
+    'reloadAutomation',
+    'resumeTraining',
+    'rollbackAutomation',
+    'runAutomationHpo',
+    'saveLocalLlmConfig',
     'saveSource',
+    'submitExperiment',
     'submitTraining',
+    'transitionModelLifecycleVersion',
+    'verifyAutomationProvenance',
     'workbenchContext'
   ])
   assert.deepEqual(security.eegStreamKeys, [
+    'dspChunk',
+    'dspCreate',
+    'dspDelete',
     'getStatus',
+    'inferenceChunk',
+    'inferenceCreateFromJob',
+    'inferenceDelete',
     'onChunk',
     'onStatus',
     'pause',
@@ -445,6 +477,8 @@ async function main() {
     'onJobEvent',
     'preview',
     'retryJob',
+    'runFoundationTool',
+    'saveReport',
     'startJob'
   ])
   assert.deepEqual(security.keys, [
@@ -453,12 +487,14 @@ async function main() {
     'backend',
     'clipboard',
     'datasets',
+    'deployment',
     'devtools',
     'dicom',
     'downloads',
     'eeg',
     'eegAnalysis',
     'eegStream',
+    'externalValidation',
     'library',
     'openspec',
     'pacs',
@@ -505,7 +541,7 @@ async function main() {
     }
   })
   assert.deepEqual(layout.tags, ['NAV', 'ASIDE', 'MAIN', 'ASIDE'])
-  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', 'PyTorch', '帳號登入', '設定'])
+  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '驗收記錄', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', 'PyTorch', '帳號登入', '設定'])
   assert.equal(layout.sidePaneLabelled, '右側資訊面板')
   assert.equal(layout.headerCount, 0, 'App 不應有頂部 header')
   assert.equal(layout.searchInputPresent, true, '最上方應有全域搜尋輸入框')
@@ -588,7 +624,7 @@ async function main() {
   )
   pass('再次選擇選單項目關閉 DevTools')
 
-  section('Side pane 收合／快捷鍵／版面重載保存')
+  section('Side pane 預設展開／收合／快捷鍵／版面重載保存')
   const paneToggle = page.getByRole('button', { name: '切換右側面板' })
   // DevTools docking/undocking resizes the content area briefly; wait for the
   // layout to settle back to the fitted widths before measuring.
@@ -614,7 +650,8 @@ async function main() {
   assert.equal(await page.getByRole('separator', { name: '調整右側面板寬度' }).count(), 0)
   pass(`收合後 main 由 ${Math.round(mainWidthBefore)}px 擴展至 ${Math.round(mainWidthAfter)}px`)
 
-  // Ctrl+B toggles back; collapse again and wait for debounced persistence before reloading.
+  // Ctrl+B toggles back; collapse again and reload. The pane must open by
+  // default on launch even if the previous session ended collapsed.
   await page.keyboard.press('Control+b')
   await waitFor(async () => (await paneToggle.getAttribute('aria-expanded')) === 'true', 'Ctrl+B 展開 side pane')
   await paneToggle.click()
@@ -623,16 +660,15 @@ async function main() {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('[data-module="openspec"]').waitFor({ state: 'visible', timeout: 30000 })
   await waitFor(
-    async () => (await page.getByRole('button', { name: '切換右側面板' }).getAttribute('aria-expanded')) === 'false',
-    '重新載入後 side pane 維持收合'
-  )
-  pass('重新載入後 side pane 收合狀態保留')
-  await page.keyboard.press('Control+b')
-  await waitFor(
     async () => (await page.getByRole('button', { name: '切換右側面板' }).getAttribute('aria-expanded')) === 'true',
-    '重新展開 side pane'
+    '重新載入後 side pane 預設展開'
   )
-  pass('Ctrl+B 重新展開並恢復寬度')
+  pass('重新載入後 side pane 預設展開')
+  const restoredWidth = await page.evaluate(
+    () => document.querySelector('aside.side-pane').getBoundingClientRect().width
+  )
+  assert.ok(restoredWidth >= 240 && restoredWidth <= 480, `side pane 寬度 ${restoredWidth} 應在範圍內`)
+  pass('重新載入後保留 side pane 寬度')
 
   section('PyTorch：模型製作記錄、原始碼高亮與模型概要')
   await page.locator('nav button[aria-label="PyTorch"]').click()
@@ -843,7 +879,7 @@ async function main() {
   for (const name of ['Fz', 'Cz', 'Pz', 'Oz']) {
     assert.equal(await eegAside.getByLabel(`顯示通道 ${name}`).isChecked(), true)
   }
-  const eegRange = eegModule.locator('.range-label')
+  const eegRange = eegModule.getByLabel('目前時間範圍')
   assert.match(await eegRange.innerText(), /目前範圍：0\.00 – 10\.00 秒 \/ 總長 10\.00 秒/)
   const eegCanvasInfo = await waitFor(async () => {
     const info = await eegModule.locator('.eeg-canvas').evaluate((canvas) => {
@@ -997,21 +1033,22 @@ async function main() {
   // Remote GPU backend settings + EEG remote analysis (real FastAPI/PyTorch backend).
   section('遠端 GPU 後端：設定、連線測試與 EEG 遠端分析')
   await page.locator('nav button[aria-label="設定"]').click()
-  const settingsModule = page.locator('[data-module="settings"]')
-  await settingsModule.getByRole('heading', { name: '一般設定' }).waitFor()
+  const remoteBackendSettings = page.locator('[data-module="settings"]')
+  await page.locator('aside.module-aside').getByRole('button', { name: /^一般/ }).click()
+  await remoteBackendSettings.getByRole('heading', { name: '一般設定' }).waitFor()
   await page.locator('aside.module-aside').getByRole('button', { name: /^遠端後端/ }).click()
-  await settingsModule.getByRole('heading', { name: '遠端後端設定' }).waitFor()
-  await settingsModule.getByLabel('Backend URL').fill(`http://127.0.0.1:${backendPort}/`)
-  await settingsModule.getByLabel('API Token').fill(BACKEND_TOKEN)
-  await settingsModule.getByRole('button', { name: '儲存' }).click()
+  await remoteBackendSettings.getByRole('heading', { name: '遠端後端設定' }).waitFor()
+  await remoteBackendSettings.getByLabel('Backend URL').fill(`http://127.0.0.1:${backendPort}/`)
+  await remoteBackendSettings.getByLabel('API Token').fill(BACKEND_TOKEN)
+  await remoteBackendSettings.getByRole('button', { name: '儲存' }).click()
   await waitFor(
-    async () => (await settingsModule.innerText()).includes('已儲存遠端後端設定'),
+    async () => (await remoteBackendSettings.innerText()).includes('已儲存遠端後端設定'),
     '儲存遠端後端設定'
   )
   assert.match(await sidePane.innerText(), new RegExp(`127\\.0\\.0\\.1:${backendPort}`))
   assert.match(await sidePane.innerText(), /已儲存（已遮蔽/)
-  await settingsModule.getByRole('button', { name: '測試連線' }).click()
-  const backendStatus = settingsModule.getByRole('status', { name: '後端連線狀態' })
+  await remoteBackendSettings.getByRole('button', { name: '測試連線' }).click()
+  const backendStatus = remoteBackendSettings.getByRole('status', { name: '後端連線狀態' })
   await backendStatus.waitFor({ timeout: 15000 })
   const backendStatusText = await backendStatus.innerText()
   assert.match(backendStatusText, /連線成功（\d+ ms）/)

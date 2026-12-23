@@ -28,4 +28,4 @@ rsync -av docker-compose.yml docker-compose.dev.yml "$TARGET:$REMOTE_DIR/"
 
 ssh -t "$TARGET" "cd '$REMOTE_DIR' && if docker info >/dev/null 2>&1; then docker compose up -d --build; else sudo docker compose up -d --build; fi"
 
-echo "已部署後端至 x570（$TARGET:$REMOTE_DIR）。"
+echo "已部署後端至 x570（${TARGET}:${REMOTE_DIR}）。"

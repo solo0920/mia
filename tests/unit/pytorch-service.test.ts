@@ -241,7 +241,10 @@ describe('PyTorchService analysis cache, editing and backend transport', () => {
               datasets: [{ id: 'eegmmidb', version: '1.0.0', subjects: ['S001'] }],
               jobs: [{ id: 'PTJOB-0001' }],
               evaluations: [],
-              comparison: { totalEvaluations: 0, evaluations: [], ranking: [], insights: [], recommendations: [] }
+              comparison: { totalEvaluations: 0, evaluations: [], ranking: [], insights: [], recommendations: [] },
+              workerRuntime: 'docker',
+              workerImageDigest: `sha256:${'a'.repeat(64)}`,
+              experiments: [{ id: 'PTEXP-0001', kind: 'multi_seed' }]
             }
           }
           if (pathname.endsWith('/training-jobs')) return { job: { id: 'PTJOB-0002', status: 'queued' } }
@@ -253,6 +256,9 @@ describe('PyTorchService analysis cache, editing and backend transport', () => {
     const configuredContext = await configured.getWorkbenchContext()
     expect(configuredContext.backendConfigured).toBe(true)
     expect(configuredContext.datasets[0]?.id).toBe('eegmmidb')
+    expect(configuredContext.workerRuntime).toBe('docker')
+    expect(configuredContext.workerImageDigest).toBe(`sha256:${'a'.repeat(64)}`)
+    expect(configuredContext.experiments?.[0]?.id).toBe('PTEXP-0001')
     const job = await configured.submitTraining({
       modelId: 'demo',
       version: '0.1.0',
@@ -283,6 +289,345 @@ describe('PyTorchService analysis cache, editing and backend transport', () => {
     await expect(configured.submitTraining({ modelId: 'demo', version: '0.1.0', source: 'x', config: {} as never })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
     })
+  })
+
+  it('submits research experiments and model lifecycle requests with validation', async () => {
+    const { root, modelsRoot } = makeWorkspace()
+    const requests: Array<{ method: string; pathname: string; body?: unknown }> = []
+    const configured = new PyTorchService({
+      modelsRoot,
+      workspaceRoot: root,
+      cacheDir: join(root, 'cache'),
+      backend: {
+        isConfigured: () => true,
+        requestJson: async (method, pathname, body) => {
+          requests.push({ method, pathname, body })
+          if (pathname.endsWith('/workbench/experiments')) {
+            return { experiment: { id: 'PTEXP-0001', kind: 'k_fold', status: 'completed' } }
+          }
+          if (pathname.endsWith('/model-trust/lifecycle/versions')) {
+            if (method === 'GET') return { versions: [{ model_version_id: 'PTMVER-0001', status: 'candidate' }] }
+            return { version: { model_version_id: 'PTMVER-0001', status: 'candidate' } }
+          }
+          if (pathname.endsWith('/transition')) {
+            return { version: { model_version_id: 'PTMVER-0001', status: 'reviewed' } }
+          }
+          return {}
+        }
+      }
+    })
+    const experiment = await configured.submitExperiment({
+      jobId: 'PTJOB-0001',
+      kind: 'k_fold',
+      seeds: [42, 43],
+      folds: 2
+    })
+    expect(experiment.id).toBe('PTEXP-0001')
+    expect(requests.at(-1)).toEqual({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/experiments',
+      body: { jobId: 'PTJOB-0001', kind: 'k_fold', seeds: [42, 43], folds: 2 }
+    })
+    await expect(
+      configured.submitExperiment({ jobId: 'PTJOB-0001', kind: 'multi_seed', seeds: [42, 42] })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.submitExperiment({ jobId: 'bad', kind: 'multi_seed' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.submitExperiment({ jobId: 'PTJOB-0001', kind: 'nope' as never })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+
+    const versions = await configured.listModelLifecycleVersions()
+    expect(versions[0]?.model_version_id).toBe('PTMVER-0001')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'GET',
+      pathname: '/api/v1/model-trust/lifecycle/versions'
+    })
+    const candidate = await configured.createModelLifecycleVersion({
+      jobId: 'PTJOB-0001',
+      evaluationId: 'PTEVAL-0001',
+      gateReportId: 'A1REPORT-0001',
+      intendedUse: '研究用途',
+      actor: 'reviewer'
+    })
+    expect(candidate.model_version_id).toBe('PTMVER-0001')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/model-trust/lifecycle/versions',
+      body: {
+        jobId: 'PTJOB-0001',
+        evaluationId: 'PTEVAL-0001',
+        gateReportId: 'A1REPORT-0001',
+        intendedUse: '研究用途',
+        actor: 'reviewer'
+      }
+    })
+    await expect(
+      configured.createModelLifecycleVersion({
+        jobId: 'bad',
+        evaluationId: 'PTEVAL-0001',
+        intendedUse: '研究用途'
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.createModelLifecycleVersion({
+        jobId: 'PTJOB-0001',
+        evaluationId: 'PTEVAL-0001',
+        gateReportId: 'bad',
+        intendedUse: '研究用途'
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    const transitioned = await configured.transitionModelLifecycleVersion('PTMVER-0001', {
+      toStatus: 'reviewed',
+      actor: 'reviewer',
+      reason: '人工審閱'
+    })
+    expect(transitioned.status).toBe('reviewed')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/model-trust/lifecycle/versions/PTMVER-0001/transition',
+      body: { toStatus: 'reviewed', actor: 'reviewer', reason: '人工審閱' }
+    })
+    await expect(
+      configured.transitionModelLifecycleVersion('bad', {
+        toStatus: 'reviewed',
+        actor: 'reviewer',
+        reason: '審閱'
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.transitionModelLifecycleVersion('PTMVER-0001', {
+        toStatus: 'reviewed',
+        actor: '',
+        reason: '審閱'
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+  })
+
+  it('calls automation endpoints with validation and unwraps backend responses', async () => {
+    const { root, modelsRoot } = makeWorkspace()
+    const requests: Array<{ method: string; pathname: string; body?: unknown }> = []
+    const manifest = 'a'.repeat(64)
+    const configured = new PyTorchService({
+      modelsRoot,
+      workspaceRoot: root,
+      cacheDir: join(root, 'cache'),
+      backend: {
+        isConfigured: () => true,
+        requestJson: async (method, pathname, body) => {
+          requests.push({ method, pathname, body })
+          if (pathname.endsWith('/automation/context')) {
+            return {
+              automation: {
+                generatedAt: '2026-12-23T00:00:00Z',
+                provenance: [],
+                holdouts: [],
+                quality: null,
+                hpoStudies: [],
+                evaluations: [],
+                promotions: [],
+                champion: null,
+                challenger: null,
+                deployment: null,
+                triggers: null,
+                ledger: { valid: true, eventCount: 0 },
+                gatePolicy: { minBalancedAccuracy: 0.5 }
+              }
+            }
+          }
+          if (pathname.endsWith('/automation/provenance/verify')) {
+            return { verified: true, manifestSha256: manifest, verification: { verified: true, mismatches: [] } }
+          }
+          if (pathname.endsWith('/automation/provenance')) {
+            return {
+              provenance: { datasetId: 'eegmmidb', version: '1.0.0', manifestSha256: manifest },
+              manifestSha256: manifest,
+              holdout: { datasetId: 'eegmmidb', version: '1.0.0', subjectIds: ['S004'] }
+            }
+          }
+          if (pathname.endsWith('/automation/quality')) {
+            return { quality: { datasetId: 'eegmmidb', version: '1.0.0', reportSha256: 'c'.repeat(64) }, report: {} }
+          }
+          if (pathname.endsWith('/automation/hpo')) {
+            return { study: { studyId: 'PTHPO-0001', trials: [] }, hpo: {} }
+          }
+          if (pathname.endsWith('/automation/evaluations')) {
+            return {
+              evaluation: {
+                id: 'PTEVAL-0001',
+                jobId: 'PTJOB-0001',
+                gate: { checks: [], overall: { status: 'passed' } },
+                gateStatus: 'passed'
+              },
+              report: {}
+            }
+          }
+          if (pathname.endsWith('/automation/promotions')) {
+            return {
+              promotion: { promotionId: 'PTPROM-0001', evaluationId: 'PTEVAL-0001' },
+              promotionId: 'PTPROM-0001',
+              deployment: { pendingReload: false }
+            }
+          }
+          if (pathname.endsWith('/automation/deploy/reload')) {
+            return { reload: { event: 'reload', status: 'completed' }, deployment: {} }
+          }
+          if (pathname.endsWith('/automation/deploy/rollback')) {
+            return { rollback: { event: 'rollback', status: 'completed' }, deployment: {} }
+          }
+          if (pathname.endsWith('/automation/triggers/check')) {
+            return { report: { jobId: 'PTJOB-0001', triggered: false }, triggers: {} }
+          }
+          return {}
+        }
+      }
+    })
+
+    const context = await configured.automationContext()
+    expect(context.generatedAt).toBe('2026-12-23T00:00:00Z')
+    expect(requests.at(-1)).toMatchObject({ method: 'GET', pathname: '/api/v1/pytorch/workbench/automation/context' })
+
+    const provenance = await configured.recordAutomationProvenance({
+      datasetId: 'eegmmidb',
+      version: '1.0.0',
+      holdoutSubjects: ['S004']
+    })
+    expect(provenance.manifestSha256).toBe(manifest)
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/provenance',
+      body: { datasetId: 'eegmmidb', version: '1.0.0', holdoutSubjects: ['S004'] }
+    })
+
+    const verified = await configured.verifyAutomationProvenance({
+      datasetId: 'eegmmidb',
+      version: '1.0.0',
+      manifestSha256: manifest
+    })
+    expect(verified.verified).toBe(true)
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/provenance/verify',
+      body: { datasetId: 'eegmmidb', version: '1.0.0', manifestSha256: manifest }
+    })
+
+    const quality = await configured.checkAutomationQuality({ jobId: 'PTJOB-0001', iqrK: 2.5 })
+    expect(quality.reportSha256).toBe('c'.repeat(64))
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/quality',
+      body: { jobId: 'PTJOB-0001', iqrK: 2.5 }
+    })
+
+    const study = await configured.runAutomationHpo({
+      jobId: 'PTJOB-0001',
+      parameterSpace: { dropout: [0.1, 0.25] },
+      maxTrials: 2,
+      stages: 2,
+      epochsPerStage: [1, 1]
+    })
+    expect(study.studyId).toBe('PTHPO-0001')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/hpo',
+      body: {
+        jobId: 'PTJOB-0001',
+        parameterSpace: { dropout: [0.1, 0.25] },
+        maxTrials: 2,
+        stages: 2,
+        epochsPerStage: [1, 1]
+      }
+    })
+
+    const evaluation = await configured.evaluateAutomation({
+      jobId: 'PTJOB-0001',
+      gatePolicy: { requireBaselineWin: false },
+      operator: 'reviewer',
+      notes: '研究驗證'
+    })
+    expect(evaluation.id).toBe('PTEVAL-0001')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/evaluations',
+      body: {
+        jobId: 'PTJOB-0001',
+        gatePolicy: { requireBaselineWin: false },
+        operator: 'reviewer',
+        notes: '研究驗證'
+      }
+    })
+
+    const promotion = await configured.promoteAutomation({
+      evaluationId: 'PTEVAL-0001',
+      minImprovement: 0.1,
+      autoReload: false,
+      operator: 'reviewer'
+    })
+    expect(promotion.promotionId).toBe('PTPROM-0001')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/promotions',
+      body: {
+        evaluationId: 'PTEVAL-0001',
+        minImprovement: 0.1,
+        autoReload: false,
+        operator: 'reviewer'
+      }
+    })
+
+    const reloaded = await configured.reloadAutomation({ operator: 'reviewer' })
+    expect((reloaded.reload as Record<string, unknown>).status).toBe('completed')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/deploy/reload',
+      body: { operator: 'reviewer' }
+    })
+
+    const rolledBack = await configured.rollbackAutomation()
+    expect((rolledBack.rollback as Record<string, unknown>).status).toBe('completed')
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/deploy/rollback',
+      body: {}
+    })
+
+    const triggers = await configured.checkAutomationTriggers({ jobId: 'PTJOB-0001', autoSubmit: true })
+    expect(triggers.triggered).toBe(false)
+    expect(requests.at(-1)).toMatchObject({
+      method: 'POST',
+      pathname: '/api/v1/pytorch/workbench/automation/triggers/check',
+      body: { jobId: 'PTJOB-0001', autoSubmit: true }
+    })
+
+    await expect(
+      configured.recordAutomationProvenance({ datasetId: '../x', version: '1.0.0' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.verifyAutomationProvenance({
+        datasetId: 'eegmmidb',
+        version: '1.0.0',
+        manifestSha256: 'bad'
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.checkAutomationQuality({ jobId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.runAutomationHpo({ jobId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.evaluateAutomation({ jobId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.promoteAutomation({ evaluationId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.reloadAutomation({ evaluationId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(
+      configured.checkAutomationTriggers({ jobId: 'bad' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
   })
 })
 

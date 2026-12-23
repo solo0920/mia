@@ -165,6 +165,17 @@ Ticket、WebSocket 連線與控制命令 MUST 綁定至同一 `session_id`；伺
 - **WHEN** 環形緩衝與主程序待遞送佇列仍有 chunk 時收到 stop
 - **THEN** 終止狀態送出後兩端佇列皆清空為 0、相關樣本參考釋放、不再遞送任何 chunk 或延遲事件
 
+### Requirement: DSP 工作階段與二進位封包
+本機串流服務 SHALL 提供需 Bearer token 的 `/api/v1/eeg/stream/dsp/sessions`、`/{id}/chunks` 與刪除端點，對 causal IIR 契約維持 stateful 濾波並回傳二進位封包（timestamp、ready、probs、wave）及 `X-DSP-*` headers。Electron 主程序 SHALL 代理建立／chunk／刪除、解碼並驗證封包與 headers；renderer MUST 僅透過 allowlist IPC 呼叫，不得接觸 URL、Token 或網路。
+
+#### Scenario: DSP chunk 二進位代理
+- **WHEN** renderer 透過 allowlist IPC 建立 DSP 工作階段並送出 chunk
+- **THEN** 主程序送 authenticated 請求、解碼 binary packet，回傳 ready／shape／probs／totalSamples／resetForGap，且 renderer 原始碼無 fetch 或服務 URL
+
+#### Scenario: DSP 請求認證與參數驗證
+- **WHEN** 未帶有效 Bearer token、session id 或 samples 形狀／數值無效
+- **THEN** 服務或 IPC 以結構化錯誤拒絕，不建立或變更 DSP 狀態
+
 ### Requirement: IPC 允許清單與主程序信任邊界
 Renderer MUST 僅透過 preload contextBridge 暴露的固定 `window.mia.eegStream` API 呼叫 start／pause／resume／stop／setSpeed／getStatus 與訂閱 chunk／status；新 invoke 與 event 頻道 MUST 加入 `src/shared/channels.ts` 的凍結允許清單，preload MUST 拒絕非允許清單頻道、IPC handler MUST 只接受受信任應用程式內容並驗證參數。MUST NOT 暴露動態頻道、任意 URL、檔案路徑、本機服務埠或設定 Token 的方法。
 

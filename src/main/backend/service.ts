@@ -9,7 +9,9 @@ import type {
   BackendInfo,
   DatasetGateDecision,
   DatasetSummary,
-  DatasetVerifyInput
+  DatasetVerifyInput,
+  DeploymentParquetRecordRequest,
+  DeploymentParquetRecordResult
 } from '../../shared/types'
 import { httpRequest, PacsHttpError } from '../pacs/http'
 import type { BackendConfigStore, SaveBackendConfigResult } from './config-store'
@@ -164,7 +166,7 @@ export class BackendService {
    * workbench runtime). Errors keep backend codes for structured UI messages.
    */
   async requestJson(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     pathname: string,
     body?: unknown,
     timeoutMs = 30000
@@ -214,6 +216,115 @@ export class BackendService {
       return JSON.parse(response.body.toString('utf8')) as unknown
     } catch {
       throw new BackendServiceError('INVALID_RESPONSE', '後端回應不是有效的 JSON')
+    }
+  }
+
+  /**
+   * Record a bounded in-memory batch using the backend Parquet runtime
+   * (create session -> append -> finalize). Returns only the immutable summary.
+   */
+  async recordParquet(rawRequest: DeploymentParquetRecordRequest): Promise<DeploymentParquetRecordResult> {
+    if (!rawRequest || typeof rawRequest !== 'object') {
+      throw new BackendServiceError('VALIDATION_ERROR', 'Parquet 錄製參數必須是物件')
+    }
+    const channelCount = rawRequest.channelCount
+    const samplingRateHz = rawRequest.samplingRateHz
+    if (!Number.isInteger(channelCount) || channelCount < 1 || channelCount > 256) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'channelCount 必須是 1–256 整數')
+    }
+    if (!Number.isFinite(samplingRateHz) || samplingRateHz <= 0) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'samplingRateHz 必須是正有限數')
+    }
+    const timestamps = rawRequest.timestamps
+    const raw = rawRequest.raw
+    const filtered = rawRequest.filtered
+    if (
+      !Array.isArray(timestamps) ||
+      timestamps.length < 1 ||
+      timestamps.length > 8192 ||
+      timestamps.some((value) => !Number.isFinite(value))
+    ) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'timestamps 必須是最多 8192 個有限數字')
+    }
+    const validMatrix = (matrix: unknown, label: string): matrix is number[][] => {
+      if (!Array.isArray(matrix) || matrix.length !== channelCount) return false
+      return matrix.every(
+        (row) =>
+          Array.isArray(row) &&
+          row.length === timestamps.length &&
+          row.every((value) => typeof value === 'number' && Number.isFinite(value))
+      )
+    }
+    if (!validMatrix(raw, 'raw') || !validMatrix(filtered, 'filtered')) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'raw／filtered 形狀必須是 (channels, samples)')
+    }
+    if (
+      rawRequest.marker !== undefined &&
+      (!Array.isArray(rawRequest.marker) ||
+        rawRequest.marker.length !== timestamps.length ||
+        rawRequest.marker.some((value) => !Number.isInteger(value)))
+    ) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'marker 必須是與 timestamps 等長的整數陣列')
+    }
+    const compression = rawRequest.compression ?? 'zstd'
+    if (!['zstd', 'snappy', 'gzip', 'none'].includes(compression)) {
+      throw new BackendServiceError('VALIDATION_ERROR', 'compression 無效')
+    }
+    const created = await this.requestJson('POST', '/api/v1/deployment/parquet/sessions', {
+      channelCount,
+      samplingRateHz,
+      batchSamples: Math.min(timestamps.length, 1600),
+      ...(compression !== 'zstd' ? { compression } : {})
+    })
+    if (!isRecord(created) || typeof created.recording_id !== 'string') {
+      throw new BackendServiceError('INVALID_RESPONSE', '後端未回傳 Parquet 工作階段')
+    }
+    const recordingId = created.recording_id
+    try {
+      const appended = await this.requestJson(
+        'POST',
+        `/api/v1/deployment/parquet/sessions/${encodeURIComponent(recordingId)}/batches`,
+        {
+          timestamps,
+          raw,
+          filtered,
+          ...(rawRequest.marker !== undefined ? { marker: rawRequest.marker } : {})
+        },
+        30000
+      )
+      if (!isRecord(appended)) {
+        throw new BackendServiceError('INVALID_RESPONSE', '後端未回傳 Parquet batch 回應')
+      }
+      const finalized = await this.requestJson(
+        'POST',
+        `/api/v1/deployment/parquet/sessions/${encodeURIComponent(recordingId)}/finalize`,
+        undefined,
+        30000
+      )
+      if (
+        !isRecord(finalized) ||
+        typeof finalized.sha256 !== 'string' ||
+        typeof finalized.samples !== 'number'
+      ) {
+        throw new BackendServiceError('INVALID_RESPONSE', '後端未回傳 Parquet 完成摘要')
+      }
+      return {
+        recordingId,
+        sha256: finalized.sha256,
+        samples: finalized.samples,
+        rows: typeof finalized.rows === 'number' ? finalized.rows : 0,
+        rowGroups: typeof finalized.row_groups === 'number' ? finalized.row_groups : 0,
+        droppedSamples: typeof finalized.dropped_samples === 'number' ? finalized.dropped_samples : 0,
+        compression: typeof finalized.compression === 'string' ? finalized.compression : compression
+      }
+    } catch (err) {
+      await this.requestJson(
+        'DELETE',
+        `/api/v1/deployment/parquet/sessions/${encodeURIComponent(recordingId)}`,
+        undefined,
+        1000
+      ).catch(() => {})
+      throw err
     }
   }
 

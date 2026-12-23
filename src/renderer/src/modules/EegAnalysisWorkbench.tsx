@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AnalysisJob,
   AnalysisJobStatus,
@@ -8,6 +8,7 @@ import type { EegMetadata, EegSignalResult } from '../../../shared/types'
 import { formatDateTime, formatMs, getMia } from '../lib/mia'
 import { drawEegWaveforms, eegCanvasHeight, EEG_ROW_HEIGHT } from '../lib/eeg-draw'
 import { useEegStore } from '../store/eeg-store'
+import { EegAdvancedPanel } from './EegAdvancedPanel'
 import {
   buildRecipeFromDraft,
   useEegAnalysisStore,
@@ -40,6 +41,73 @@ function statusText(status: AnalysisJobStatus): string {
 
 function isTerminal(status: AnalysisJobStatus): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled'
+}
+
+function MontageSummary({ result }: { result: Record<string, unknown> }): React.JSX.Element {
+  const positions2d =
+    result.positions_2d && typeof result.positions_2d === 'object'
+      ? (result.positions_2d as Record<string, unknown>)
+      : {}
+  const points = Object.entries(positions2d)
+    .map(([name, value]) => {
+      if (!Array.isArray(value) || value.length < 2) return null
+      const x = Number(value[0])
+      const y = Number(value[1])
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+      return { name, x, y }
+    })
+    .filter((item): item is { name: string; x: number; y: number } => item !== null)
+  const xs = points.map((point) => point.x)
+  const ys = points.map((point) => point.y)
+  const minX = Math.min(...xs, 0)
+  const maxX = Math.max(...xs, 0)
+  const minY = Math.min(...ys, 0)
+  const maxY = Math.max(...ys, 0)
+  const spanX = Math.max(maxX - minX, 1e-6)
+  const spanY = Math.max(maxY - minY, 1e-6)
+  const mapPoint = (point: { x: number; y: number }): { cx: number; cy: number } => ({
+    cx: 24 + ((point.x - minX) / spanX) * 232,
+    cy: 18 + ((point.y - minY) / spanY) * 124
+  })
+  const missing = Array.isArray(result.missing_channels)
+    ? result.missing_channels.filter((item): item is string => typeof item === 'string')
+    : []
+  return (
+    <div className="analysis-montage" aria-label="Montage 電極座標摘要">
+      <p className="small">
+        Montage：{String(result.montage ?? '—')} · 可用 {points.length} 通道 · SHA-256{' '}
+        <span className="mono small">{String(result.coordinate_sha256 ?? '').slice(0, 16)}…</span>
+      </p>
+      {points.length > 0 ? (
+        <svg
+          className="analysis-montage-map"
+          viewBox="0 0 280 160"
+          role="img"
+          aria-label="電極座標 2D 分布"
+        >
+          <rect x="2" y="2" width="276" height="156" rx="12" fill="none" stroke="#2a3a48" />
+          {points.map((point) => {
+            const mapped = mapPoint(point)
+            return (
+              <g key={point.name}>
+                <circle cx={mapped.cx} cy={mapped.cy} r="5" fill="#6cc7ff" />
+                <text x={mapped.cx + 7} y={mapped.cy + 3} fontSize="10" fill="currentColor">
+                  {point.name}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+      ) : null}
+      {missing.length > 0 ? (
+        <p className="muted small" role="status">
+          缺少座標（不自動猜測）：{missing.join('、')}
+        </p>
+      ) : (
+        <p className="muted small">所有 EEG 通道皆對應到標準 montage 座標。</p>
+      )}
+    </div>
+  )
 }
 
 function CompareCanvas({
@@ -267,11 +335,18 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
   const resultLoad = useEegAnalysisStore((s) => s.resultLoad)
   const compare = useEegAnalysisStore((s) => s.compare)
   const exportState = useEegAnalysisStore((s) => s.exportState)
+  const foundationTool = useEegAnalysisStore((s) => s.foundationTool)
 
   const refreshRuntime = useEegAnalysisStore((s) => s.refreshRuntime)
   const syncActiveSource = useEegAnalysisStore((s) => s.syncActiveSource)
   const addFilterStep = useEegAnalysisStore((s) => s.addFilterStep)
   const addAverageReferenceStep = useEegAnalysisStore((s) => s.addAverageReferenceStep)
+  const addResampleStep = useEegAnalysisStore((s) => s.addResampleStep)
+  const addBipolarReferenceStep = useEegAnalysisStore((s) => s.addBipolarReferenceStep)
+  const addReferenceChannelsStep = useEegAnalysisStore((s) => s.addReferenceChannelsStep)
+  const addInterpolateBadsStep = useEegAnalysisStore((s) => s.addInterpolateBadsStep)
+  const addWaveletDenoiseStep = useEegAnalysisStore((s) => s.addWaveletDenoiseStep)
+  const addRegressReferenceStep = useEegAnalysisStore((s) => s.addRegressReferenceStep)
   const updateStep = useEegAnalysisStore((s) => s.updateStep)
   const removeStep = useEegAnalysisStore((s) => s.removeStep)
   const moveStep = useEegAnalysisStore((s) => s.moveStep)
@@ -289,6 +364,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
   const refreshCompare = useEegAnalysisStore((s) => s.refreshCompare)
   const closeCompare = useEegAnalysisStore((s) => s.closeCompare)
   const exportRun = useEegAnalysisStore((s) => s.exportRun)
+  const runFoundationTool = useEegAnalysisStore((s) => s.runFoundationTool)
   const attachJobEvents = useEegAnalysisStore((s) => s.attachJobEvents)
   const detachJobEvents = useEegAnalysisStore((s) => s.detachJobEvents)
 
@@ -311,6 +387,40 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
     if (!compare.active) return
     void refreshCompare()
   }, [compare.active, compare.runId, t0, windowSec, refreshCompare])
+
+  const [confirmedBadSelection, setConfirmedBadSelection] = useState<string[]>([])
+
+  useEffect(() => {
+    setConfirmedBadSelection([])
+  }, [activeMeta?.fileId, activeMeta?.path])
+
+  const foundationToolData =
+    foundationTool.result && foundationTool.result.result
+      ? foundationTool.result.result
+      : null
+  const qualityBadChannels = useMemo(() => {
+    if (foundationTool.result?.operation !== 'quality' || !foundationToolData) return []
+    const raw = foundationToolData.bad_channels
+    if (!Array.isArray(raw)) return []
+    return raw
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          const record = item as Record<string, unknown>
+          if (typeof record.name !== 'string') return null
+          const reasons = Array.isArray(record.reasons)
+            ? record.reasons.filter((reason): reason is string => typeof reason === 'string')
+            : []
+          return { name: record.name, reasons }
+        }
+        return typeof item === 'string' ? { name: item, reasons: [] } : null
+      })
+      .filter((item): item is { name: string; reasons: string[] } => item !== null)
+  }, [foundationTool.result, foundationToolData])
+  const foundationResult = foundationTool.result
+  const qualitySummary =
+    foundationToolData && typeof foundationToolData === 'object'
+      ? (foundationToolData as { summary?: { bad_count?: unknown; good_count?: unknown } }).summary
+      : undefined
 
   const runtimeAvailable = runtime?.available === true
   const controlsDisabled = !runtimeAvailable || runtimeLoading || !source || sourceLoading || !source.sha256
@@ -405,6 +515,24 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
           <button type="button" className="btn btn-small" onClick={() => addAverageReferenceStep()}>
             新增 Average Reference
           </button>
+          <button type="button" className="btn btn-small" onClick={() => addResampleStep()}>
+            新增 Resample
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => addBipolarReferenceStep()}>
+            新增 Bipolar Reference
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => addReferenceChannelsStep()}>
+            新增 Channel Reference
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => addInterpolateBadsStep()}>
+            新增壞通道內插
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => addWaveletDenoiseStep()}>
+            新增 Wavelet 去噪
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => addRegressReferenceStep()}>
+            新增 Regression 去噪
+          </button>
         </div>
         {recipeDraft.steps.length === 0 ? (
           <p className="muted small">尚未新增任何分析步驟。</p>
@@ -486,6 +614,105 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                       </label>
                     ) : null}
                   </div>
+                ) : step.op === 'resample' ? (
+                  <p className="muted small">
+                    重取樣：
+                    <input
+                      type="number"
+                      aria-label={`步驟 ${index + 1} 目標取樣率 (Hz)`}
+                      value={step.targetSfreqHz ?? ''}
+                      onChange={(e) => updateStep(step.id, { targetSfreqHz: e.target.value })}
+                    />
+                  </p>
+                ) : step.op === 'reference' ? (
+                  <div className="analysis-step-fields">
+                    <label className="field-inline">
+                      <span>Reference 模式</span>
+                      <select
+                        aria-label={`步驟 ${index + 1} Reference 模式`}
+                        value={step.referenceType ?? 'bipolar'}
+                        onChange={(e) =>
+                          updateStep(step.id, {
+                            referenceType: e.target.value as 'average' | 'channels' | 'bipolar'
+                          })
+                        }
+                      >
+                        <option value="bipolar">Bipolar</option>
+                        <option value="channels">Channels</option>
+                        <option value="average">Average</option>
+                      </select>
+                    </label>
+                    {step.referenceType === 'channels' ? (
+                      <label className="field-inline">
+                        <span>參考通道（逗號分隔）</span>
+                        <input
+                          type="text"
+                          aria-label={`步驟 ${index + 1} 參考通道`}
+                          value={step.referenceChannels ?? ''}
+                          onChange={(e) => updateStep(step.id, { referenceChannels: e.target.value })}
+                        />
+                      </label>
+                    ) : step.referenceType === 'bipolar' || step.referenceType === undefined ? (
+                      <label className="field-inline">
+                        <span>Bipolar 配對（A-B，逗號分隔）</span>
+                        <input
+                          type="text"
+                          aria-label={`步驟 ${index + 1} Bipolar 配對`}
+                          value={step.bipolarPairs ?? ''}
+                          onChange={(e) => updateStep(step.id, { bipolarPairs: e.target.value })}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+                ) : step.op === 'interpolate_bads' ? (
+                  <div className="analysis-step-fields">
+                    <label className="field-inline">
+                      <span>壞通道（逗號分隔）</span>
+                      <input
+                        type="text"
+                        aria-label={`步驟 ${index + 1} 壞通道內插通道`}
+                        value={step.badChannels ?? ''}
+                        onChange={(e) => updateStep(step.id, { badChannels: e.target.value })}
+                      />
+                    </label>
+                    <label className="field-inline">
+                      <span>內插方法</span>
+                      <select
+                        aria-label={`步驟 ${index + 1} 內插方法`}
+                        value={step.interpolationMethod ?? 'regression'}
+                        onChange={(e) =>
+                          updateStep(step.id, {
+                            interpolationMethod: e.target.value as 'regression' | 'nearest_mean'
+                          })
+                        }
+                      >
+                        <option value="regression">Regression</option>
+                        <option value="nearest_mean">Nearest mean</option>
+                      </select>
+                    </label>
+                  </div>
+                ) : step.op === 'wavelet_denoise' ? (
+                  <p className="muted small">
+                    Wavelet level：
+                    <input
+                      type="number"
+                      aria-label={`步驟 ${index + 1} Wavelet level`}
+                      min={1}
+                      max={16}
+                      value={step.waveletLevel ?? ''}
+                      onChange={(e) => updateStep(step.id, { waveletLevel: e.target.value })}
+                    />
+                  </p>
+                ) : step.op === 'regress_reference' ? (
+                  <p className="muted small">
+                    參考通道（逗號分隔）：
+                    <input
+                      type="text"
+                      aria-label={`步驟 ${index + 1} Regression 參考通道`}
+                      value={step.regressionRefs ?? ''}
+                      onChange={(e) => updateStep(step.id, { regressionRefs: e.target.value })}
+                    />
+                  </p>
                 ) : (
                   <p className="muted small">
                     Average Reference：僅使用未排除的 EEG 通道計算平均並扣除；不內插、不偵測壞通道。
@@ -557,6 +784,142 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
           </p>
         ) : null}
       </section>
+
+      <section className="analysis-section" aria-label="B1/B2 研究工具">
+        <h3>B1/B2 研究工具</h3>
+        <p className="muted small">
+          唯讀預覽目前來源的通道品質、Epochs、ICA 元件檢視、ASR 與 EMD 摘要；僅供研究與分析流程檢視，非臨床診斷，不改寫原始檔。
+        </p>
+        <div className="analysis-add-buttons">
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('quality')}
+          >
+            通道品質報告
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('epochs', { tminSec: 0, tmaxSec: 4 })}
+          >
+            Epochs 摘要
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('ica', { maxSeconds: 30 })}
+          >
+            ICA 元件檢視
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('asr', { calibrationSeconds: 10 })}
+          >
+            ASR 摘要
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('emd', { maxSamples: 256 })}
+          >
+            EMD 摘要
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={foundationTool.loading || !activeMeta}
+            onClick={() => void runFoundationTool('montage', { montage: 'standard_1005' })}
+          >
+            Montage 電極座標
+          </button>
+        </div>
+        {foundationTool.loading ? (
+          <p className="muted small" role="status">
+            B1/B2 工具執行中（{foundationTool.operation}）…
+          </p>
+        ) : null}
+        {foundationTool.error ? (
+          <div className="error-box" role="alert">
+            B1/B2 工具失敗：{foundationTool.error}
+          </div>
+        ) : null}
+        {foundationResult ? (
+          <div className="analysis-foundation-result" aria-label="B1/B2 工具結果">
+            <p className="small">
+              {foundationResult.operation} · {foundationResult.tool_version} ·{' '}
+              {foundationResult.channel_count} channels @ {foundationResult.sfreq} Hz
+            </p>
+            <p className="muted small">{foundationResult.disclaimer}</p>
+            {foundationResult.operation === 'quality' ? (
+              <div aria-label="通道品質與人工壞通道確認">
+                <p className="small">
+                  自動品質檢查：bad {String(qualitySummary?.bad_count ?? '—')}／good{' '}
+                  {String(qualitySummary?.good_count ?? '—')}。以下僅為建議，需人工勾選確認才會加入壞通道內插步驟。
+                </p>
+                {qualityBadChannels.length === 0 ? (
+                  <p className="muted small">未偵測到自動品質警示通道。</p>
+                ) : (
+                  <ul className="analysis-excluded-list">
+                    {qualityBadChannels.map((channel) => {
+                      const checked = confirmedBadSelection.includes(channel.name)
+                      return (
+                        <li key={channel.name}>
+                          <label className="checkbox-row">
+                            <input
+                              type="checkbox"
+                              aria-label={`人工確認壞通道 ${channel.name}`}
+                              checked={checked}
+                              onChange={() =>
+                                setConfirmedBadSelection((current) =>
+                                  current.includes(channel.name)
+                                    ? current.filter((name) => name !== channel.name)
+                                    : [...current, channel.name]
+                                )
+                              }
+                            />
+                            <span>{channel.name}</span>
+                            <span className="muted small">
+                              {channel.reasons.length > 0 ? channel.reasons.join('、') : '品質警示'}
+                            </span>
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={confirmedBadSelection.length === 0}
+                    onClick={() => {
+                      addInterpolateBadsStep(confirmedBadSelection.join(','))
+                      setConfirmedBadSelection([])
+                    }}
+                  >
+                    以人工確認壞通道新增內插步驟
+                  </button>
+                </div>
+              </div>
+            ) : foundationResult.operation === 'montage' && foundationToolData ? (
+              <MontageSummary result={foundationToolData} />
+            ) : (
+              <pre className="mono small analysis-foundation-json">
+                {JSON.stringify(foundationResult.result, null, 2)}
+              </pre>
+            )}
+          </div>
+        ) : null}
+      </section>
+
+      <EegAdvancedPanel />
 
       <section className="analysis-section" aria-label="Preview 與正式 Run">
         <div className="analysis-run-buttons">

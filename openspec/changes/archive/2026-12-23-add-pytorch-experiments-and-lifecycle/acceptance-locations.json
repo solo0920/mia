@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "tasks": {
+    "5.1": [
+      {
+        "label": "Docker worker runtime（digest／隔離／路徑邊界）",
+        "path": "backend/pytorch_workbench/container.py",
+        "symbol": "build_worker_docker_command",
+        "note": "固定 digest、--network none、唯讀 rootfs、非 root、cap-drop 與資源限制；允許 job_dir 位於 data_root 底下，拒絕 job_dir 包含 data_root。"
+      },
+      {
+        "label": "Context／實驗狀態與 jobId 快照重用",
+        "path": "backend/pytorch_workbench/manager.py",
+        "symbol": "context / submit_experiment",
+        "note": "回傳 workerRuntime、workerImageDigest 與 experiments；submit_experiment 可使用已完成 jobId。"
+      },
+      {
+        "label": "實驗引擎（多 seed／k-fold／channel ablation）",
+        "path": "backend/pytorch_workbench/experiments.py",
+        "symbol": "summarize_experiment",
+        "note": "受試者 k-fold、bootstrap CI、Cohen's d、小樣本警告與非臨床／非因果聲明。"
+      },
+      {
+        "label": "Worker per-subject 指標與 ablation",
+        "path": "backend/pytorch_workbench/worker.py",
+        "symbol": "run_evaluation",
+        "note": "回傳 perSubject／ablatedChannels；找不到指定通道回 ABLATION_CHANNEL_NOT_FOUND。"
+      },
+      {
+        "label": "不可變模型版本生命週期",
+        "path": "backend/model_trust/lifecycle.py",
+        "symbol": "ModelLifecycleStore",
+        "note": "candidate→reviewed→promoted→retired；不可覆寫修訂快照、hash 驗證、promoted 需 stored passed Gate。"
+      },
+      {
+        "label": "實驗與生命週期 API",
+        "path": "backend/server/model_trust.py",
+        "symbol": "/lifecycle/versions*",
+        "note": "實驗 endpoints 在 backend/server/pytorch_models.py；gateReportId 只載入不可變報告。"
+      },
+      {
+        "label": "研究實驗 UI 面板",
+        "path": "src/renderer/src/modules/PyTorchExperimentsPanel.tsx",
+        "symbol": "PyTorchExperimentsPanel",
+        "note": "多 seed／k-fold／ablation 表單、CI／effect size 摘要與小樣本警語。"
+      },
+      {
+        "label": "模型生命週期 UI 面板",
+        "path": "src/renderer/src/modules/PyTorchLifecyclePanel.tsx",
+        "symbol": "PyTorchLifecyclePanel",
+        "note": "候選建立、狀態歷史與人工轉換；未具 passed Gate 時 promoted 按鈕停用。"
+      },
+      {
+        "label": "Worker runtime 顯示與主程序串接",
+        "path": "src/main/pytorch/service.ts",
+        "symbol": "submitExperiment / transitionModelLifecycleVersion",
+        "note": "含 IPC／preload／store 串接；runtime 標示於 PyTorchTrainingView.tsx 與 PyTorchAcceptanceView.tsx。"
+      },
+      {
+        "label": "自動測試與文件",
+        "path": "tests/renderer/pytorch-experiments-lifecycle.test.tsx",
+        "note": "另見 test_pytorch_workbench_experiments.py、test_model_trust_lifecycle.py 與 docs/pytorch-workbench-runtime.md。"
+      }
+    ]
+  }
+}

@@ -7,7 +7,11 @@
 ## Requirements
 
 ### Requirement: EegAnalysisRecipe schema 與嚴格驗證
-系統 SHALL 接受固定 schema 的 `EegAnalysisRecipe`：`schema_version`、`operator_catalog_version`、`input`（來源 `sha256`／`format`，已治理來源另含 dataset id／version／relative path）、`excluded_channels` 與非空有序 `steps`（每步唯一 `id`、`op`、`op_version`、`params`）。第一階段 `op` MUST 只允許 `filter` 與 `average_reference`。驗證器 MUST 拒絕未知欄位／operator／版本、重複 step id、錯誤型別、非有限數、無效 filter 頻率與不存在或非 EEG 的排除通道，並回傳穩定錯誤碼；不得靜默忽略或自動修正。
+系統 SHALL 接受固定 schema 的 `EegAnalysisRecipe`：`schema_version`、`operator_catalog_version`、`input`（來源 `sha256`／`format`，已治理來源另含 dataset id／version／relative path）、`excluded_channels` 與非空有序 `steps`（唯一 `id`、`op`、`op_version`、`params`）。v1 僅允許 `filter` 與 `average_reference`；v2 以 additive 方式額外允許 `resample`、`reference`、`interpolate_bads`、`wavelet_denoise`、`regress_reference`，不改變 v1 語意或 hash。驗證器 MUST 拒絕未知欄位／operator／版本、重複 step id、錯誤型別、非有限數、無效參數與不存在的排除通道，並回傳穩定錯誤碼。
+
+#### Scenario: V2 additive catalog 接受 B1／B2 operator
+- **WHEN** Recipe 使用 `operator_catalog_version=eeg-analysis-foundation-2` 並含 `resample`、`reference`（bipolar）、`interpolate_bads`、`wavelet_denoise` 或 `regress_reference` 步驟
+- **THEN** 驗證成功並保留各步參數；既有 v1 Recipe 的驗證結果與 `recipe_sha256` 不變
 
 #### Scenario: 接受合法 Foundation Recipe
 - **WHEN** 輸入含 `schema_version=1`、catalog 版本、有效輸入 SHA-256、唯一 EEG 排除通道，以及有序的 `filter`（例如 high-pass 1 Hz、low-pass 40 Hz、notch 60 Hz）與 `average_reference` 步驟
@@ -88,3 +92,28 @@
 #### Scenario: 不覆寫來源與既有結果
 - **WHEN** 對同一來源檔案重複執行分析或以相同 run 目錄重試
 - **THEN** 原始輸入位元組與 SHA-256 不變，既有已發布 Run 不被覆寫或刪除，新 Run 取得新 run 目錄
+
+### Requirement: A0／A1 已實作狀態
+
+PreprocessingContract（A0）與 Model Trust Gate（A1）已於後續 change 實作並歸檔；介面、報告與文件 MUST 反映實際狀態：`legacy_unversioned` 維持唯讀、不回填 metadata；threshold 尚為 `provisional` 或 final holdout 未就緒時正式 Gate MUST 為 `not_executed`；不得將 `inconclusive` 當成通過或宣稱臨床診斷。
+
+#### Scenario: 狀態標示與 legacy 邊界
+- **WHEN** 使用者查閱 UI、API 或報告中的 A0／A1 狀態
+- **THEN** 顯示實際契約／ Gate 狀態與非臨床研究用途聲明；legacy 模型不得取得新契約資格或 A1 `passed`
+
+
+### Requirement: PreprocessingContract 與既有離線 Recipe 邊界
+
+新增 `PreprocessingContract` MUST 作為獨立、版本化的共同前處理契約，MUST NOT 默默替換、重新詮釋或改變既有 `EegAnalysisRecipe` 的 `filter`（MNE offline zero-phase FIR）與 `average_reference` 語意、operator catalog 版本、`recipe_sha256` 或既有 Run Manifest／容差。既有分析 Run 即使沒有新契約欄位，MUST 維持可讀取且不被改寫；新契約若日後被分析工作台引用，MUST 以明確欄位與版本寫入新 Manifest，且不得捏造舊 Run 的 `contract_sha256`。Legacy 模型／資料（包含 0.5–3.5 s、128 Hz、385 samples 的 PyTorch 前處理紀錄）保留原語意、唯讀；轉換為新契約 MUST 經明確 adapter 或重新處理並生成新紀錄，不得默默升級。
+
+#### Scenario: 既有 Recipe 與 Run 不變
+- **WHEN** 對同一輸入執行既有 `filter`＋`average_reference` Recipe 或讀取既有 Run Manifest
+- **THEN** operator 語意、`recipe_sha256`、Manifest 欄位與數值容差與原本一致，不被新契約欄位或新版本號覆寫
+
+#### Scenario: 新契約與舊輸出並存
+- **WHEN** 新流程引用新 `PreprocessingContract` 處理資料，而同目錄仍有既有 Run Manifest
+- **THEN** 新舊紀錄分開保存，新 Run 才帶 `contract_sha256`；舊 Run 不被補寫或重新標記為新契約
+
+#### Scenario: Legacy 資料遷移
+- **WHEN** 嘗試把 legacy 385 samples 模型或無契約資料直接當新契約輸入
+- **THEN** 系統標記 `legacy_unversioned` 並拒絕無 adapter 的隱性升級，要求明確重新處理／重新訓練與新紀錄

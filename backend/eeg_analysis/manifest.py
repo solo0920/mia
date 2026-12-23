@@ -476,7 +476,7 @@ def validate_run_manifest(manifest: Any) -> dict[str, Any]:
     status = manifest.get("status")
     if status not in ("completed", "failed"):
         raise EegAnalysisError("INVALID_MANIFEST", "manifest status 無效")
-    if manifest.get("operator_catalog_version") != OPERATOR_CATALOG_VERSION:
+    if manifest.get("operator_catalog_version") not in (OPERATOR_CATALOG_VERSION, "eeg-analysis-foundation-2"):
         raise EegAnalysisError("INVALID_MANIFEST", "operator_catalog_version 不符")
     recipe = manifest.get("recipe")
     try:

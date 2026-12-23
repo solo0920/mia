@@ -117,6 +117,8 @@ export interface DownloadFileRequest {
   expectedSize: number
   expectedSha256: string | null
   signal?: AbortSignal
+  /** Same-origin authorization headers resolved in main; never persisted. */
+  headers?: Record<string, string>
   onProgress?: (downloadedBytes: number, totalBytes: number | null) => void
 }
 
@@ -196,7 +198,7 @@ async function defaultDownloadFile(request: DownloadFileRequest): Promise<Downlo
       }
     }
   }
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...(request.headers ?? {}) }
   if (existing > 0) headers.Range = `bytes=${existing}-`
   const response = await fetch(request.url, {
     method: 'GET',
@@ -941,6 +943,7 @@ export class DownloadManagerService {
         (entry): entry is ManifestEntry & { path: string } => typeof entry.path === 'string'
       )
       const byPath = new Map(manifestEntries.map((entry) => [entry.path, entry]))
+      const jobSourceKey = job.sourceKey
       let completedFiles = 0
       let downloadedBytes = 0
       for (const item of job.items) {
@@ -950,6 +953,17 @@ export class DownloadManagerService {
         }
         const stagingPath = path.join(stagingDir, ...item.path.split('/'))
         const url = this.resolveUrl(manifest, item.path)
+        const source = this.sourceRegistry.overview().sources.find((entry) => entry.key === jobSourceKey)
+        const authHeaders =
+          source?.accessMode === 'credentialed'
+            ? this.sourceRegistry.authorizationHeadersForUrl(jobSourceKey, url)
+            : {}
+        if (source?.accessMode === 'credentialed' && Object.keys(authHeaders).length === 0) {
+          throw new DownloadManagerError(
+            'CREDENTIAL_REQUIRED',
+            '受限來源需要已設定的憑證，且下載 URL 必須與來源 baseUrl 同源'
+          )
+        }
         this.updateItem(jobId, item.path, { status: 'downloading', error: null })
         const result = await this.downloadFile({
           url,
@@ -957,6 +971,7 @@ export class DownloadManagerService {
           expectedSize: item.sizeBytes,
           expectedSha256: item.sourceSha256,
           signal: controller.signal,
+          ...(Object.keys(authHeaders).length > 0 ? { headers: authHeaders } : {}),
           onProgress: (bytes) => {
             this.updateItem(jobId, item.path, {
               status: 'downloading',

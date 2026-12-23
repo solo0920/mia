@@ -2,7 +2,7 @@
 
 本文件說明 MIA EEG Analysis Foundation 第一階段垂直切片：可重現的 `EegAnalysisRecipe`、隔離的 Python／MNE 分析 worker、Electron 主程序唯一發布權、衍生 FIF 與 Run Manifest、治理 provenance／分類繼承、本機 Audit，以及 EEG 模組內的最小「分析工作台」UI。
 
-> 本階段僅供研究分析用途，演算法輸出不等於臨床診斷。第一階段只支援連續原始 EEG 的 Filter（High-pass／Low-pass／Band-pass／Notch）與 Average Reference，不含壞通道偵測／內插／bipolar／resample／Epochs／ERP／PSD／TFR／ICA／Connectivity／Source Localization 等功能。
+> 本階段僅供研究分析用途，演算法輸出不等於臨床診斷。以下 §1–§8 描述 Foundation v1／v2 Recipe、Preview／Run 與治理契約；後續已擴充 v2 operators（Resample／Bipolar／Channel Reference／壞通道內插／Wavelet／Regression 去噪）及研究性進階工具（Montage 互動編輯、ERP／TFR／地形圖、ICA 元件管理、Source Localization、Causal 預覽、SNIRF／fNIRS 與報告匯出，見 §9.1）。
 
 ## 1. 架構與程序邊界
 
@@ -131,7 +131,7 @@ Canonicalization 規則（Python 單一實作）：
 - IPC：`src/shared/channels.ts` 凍結 `eegAnalysis*` invoke／event allowlist；`src/preload/bridge.ts` 暴露固定 `window.mia.eegAnalysis` 方法（`getRuntimeStatus`、`getSourceInfo`、`preview`、`startJob`、`cancelJob`、`listJobs`、`getJob`、`retryJob`、`listRuns`、`getRun`、`loadResult`、`exportResult`、`onJobEvent`），拒絕非 allowlist channel；不含任意 URL、Token、spawn 或通用 invoke。
 - Main IPC handlers 驗證受信任 sender、參數 schema 與長度上限，以 `Result` 包裝回應，錯誤結構化且不洩漏 stack／完整路徑／secrets；renderer 無直接 Python／spawn／網路能力；正式 CSP 維持 `connect-src 'self'`。
 - 匯出衍生 FIF／Manifest 經 Main 原生 save dialog，拒絕覆寫來源或已發布 Run；載入結果只接受已驗證 `run_id`／artifact role，不接受任意路徑。
-- 封裝模式 `electron-builder.yml` `extraResources` 包含完整 `backend/eeg_analysis/`（排除 `__pycache__`／`.pyc`），不打包 Python／`.venv`；找不到可用 Python 或缺少 MNE／NumPy／SciPy 時以明確錯誤與安裝指引停用分析，不啟動 worker／埠，既有離線 EEG Viewer／PSD 不受影響。本階段未新增任何 runtime 套件（Matplotlib 僅以 metadata 記錄版本）。
+- 封裝模式 `electron-builder.yml` `extraResources` 包含完整 `backend/eeg_analysis/`（排除 `__pycache__`／`.pyc`）與 `build/bundled-python` → `resources/python`（bundled standalone Python，含 `backend/requirements-bundled.txt` 的最小執行期套件：FastAPI、uvicorn、MNE、NumPy、SciPy、h5py、onnxruntime、pyarrow 等）；不打包 `.venv`。`resolvePython` 依序解析設定 `pythonPath` → `MIA_PYTHON` → bundled（`MIA_BUNDLED_PYTHON` 或 `<projectRoot>/python/bin/python3`／Windows `python.exe`）→ 專案／工作區 `.venv` → PATH；缺少 bundled 與本機 Python 或缺少 MNE／NumPy／SciPy 時以明確錯誤與安裝指引停用分析，不啟動 worker／埠，既有離線 EEG Viewer／PSD 不受影響。
 
 ## 8. 錯誤碼
 
@@ -166,18 +166,28 @@ Canonicalization 規則（Python 單一實作）：
 - 結果載入將已驗證衍生 FIF 加入既有 EEG 檔案清單／Viewer 並保留原始檔可切換；前後波形比較使用相同時間窗與振幅刻度並列標示「原始」／「衍生」；可經 Main 儲存對話框匯出衍生 FIF 與 Manifest JSON。
 - 明確顯示「研究分析用途，非臨床診斷」聲明；runtime 不可用時顯示原因與安裝／設定指引並停用分析控制。
 
-## 10. 已知限制與後續 Roadmap
+## 9.1 進階研究工具與報告匯出（2026-12-23）
+
+- **Montage 互動編輯器**：載入標準 montage 座標（`available_channels`、`positions_2d`、缺座標不猜測），以 SVG 電極畫布拖曳位置、點選 reference channels 或 bipolar pairs；送出 `montage` 驗證參數（`mode=average|channels|bipolar`、`referenceChannels`、`pairs`）由 Python 回傳 `reference_plan` 與 hash（重複 pair／同通道 pair／未知通道／全部通道為 reference 等回 `INVALID_TOOL_PARAMS`／`UNKNOWN_CHANNEL`）。UI 可將計畫加入 Recipe reference step 並經主程序另存對話框匯出 Montage JSON（不含原始訊號、`research_only: true`）。
+- **ERPs／TFR／Topography**：`erp` 依來源 annotation 事件以半開區間切 epochs，回傳各 label 平均波形、峰值振幅／潛時、trial 數、skipped edges 與 hash；`tfr` 以 STFT 回傳功率矩陣、峰值頻率／時間／dB 與 hash；`topomap` 依標準 montage 計算頻帶地形圖（缺座標回報 missing_channels，不猜測）。UI 在 `EegAdvancedPanel` 顯示波形／時頻／地形 SVG、峰值表與研究聲明。
+- **ICA 元件管理／Source Localization／Causal EEG**：`ica` 提供元件 variance／kurtosis／EOG 相關與規則式標記，人工勾選後以 `ica_apply` 預覽清理前後波形、RMS、excluded components 與 clean hash，不自動刪除或改寫來源；`source_localization` 使用標準 montage 簡化 Gaussian leadfield 的 minimum-norm 研究預覽（非個人化頭模型、非臨床定位）；`causal` 使用 stateful causal IIR（SOS）、chunk parity 與 gap reset 摘要，明示與 offline zero-phase FIR 分離且不自動替換正式 Run。
+- **SNIRF／fNIRS**：`snirf` 由虛擬兩波長（760／850 nm）建立研究容器，回傳 format／version、samples、sfreq、channel 數、base64 與 SHA-256，可經主程序另存 `.snirf` 並由 MNE `read_raw_snirf` 讀取；`.snirf` 也可在 EEG 開啟對話框/分析來源讀取，`fnirs` 回傳通道摘要與有限值 Hb 摘要。非臨床 fNIRS 擷取或臨床結論。
+- **研究報告與圖形匯出**：`src/renderer/src/lib/eeg-report.ts` 將 Preview 波形與已收集工具摘要產生 JSON 研究報告（`schema_version`／`report_version: eeg-workbench-report-1`／`research_only`／研究免責／來源與 Recipe hash／工具結果；binary base64 以省略標記取代、NaN／Inf 轉 null），並提供 SVG／PNG 波形匯出；所有匯出經主程序 saveReport 原生對話框，不覆寫來源檔。
+- **串流整合**：EEG 即時串流面板嵌入 `EegInferencePanel`，見 [`eeg-streaming-foundation.md`](eeg-streaming-foundation.md)。
+
+## 10. 已知限制與後續狀態
 
 **已知限制**
+- 研究用途、非臨床診斷；所有分析、ICA 清理、ERP／TFR／地形圖、source localization、causal 與 SNIRF／fNIRS 皆為研究預覽，不得作臨床診斷、病灶定位或外部準確度宣稱。
+- Source localization 使用標準 montage 簡化 Gaussian leadfield 與 minimum-norm，非個人化頭模型或臨床定位；ICA 元件標記僅規則式建議，需人工確認，不自動刪除元件或寫回原始檔。
+- Causal IIR 與離線 zero-phase FIR 契約不同，不宣稱 parity；正式 Run 仍使用既有 offline FIR Recipe。`boundary_limited` 於 Preview 邊界資料不足時明示，不冒充完整正式 Run。
+- 封裝版以 `resources/python` bundled runtime 為主（MNE、NumPy、SciPy、h5py、onnxruntime、pyarrow 等），fallback 使用者 `.venv`／PATH；打包增加體積，未包含 `pylsl`。缺 runtime 或套件時顯示明確錯誤並停用分析，不啟動 worker 或埠；既有離線 Viewer／PSD 仍可用。
+- FIF 以 `fmt="double"` 儲存；不同 MNE／環境版本不承諾位元一致，Manifest 保留環境資訊。衍生 FIF 與 Manifest／報告不建立正式 dataset manifest 或 approval，本機未治理來源維持 `source_unverified`／`local_only`。
+- 外部驗證（CHB-MIT／TUH 等）維持 blocked：未取得授權資料、條款與標註定義，不以 S001R04 作準確度驗證，不宣稱外部準確度。
+- 打包與部署仍需執行 `scripts/prepare-bundled-python.sh`、`npm run dist:mac:arm64`、x570 deploy 並驗證；dist script 已自動先執行 `python:bundle`。
 
-- 封裝版仍依賴使用者本機可用的 Python 與 MNE／NumPy／SciPy 環境，不打包 Python／`.venv`；缺少時停用分析功能。
-- 第一階段只支援連續原始 EEG 的 Filter（offline zero-phase FIR）與 Average Reference；不含線上因果濾波，不得宣稱可用於即時串流處理。
-- Preview 於短檔或錄製開頭／結尾可能無法取得足夠 padding，以 `boundary_limited` 明示而不冒充等同完整正式 Run。
-- FIF 以 `fmt="double"` 儲存以避免大直流偏移捨入誤差；不同 MNE／環境版本不承諾位元一致，Manifest 保留完整環境資訊。
-- 衍生 FIF 與 Manifest 不建立新的正式 dataset manifest／approval；本機未治理來源永遠維持 `source_unverified`／`local_only`。
-
-**後續 roadmap（各自獨立 OpenSpec change，不屬本 change）**
-
-- `add-eeg-channel-tools`：Montage／電極座標、人工確認壞通道／內插／bipolar reference。
-- `add-eeg-resample-export`：Resample、PNG／SVG／JSON 報告匯出。
-- `add-eeg-epochs-erp`、`add-eeg-spectral-topography`、`add-eeg-ica-artifacts`、`add-eeg-advanced-analysis`、`add-eeg-source-localization`、`add-causal-eeg-preprocessing`、SNIRF/fNIRS 等。
+**後續 roadmap**
+- 外部授權資料驗證（待書面授權與標註定義）與 A1 正式 final holdout（S011–S030）凍結門檻／執行。
+- 固定 digest Docker worker image 建置與實際隔離 gate 測試（目前 skipped）。
+- 更多 EEG 進算子（Connectivity、ASR 進正式 Recipe、個人化頭模型等）依獨立 change 規劃。
+- 遠端 x570 串流與 WSS/TLS／destination allowlist 仍屬後續 change。

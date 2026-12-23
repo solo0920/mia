@@ -167,7 +167,7 @@ def test_hash_changes_with_params_order_versions_and_excluded_members():
     changed_input = make_recipe(input={"sha256": "b" * 64, "format": "EDF"})
     assert recipe_sha256(changed_input) != base
 
-    changed_catalog = make_recipe(operator_catalog_version="eeg-analysis-foundation-2")
+    changed_catalog = make_recipe(operator_catalog_version="eeg-analysis-foundation-99")
     with pytest.raises(EegAnalysisError) as exc:
         recipe_sha256(changed_catalog)
     assert exc.value.code == "UNSUPPORTED_OPERATOR_CATALOG_VERSION"

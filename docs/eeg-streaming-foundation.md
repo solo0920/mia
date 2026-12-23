@@ -14,7 +14,7 @@
 - Electron 主程序有界代理、固定 IPC 允許清單與 React 即時面板。
 - 既有離線 EEG／遠端分析治理／CSP 非回歸。
 
-**明確不包含：** ML 模型、訓練、推論、DSP／濾波／重取樣、epoch／睡眠分期、癲癇偵測、Sleep-EDF／CHB-MIT onboarding、x570／遠端部署、裝置 adapter、MNE-LSL／Redis／Kafka／ONNX、打包 Python／`.venv`、放寬正式 CSP 或讓 renderer 直接網路連線。
+**明確不包含（最初 foundation change 範圍）：** ML 模型、訓練、推論、DSP／濾波／重取樣、epoch／睡眠分期、癲癇偵測、Sleep-EDF／CHB-MIT onboarding、x570／遠端部署、裝置 adapter、MNE-LSL／Redis／Kafka／ONNX、打包 Python／`.venv`、放寬正式 CSP 或讓 renderer 直接網路連線。後續已擴充研究性 ONNX 串流推論與 bundled Python runtime（見 §12）；其他項目仍維持後續範圍。
 
 ## 2. 重播來源與 fixture
 
@@ -216,8 +216,8 @@ npm run build && npm run test:e2e
 
 ### 已知限制
 
-- 僅支援本機單機、單一 FastAPI worker 與 loopback `127.0.0.1`；不支援遠端／x570 streaming、TLS/WSS、裝置 adapter、DSP／濾波、模型推論、Sleep-EDF／CHB-MIT 或雲端上傳。
-- 不打包 Python／`.venv`；打包版若找不到可用 Python 執行環境與必要套件，只顯示清楚的不可用原因，不啟動子程序或埠，既有離線 EEG 仍可用。
+- 僅支援本機單機、單一 FastAPI worker 與 loopback `127.0.0.1`；不支援遠端／x570 streaming、TLS/WSS、裝置 adapter、Sleep-EDF／CHB-MIT 或雲端上傳。研究性 ONNX 推論見 §12。
+- 封裝版優先使用 `resources/python` bundled runtime（見 §12.3）；找不到 bundled 或本機 Python／必要套件時，只顯示清楚的不可用原因，不啟動子程序或埠，既有離線 EEG 仍可用。
 - 傳輸格式為 JSON text chunk（4 通道 × 32 樣本），以 fixture 頻率驗證；高通道／高頻未來需另案評估二進位格式。
 - drop-oldest 以低延遲與最新資料優先，可能造成 sequence 缺口並漏掉短暫事件；in-flight chunk 遺失以 at-most-once 呈現為 missed，不重播。
 - 重啟／逾時會遺失記憶體工作階段，需使用者明確重新開始。
@@ -237,9 +237,9 @@ npm run build && npm run test:e2e
 
 ### 7.2 封裝模式（資源與環境前提）
 
-- `electron-builder.yml` 的 `extraResources` 帶入完整 `backend/streaming/`（排除 `__pycache__`／`.pyc`）與 `backend/fixtures/fixture.edf`；`files` 仍只有 `out/**/*` 與 `package.json`，不打包 Python 或 `.venv`。
-- 打包版只從 `resources/backend/...` 讀取串流模組與內建 fixture；Python 解譯器沿用既有 `resolvePython` 優先序（設定 `pythonPath` → `MIA_PYTHON` → 工作區 `.venv` → PATH）。若找不到可用 Python／`.venv` 或必要套件，主程序在配置埠與啟動子程序前即回報清楚的「缺少 Python 執行環境／必要套件」錯誤，面板顯示不可用原因與安裝指引，不建立工作階段，既有離線 EEG 仍可使用。
-- 本機串流第一版不提供免 `.venv` 的完整封裝 runtime；若需要完全自帶 Python 的安裝包，屬於後續部署 change。
+- `electron-builder.yml` 的 `extraResources` 帶入完整 `backend/streaming/`（排除 `__pycache__`／`.pyc`）與 `backend/fixtures/fixture.edf`，以及 `build/bundled-python` → `resources/python`（排除 `__pycache__`／`.pyc`／`.DS_Store`）；`files` 仍只有 `out/**/*` 與 `package.json`，不打包 `.venv`。
+- 打包版只從 `resources/backend/...` 讀取串流模組與內建 fixture；Python 解譯器優先序為設定 `pythonPath` → `MIA_PYTHON` → bundled（`MIA_BUNDLED_PYTHON` 或 `resources/python/bin/python3`／Windows `python.exe`）→ 工作區 `.venv` → PATH。若找不到 bundled 或本機可用 Python／必要套件，主程序在配置埠與啟動子程序前即回報清楚的「缺少 Python 執行環境／必要套件」錯誤，面板顯示不可用原因與安裝指引，不建立工作階段，既有離線 EEG 仍可使用。
+- 打包指令（`package`／`dist:mac*`）會先執行 `npm run python:bundle`（`scripts/prepare-bundled-python.sh`），以 `backend/requirements-bundled.txt` 準備 standalone runtime（FastAPI／uvicorn／MNE／NumPy／SciPy／h5py／onnxruntime／pyarrow 等）。
 
 ### 7.3 本機串流 E2E（`.venv` 前提）
 
@@ -299,8 +299,8 @@ npm run build && npm run test:e2e
 
 ### 已知限制
 
-- 僅本機單機、單一 FastAPI worker、loopback `127.0.0.1`；不支援遠端／x570 串流、TLS/WSS、多機部署、裝置 adapter、DSP／濾波／重取樣、模型訓練／推論、Sleep-EDF／CHB-MIT onboarding 或外部資料集治理變更。本 change 不含 DSP／ML／其他資料集功能。
-- 不打包 Python／`.venv`；封裝版缺可用執行環境時僅顯示清楚錯誤與指引，不啟動子程序或埠，既有離線 EEG 仍可用。
+- 僅本機單機、單一 FastAPI worker、loopback `127.0.0.1`；不支援遠端／x570 串流、TLS/WSS、多機部署、裝置 adapter、Sleep-EDF／CHB-MIT onboarding 或外部資料集治理變更。研究性 ONNX 串流推論與 bundled Python runtime 見 §12；模型訓練仍由遠端後端負責。
+- 封裝版缺 bundled 與可用本機執行環境時僅顯示清楚錯誤與指引，不啟動子程序或埠，既有離線 EEG 仍可用。
 - Chunk 傳輸為 JSON text；以 4 通道 × 256 Hz fixture 驗證，高通道／高頻需未來另案評估二進位格式。
 - drop-oldest 與代理 drop-oldest 以低延遲、最新資料優先，可能造成 sequence 缺口與漏掉短暫事件；資料不會重播或補齊，缺口感測與尾段不完整會明確呈現。
 - In-flight at-most-once 語意下，已交給傳送層但主程序未收到的 chunk 會以 missed 呈現；若模型需要完整連續訊號，需後續 change 設計可重播窗口或 ACK 機制。
@@ -314,3 +314,28 @@ npm run build && npm run test:e2e
 3. `add-sleep-staging-streaming`：Sleep-EDF 睡眠分期推論，分離 epoch 累積時間與 preprocess／inference／transport／end-to-end 延遲，UI 顯示 epoch 進度、信心值與延遲分解。
 4. `add-chb-mit-seizure-detection`：CHB-MIT 癲癇偵測，病患層級切分、事件級評估與即時警示，重用本 change 的傳輸、session、丟棄監控與 UI 模式。
 5. `add-remote-streaming-x570`：x570 遠端串流與推論，WSS/TLS、主程序憑證管理、destination allowlist、`remote_transfer` 治理 gate 與遠端清理；renderer 仍不得直接連線、Token 不入 URL、正式 CSP 維持 `connect-src 'self'`。
+
+
+## 12. 後續擴充：即時串流 ONNX 推論與 bundled Python（2026-12-23）
+
+### 12.1 串流推論 API（本機服務）
+
+- `POST /api/v1/eeg/stream/inference/sessions`：以 `modelBase64`（上限 64 MiB）、`contract`、可選 `normalizationStats`／`eaMatrix`／`classNames`／`labelSource`（`simulated`｜`manual`｜`none`，預設 `simulated`）、`historySize` 建立 session，回傳 `inferenceSessionId`、`modelSha256`、`contractSha256`、`modelInputShape`、`classNames`、`labelSource`、`processingMode`、`preprocessingWarning`、`windowCount`、`researchOnly`。
+- `POST /api/v1/eeg/stream/inference/sessions/{id}/chunks`：送出 `samples`（`channels × T` 有限數值）、`timestamp`、`samplingRate`、可選 `truth`；回傳 `ready`、`prediction`／`predictedLabel`／`probs`、`label`／`labelSimulated`／`correct`、`windowCount`／`labeledWindowCount`、`recentPredictions`、`slidingBalancedAccuracy`／`slidingAccuracy`／`perClassRecall`、`insufficientMetrics`、`resetForGap`／`resetCount` 與研究免責。
+- `DELETE /api/v1/eeg/stream/inference/sessions/{id}`：清理 session 與 ONNX Runtime 物件；session 具上限與 TTL，重複清理 idempotent。
+- **前處理模式**：contract 濾波為 `family=iir`／`phase=causal` 時標示 `causal_iir` 並以 stateful causal pipeline 執行；濾波為 zero-phase FIR 或需 resample 時採 `offline_window_emulation`（對滑動視窗做 zero-phase bandpass＋多相重取樣與 normalization／EA），回傳 `preprocessingWarning` 明示為視窗模擬，不宣稱與離線 MNE pipeline parity，也不作為臨床推論。
+- **輸入驗證與錯誤**：`INVALID_MODEL_BUNDLE`（base64／ONNX 無效）、`INVALID_CLASS_NAMES`（非 2+ 類或與 contract 不符）、`STATS_REQUIRED`／`INVALID_NORMALIZATION_STATS`／`INVALID_EA_MATRIX`、`INVALID_SIGNAL_SHAPE`、`INVALID_TRUTH_LABEL`、session 不存在回 404；錯誤以結構化 JSON 回傳且不崩潰服務。
+- **標註語意**：`simulated` 由視窗內容 hash 決定標籤，僅展示滑動窗計算、不是真值；`manual` 的待標註 truth 只套用下一個 `ready` 視窗，套用後清除；`none` 不標註。滑動窗 balanced accuracy 需要兩類都有已標註視窗，不足時回 `null`／`insufficientMetrics`。
+
+### 12.2 主程序與前端整合
+
+- 主程序新增 IPC：`eegStream:inference-create-from-job`（由已完成 PyTorch job id 呼叫後端 `/inference-bundle` 取得 ONNX bundle，再呼叫本機串流服務 create）、`eegStream:inference-chunk`、`eegStream:inference-delete`；`StreamClient` 與 `EegStreamService` 封裝 HTTP 呼叫與 token／ticket 邊界，renderer 仍不直接連網或取得 URL。
+- `EegInferencePanel` 嵌入 `EegStreamPanel`（即時串流頁籤）：載入 workbench context 的已完成訓練工作、選擇 job 與標註來源（模擬／人工／不標註）、建立／清除推論工作階段；隨 `useStreamStore.chunks` 批次送出 chunks 並顯示模型 SHA-256、輸入 shape、前處理模式與 warning、滑動窗 balanced accuracy／accuracy／per-class recall、最新預測、最近預測歷史與模擬標註提醒；資訊不足時明示，不捏造數值。
+- 所有推論顯示「研究用途、非臨床診斷；模擬資料／標註不代表臨床準確度」聲明；推論工作階段與 UI 狀態不影響既有離線 EEG 檔案、波形、PSD 或串流控制。
+
+### 12.3 封裝版 bundled Python runtime
+
+- `backend/requirements-bundled.txt`：`fastapi`、`uvicorn`、`python-multipart`、`mne`、`numpy`、`scipy`、`h5py`、`onnxruntime`、`pyarrow` 等最小本機分析／串流執行期；`backend/requirements-server.txt` 另含 `h5py` 供 SNIRF。
+- `scripts/prepare-bundled-python.sh`：從 uv standalone Python 3.11（或 `MIA_BUNDLED_PYTHON_SOURCE`）複製到 `build/bundled-python`，移除 `EXTERNALLY-MANAGED` 後以 `uv pip install --python <runtime> -r backend/requirements-bundled.txt` 安裝，寫入 `.mia-bundled-runtime` marker 與需求 SHA-256；已存在且未設 `MIA_FORCE_BUNDLE_PYTHON=1` 時可重用。
+- `electron-builder.yml` 將 `build/bundled-python` 複製到 `resources/python`（排除 `__pycache__`／`.pyc`／`.DS_Store`）；`package.json` 的 `python:bundle`、`package`、`dist:mac*` 已串接。`resolvePython` 新增 `bundled` 來源（設定 `pythonPath`／`MIA_PYTHON` 優先，其次 bundled，再 fallback `.venv`／PATH），`engine-store` 解析來源標籤同步顯示「封裝內建 Python runtime」。
+- 測試：`tests/unit/eeg-interpreter-bundled.test.ts`（bundled 優先序、顯式路徑／環境變數）、`tests/unit/eeg-stream-service.test.ts`（封裝 extraResources 與 bundled 缺省錯誤）、`backend/tests/test_streaming_inference.py`（causal 與視窗模擬、錯誤邊界）、`tests/renderer/eeg-inference.test.tsx`（工作階段、看板、人工標註僅作用下一視窗、清除）；`backend/tests/test_service_isolation_registry.py` 與 `tests/renderer/pytorch-advanced.test.tsx` 覆蓋服務分離與 registry UI。

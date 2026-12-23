@@ -57,6 +57,10 @@ _REQUEST_FIELDS = {
     "workspace_root",
     "data_root",
     "timeout_ms",
+    "operation",
+    "params",
+    "approval_path",
+    "tolerance_sec",
 }
 
 
@@ -116,26 +120,55 @@ def validate_request(raw: Any) -> dict[str, Any]:
     if protocol_version != PROTOCOL_VERSION:
         raise ProtocolError("UNSUPPORTED_PROTOCOL_VERSION", "不支援的 worker 協定版本")
     kind = raw.get("kind")
-    if kind not in ("preview", "run"):
-        raise ProtocolError("INVALID_REQUEST", "kind 必須是 preview 或 run")
+    if kind not in ("preview", "run", "foundation", "external_validation"):
+        raise ProtocolError("INVALID_REQUEST", "kind 必須是 preview、run、foundation 或 external_validation")
     operation_id = raw.get("operation_id")
     if not isinstance(operation_id, str) or operation_id.strip() == "" or len(operation_id) > 256:
         raise ProtocolError("INVALID_REQUEST", "operation_id 必須是非空字串")
     input_path = raw.get("input_path")
     if not _is_safe_abs_path(input_path):
         raise ProtocolError("INVALID_PATH", "input_path 無效")
-    recipe = raw.get("recipe")
-    if not isinstance(recipe, (dict, str)):
-        raise ProtocolError("INVALID_REQUEST", "recipe 必須是物件或 JSON 字串")
-    if "recipe" in raw and isinstance(raw["recipe"], str) and len(raw["recipe"].encode("utf-8")) > MAX_REQUEST_BYTES:
-        raise ProtocolError("MESSAGE_TOO_LARGE", "recipe 超過長度上限")
     request: dict[str, Any] = {
         "protocol_version": protocol_version,
         "kind": kind,
         "operation_id": operation_id,
         "input_path": input_path,
-        "recipe": recipe,
     }
+    if kind == "foundation":
+        operation = raw.get("operation")
+        from .tools import FOUNDATION_OPERATIONS
+
+        if operation not in FOUNDATION_OPERATIONS:
+            raise ProtocolError("UNSUPPORTED_TOOL", "foundation operation 無效")
+        params = raw.get("params", {})
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise ProtocolError("INVALID_TOOL_PARAMS", "params 必須是物件")
+        if len(json.dumps(params, ensure_ascii=False).encode("utf-8")) > 64_000:
+            raise ProtocolError("MESSAGE_TOO_LARGE", "params 超過長度上限")
+        request["operation"] = operation
+        request["params"] = params
+    elif kind == "external_validation":
+        approval_path = raw.get("approval_path")
+        if not _is_safe_abs_path(approval_path):
+            raise ProtocolError("INVALID_PATH", "approval_path 無效")
+        tolerance = raw.get("tolerance_sec", 0.5)
+        if (
+            isinstance(tolerance, bool)
+            or not isinstance(tolerance, (int, float))
+            or not (0.01 <= float(tolerance) <= 60.0)
+        ):
+            raise ProtocolError("INVALID_REQUEST", "tolerance_sec 必須介於 0.01–60")
+        request["approval_path"] = approval_path
+        request["tolerance_sec"] = float(tolerance)
+    else:
+        recipe = raw.get("recipe")
+        if not isinstance(recipe, (dict, str)):
+            raise ProtocolError("INVALID_REQUEST", "recipe 必須是物件或 JSON 字串")
+        if "recipe" in raw and isinstance(raw["recipe"], str) and len(raw["recipe"].encode("utf-8")) > MAX_REQUEST_BYTES:
+            raise ProtocolError("MESSAGE_TOO_LARGE", "recipe 超過長度上限")
+        request["recipe"] = recipe
     for key in ("workspace_root", "data_root", "app_version"):
         if key in raw and raw[key] is not None:
             value = raw[key]
@@ -144,7 +177,11 @@ def validate_request(raw: Any) -> dict[str, Any]:
             if key in ("workspace_root", "data_root") and not _is_safe_abs_path(value):
                 raise ProtocolError("INVALID_PATH", f"{key} 無效")
             request[key] = value
-    if kind == "run":
+    if kind == "foundation":
+        pass
+    elif kind == "external_validation":
+        pass
+    elif kind == "run":
         job_id = raw.get("job_id")
         if not isinstance(job_id, str) or job_id.strip() == "" or len(job_id) > 256:
             raise ProtocolError("INVALID_REQUEST", "run 需要 job_id")
@@ -419,6 +456,65 @@ def run_worker(
                 operation_id=operation_id,
                 recipe_sha256=result.get("recipe_sha256"),
                 input_sha256=result.get("input_sha256"),
+            )
+            return 0
+
+        if kind == "foundation":
+            from .tools import execute_foundation_tool
+
+            if abort_event.is_set():
+                raise EegAnalysisError("ABORTED_BY_PARENT", "父程序已關閉 stdin")
+            result = execute_foundation_tool(
+                request["input_path"],
+                request["operation"],
+                request.get("params") or {},
+            )
+            if abort_event.is_set():
+                raise EegAnalysisError("ABORTED_BY_PARENT", "父程序已關閉 stdin")
+            monitor.finished.set()
+            _emit(
+                {
+                    "type": "result",
+                    "kind": "foundation",
+                    "operation_id": operation_id,
+                    "result": result,
+                }
+            )
+            _log(
+                "worker_foundation_completed",
+                operation_id=operation_id,
+                operation=request.get("operation"),
+            )
+            return 0
+
+        if kind == "external_validation":
+            from backend.eeg_patterns.external_validation import evaluate_validation_files
+
+            if abort_event.is_set():
+                raise EegAnalysisError("ABORTED_BY_PARENT", "父程序已關閉 stdin")
+            try:
+                report = evaluate_validation_files(
+                    request["input_path"],
+                    request["approval_path"],
+                    tolerance_sec=request["tolerance_sec"],
+                )
+            except ValueError as exc:
+                raise EegAnalysisError("EXTERNAL_VALIDATION_REJECTED", str(exc)) from exc
+            if abort_event.is_set():
+                raise EegAnalysisError("ABORTED_BY_PARENT", "父程序已關閉 stdin")
+            monitor.finished.set()
+            _emit(
+                {
+                    "type": "result",
+                    "kind": "external_validation",
+                    "operation_id": operation_id,
+                    "result": report,
+                }
+            )
+            _log(
+                "worker_external_validation_completed",
+                operation_id=operation_id,
+                report_sha256=report.get("report_sha256"),
             )
             return 0
 

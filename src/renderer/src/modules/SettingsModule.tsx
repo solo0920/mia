@@ -7,6 +7,7 @@ import { getMia } from '../lib/mia'
 import { activePyTorchTheme, usePyTorchStore } from '../store/pytorch-store'
 import { BackendSettings } from './BackendSettings'
 import { DatasetsSettings } from './DatasetsSettings'
+import { ExternalValidationSettings } from './ExternalValidationSettings'
 import { SourcesSettings } from './SourcesSettings'
 import { useAppStore } from '../store/app-store'
 import { ENGINE_SOURCE_LABELS, ENGINE_STATE_LABELS, useEngineStore } from '../store/engine-store'
@@ -368,8 +369,39 @@ function PyTorchThemeSettings(): React.JSX.Element {
   const themeError = usePyTorchStore((s) => s.themeError)
   const setTheme = usePyTorchStore((s) => s.setTheme)
   const importVsCodeTheme = usePyTorchStore((s) => s.importVsCodeTheme)
+  const llmConfig = usePyTorchStore((s) => s.llmConfig)
+  const llmConfigLoading = usePyTorchStore((s) => s.llmConfigLoading)
+  const llmConfigError = usePyTorchStore((s) => s.llmConfigError)
+  const llmConfigSaving = usePyTorchStore((s) => s.llmConfigSaving)
+  const loadLocalLlmConfig = usePyTorchStore((s) => s.loadLocalLlmConfig)
+  const saveLocalLlmConfig = usePyTorchStore((s) => s.saveLocalLlmConfig)
   const [importing, setImporting] = useState(false)
+  const [llmEndpoint, setLlmEndpoint] = useState('')
+  const [llmModel, setLlmModel] = useState('')
+  const [llmEnabled, setLlmEnabled] = useState(false)
+  const [llmSaved, setLlmSaved] = useState(false)
   const theme = activePyTorchTheme({ themeId, importedTheme })
+
+  useEffect(() => {
+    void loadLocalLlmConfig(true)
+  }, [loadLocalLlmConfig])
+
+  useEffect(() => {
+    if (!llmConfig) return
+    setLlmEndpoint(llmConfig.endpoint ?? '')
+    setLlmModel(llmConfig.model ?? '')
+    setLlmEnabled(llmConfig.enabled)
+  }, [llmConfig])
+
+  const saveLlm = async (): Promise<void> => {
+    setLlmSaved(false)
+    const saved = await saveLocalLlmConfig({
+      enabled: llmEnabled,
+      endpoint: llmEndpoint.trim() === '' ? null : llmEndpoint.trim(),
+      model: llmModel.trim() === '' ? null : llmModel.trim()
+    })
+    if (saved) setLlmSaved(true)
+  }
 
   const handleImport = async (): Promise<void> => {
     setImporting(true)
@@ -460,6 +492,89 @@ function PyTorchThemeSettings(): React.JSX.Element {
           <div style={{ color: theme.colors.lineNumber }}># 主題預覽 · PyTorch 模型原始碼</div>
         </div>
       </section>
+      <section className="settings-section" aria-label="本機 LLM 導讀設定">
+        <h3>本機 LLM 導讀（可選）</h3>
+        <p className="muted small">
+          {llmConfig?.guidance ??
+            '可選設定本機 OpenAI 相容端點（僅允許 loopback 位址）以在 PyTorch tooltip 旁產生白話導讀；未設定時不影響規則式 tooltip，也不會對外連網。'}
+        </p>
+        {llmConfig?.envOverride ? (
+          <p className="muted small">目前由環境變數 MIA_LOCAL_LLM_ENDPOINT／MIA_LOCAL_LLM_MODEL 覆寫。</p>
+        ) : null}
+        <div className="pytorch-theme-controls">
+          <label className="pytorch-theme-field">
+            <span className="muted small">Endpoint（OpenAI 相容，loopback）</span>
+            <input
+              type="text"
+              aria-label="本機 LLM endpoint"
+              value={llmEndpoint}
+              maxLength={2048}
+              disabled={llmConfigSaving || llmConfigLoading}
+              placeholder="http://127.0.0.1:11434/v1/chat/completions"
+              onChange={(event) => {
+                setLlmEndpoint(event.target.value)
+                setLlmSaved(false)
+              }}
+            />
+          </label>
+          <label className="pytorch-theme-field">
+            <span className="muted small">模型名稱</span>
+            <input
+              type="text"
+              aria-label="本機 LLM 模型名稱"
+              value={llmModel}
+              maxLength={256}
+              disabled={llmConfigSaving || llmConfigLoading}
+              placeholder="例如 qwen2.5:3b"
+              onChange={(event) => {
+                setLlmModel(event.target.value)
+                setLlmSaved(false)
+              }}
+            />
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              aria-label="啟用本機 LLM 導讀"
+              checked={llmEnabled}
+              disabled={llmConfigSaving || llmConfigLoading}
+              onChange={(event) => {
+                setLlmEnabled(event.target.checked)
+                setLlmSaved(false)
+              }}
+            />
+            <span>啟用本機 LLM 導讀（送出目前區塊摘要與程式碼片段至 loopback 端點，產出標示 AI 生成）</span>
+          </label>
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={llmConfigSaving || llmConfigLoading}
+            onClick={() => void saveLlm()}
+          >
+            {llmConfigSaving ? '儲存中…' : '儲存本機 LLM 設定'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={llmConfigLoading}
+            onClick={() => void loadLocalLlmConfig(false)}
+          >
+            {llmConfigLoading ? '載入中…' : '重新載入設定'}
+          </button>
+          {llmSaved ? (
+            <span className="muted small" role="status">
+              已儲存本機 LLM 設定。
+            </span>
+          ) : null}
+        </div>
+        {llmConfigError ? (
+          <div className="error-box" role="alert">
+            {llmConfigError}
+          </div>
+        ) : null}
+      </section>
     </div>
   )
 }
@@ -533,6 +648,7 @@ export function SettingsModule(): React.JSX.Element {
       {category === 'pytorchTheme' ? <PyTorchThemeSettings /> : null}
       {category === 'datasets' ? <DatasetsSettings /> : null}
       {category === 'sources' ? <SourcesSettings /> : null}
+      {category === 'externalValidation' ? <ExternalValidationSettings /> : null}
       {category === 'about' ? <AboutSettings /> : null}
     </div>
   )

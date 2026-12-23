@@ -5,6 +5,11 @@
 export const ANALYSIS_PROTOCOL_VERSION = 1
 export const ANALYSIS_RECIPE_SCHEMA_VERSION = 1
 export const ANALYSIS_OPERATOR_CATALOG_VERSION = 'eeg-analysis-foundation-1'
+export const ANALYSIS_OPERATOR_CATALOG_VERSION_V2 = 'eeg-analysis-foundation-2'
+export const ANALYSIS_OPERATOR_CATALOG_VERSIONS = [
+  ANALYSIS_OPERATOR_CATALOG_VERSION,
+  ANALYSIS_OPERATOR_CATALOG_VERSION_V2
+] as const
 export const ANALYSIS_DEFAULT_JOB_TIMEOUT_MS = 300_000
 export const ANALYSIS_MIN_JOB_TIMEOUT_MS = 100
 export const ANALYSIS_MAX_JOB_TIMEOUT_MS = 3_600_000
@@ -63,11 +68,20 @@ export interface AnalysisFilterParams {
   notch_hz: number[]
 }
 
+export type AnalysisOperatorName =
+  | 'filter'
+  | 'average_reference'
+  | 'resample'
+  | 'reference'
+  | 'interpolate_bads'
+  | 'wavelet_denoise'
+  | 'regress_reference'
+
 export interface AnalysisRecipeStep {
   id: string
-  op: 'filter' | 'average_reference'
+  op: AnalysisOperatorName
   op_version: string
-  params: AnalysisFilterParams | Record<string, never>
+  params: AnalysisFilterParams | Record<string, unknown>
 }
 
 export interface EegAnalysisRecipe {
@@ -133,6 +147,89 @@ export interface AnalysisStartJobRequest {
 
 export interface AnalysisCancelJobRequest {
   jobId: string
+}
+
+export const ANALYSIS_FOUNDATION_OPERATIONS = [
+  'quality',
+  'epochs',
+  'ica',
+  'asr',
+  'emd',
+  'montage',
+  'erp',
+  'tfr',
+  'topomap',
+  'ica_apply',
+  'source_localization',
+  'causal',
+  'snirf',
+  'fnirs'
+] as const
+export const EXTERNAL_VALIDATION_TOLERANCE_MIN = 0.01
+export const EXTERNAL_VALIDATION_TOLERANCE_MAX = 60
+export type AnalysisFoundationOperation = (typeof ANALYSIS_FOUNDATION_OPERATIONS)[number]
+
+export interface AnalysisFoundationRequest {
+  sourcePath: string
+  operation: AnalysisFoundationOperation
+  params: Record<string, unknown>
+}
+
+export interface AnalysisFoundationToolResult {
+  tool_version: string
+  operation: AnalysisFoundationOperation
+  research_only: true
+  disclaimer: string
+  sfreq: number
+  channel_count: number
+  result: Record<string, unknown>
+}
+
+export interface ExternalValidationAuthorization {
+  authorization_id: string
+  dataset_id: string
+  version: string
+  license: string
+  terms_version: string
+  terms_sha256: string
+  manifest_sha256: string
+  label_definition: string
+  approved_by: string
+  approved_at: string
+}
+
+export interface ExternalValidationKindMetrics {
+  ground_truth_count: number
+  candidate_count: number
+  true_positive: number
+  false_positive: number
+  false_negative: number
+  sensitivity: number | null
+  precision: number | null
+  fp_per_hour: number
+  duration_abs_error_mean_sec: number | null
+  interval_overlap_mean: number | null
+}
+
+export interface ExternalValidationReport {
+  method_version: string
+  synthetic_fixture_only: boolean
+  input_sha256: string
+  authorization: ExternalValidationAuthorization
+  dataset: { id: string; version: string }
+  recordings_total: number
+  subjects: string[]
+  total_hours: number
+  matching_tolerance_sec: number
+  by_kind: Record<string, ExternalValidationKindMetrics>
+  quality_groups: Record<string, { ground_truth_count: number; candidate_count: number }>
+  disclaimer: string
+  report_sha256: string
+}
+
+export interface ExternalValidationSelection {
+  kind: 'input' | 'approval'
+  name: string
 }
 
 export interface AnalysisCancelJobResult {
@@ -313,6 +410,20 @@ export interface AnalysisExportResult {
   canceled: boolean
 }
 
+export interface AnalysisSaveReportInput {
+  suggestedName: string
+  mimeType?: string
+  contentText?: string
+  contentBase64?: string
+}
+
+export interface AnalysisSaveReportResult {
+  saved: boolean
+  path: string
+  canceled: boolean
+  sizeBytes: number
+}
+
 export interface AnalysisSourceInfo {
   sha256: string
   format: string
@@ -434,7 +545,9 @@ export function validateAnalysisRecipeShape(raw: unknown): AnalysisValidation<Ee
   if (raw.schema_version !== 1) {
     errors.push({ field: 'schema_version', message: '不支援的 Recipe schema 版本' })
   }
-  if (raw.operator_catalog_version !== ANALYSIS_OPERATOR_CATALOG_VERSION) {
+  const catalogVersion = raw.operator_catalog_version
+  const isV2 = catalogVersion === ANALYSIS_OPERATOR_CATALOG_VERSION_V2
+  if (typeof catalogVersion !== 'string' || !(ANALYSIS_OPERATOR_CATALOG_VERSIONS as readonly string[]).includes(catalogVersion)) {
     errors.push({ field: 'operator_catalog_version', message: '不支援的 operator catalog 版本' })
   }
   let input: AnalysisRecipeInput | null = null
@@ -502,7 +615,10 @@ export function validateAnalysisRecipeShape(raw: unknown): AnalysisValidation<Ee
         seenIds.add(stepRaw.id)
       }
       const op = stepRaw.op
-      if (op !== 'filter' && op !== 'average_reference') {
+      const allowedOps = isV2
+        ? ['filter', 'average_reference', 'resample', 'reference', 'interpolate_bads', 'wavelet_denoise', 'regress_reference']
+        : ['filter', 'average_reference']
+      if (typeof op !== 'string' || !allowedOps.includes(op)) {
         errors.push({ field: `${prefix}.op`, message: `不支援的 operator：${String(op)}` })
       }
       if (stepRaw.op_version !== '1') {
@@ -580,6 +696,17 @@ export function validateAnalysisRecipeShape(raw: unknown): AnalysisValidation<Ee
           op: 'average_reference',
           op_version: String(stepRaw.op_version ?? ''),
           params: {}
+        })
+      } else if (
+        isV2 &&
+        typeof op === 'string' &&
+        ['resample', 'reference', 'interpolate_bads', 'wavelet_denoise', 'regress_reference'].includes(op)
+      ) {
+        steps.push({
+          id: String(stepRaw.id ?? ''),
+          op: op as AnalysisRecipeStep['op'],
+          op_version: String(stepRaw.op_version ?? ''),
+          params: { ...params }
         })
       }
     }
@@ -685,6 +812,133 @@ export function validateAnalysisCancelJobRequest(raw: unknown): AnalysisValidati
   return { ok: true, value: { jobId: raw.jobId as string } }
 }
 
+const FOUNDATION_TOOL_PARAM_KEYS: Record<AnalysisFoundationOperation, Set<string>> = {
+  quality: new Set(),
+  epochs: new Set(['tminSec', 'tmaxSec', 'baseline', 'maxEvents']),
+  ica: new Set(['maxSeconds', 'nComponents', 'seed']),
+  asr: new Set(['calibrationSeconds', 'cutoff', 'windowSec', 'maxSeconds']),
+  emd: new Set(['channel', 'maxSamples', 'maxImfs']),
+  montage: new Set(['montage', 'mode', 'referenceChannels', 'pairs']),
+  erp: new Set(['tminSec', 'tmaxSec', 'baseline', 'maxEvents', 'labels', 'maxChannels', 'maxPoints']),
+  tfr: new Set(['channel', 'tminSec', 'tmaxSec', 'fminHz', 'fmaxHz', 'windowSec', 'stepSec', 'maxPoints', 'maxFreqs']),
+  topomap: new Set(['band', 'fminHz', 'fmaxHz', 'montage', 'gridResolution', 'maxSeconds']),
+  ica_apply: new Set(['maxSeconds', 'nComponents', 'seed', 'exclude', 'maxPoints', 'maxChannels']),
+  source_localization: new Set(['band', 'fminHz', 'fmaxHz', 'montage', 'lambdaReg', 'gridResolution', 'maxSeconds', 'tminSec', 'tmaxSec', 'maxSources']),
+  causal: new Set(['lowHz', 'highHz', 'notchHz', 'order', 'chunkSamples', 'maxSeconds', 'resetAtSec', 'maxPoints', 'maxChannels']),
+  snirf: new Set(['maxSeconds']),
+  fnirs: new Set(['maxSeconds'])
+}
+
+function isFoundationParamValue(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (depth >= 2) return false
+  if (Array.isArray(value)) {
+    return value.length <= 16 && value.every((item) => isFoundationParamValue(item, depth + 1))
+  }
+  if (isAnalysisRecord(value)) {
+    const entries = Object.entries(value)
+    return entries.length <= 16 && entries.every(([, item]) => isFoundationParamValue(item, depth + 1))
+  }
+  return false
+}
+
+export function validateAnalysisFoundationRequest(raw: unknown): AnalysisValidation<AnalysisFoundationRequest> {
+  if (!isAnalysisRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'B1/B2 工具請求必須是物件' }] }
+  }
+  const errors: AnalysisFieldError[] = []
+  pushUnknownFields(raw, new Set(['sourcePath', 'operation', 'params']), '', errors)
+  const sourcePath = validateSourcePath(raw.sourcePath, 'sourcePath', errors)
+  const operation = raw.operation
+  if (
+    typeof operation !== 'string' ||
+    !(ANALYSIS_FOUNDATION_OPERATIONS as readonly string[]).includes(operation)
+  ) {
+    errors.push({ field: 'operation', message: 'operation 無效' })
+  }
+  const paramsRaw = raw.params === undefined ? {} : raw.params
+  if (!isAnalysisRecord(paramsRaw)) {
+    errors.push({ field: 'params', message: 'params 必須是物件' })
+  } else if (
+    typeof operation === 'string' &&
+    (ANALYSIS_FOUNDATION_OPERATIONS as readonly string[]).includes(operation)
+  ) {
+    const allowed = FOUNDATION_TOOL_PARAM_KEYS[operation as AnalysisFoundationOperation]
+    for (const key of Object.keys(paramsRaw)) {
+      if (!allowed.has(key)) errors.push({ field: `params.${key}`, message: `不支援的參數：${key}` })
+    }
+    for (const [key, value] of Object.entries(paramsRaw)) {
+      if (allowed.has(key) && !isFoundationParamValue(value)) {
+        errors.push({ field: `params.${key}`, message: `參數 ${key} 格式無效` })
+      }
+    }
+    if (
+      operation === 'epochs' &&
+      paramsRaw.baseline !== undefined &&
+      paramsRaw.baseline !== null &&
+      (!Array.isArray(paramsRaw.baseline) ||
+        paramsRaw.baseline.length !== 2 ||
+        paramsRaw.baseline.some((item) => !finiteNumber(item)))
+    ) {
+      errors.push({ field: 'params.baseline', message: 'baseline 必須是兩個數字' })
+    }
+    if (operation === 'emd' && paramsRaw.channel !== undefined && typeof paramsRaw.channel !== 'string') {
+      errors.push({ field: 'params.channel', message: 'channel 必須是字串' })
+    }
+    if (operation === 'montage' && paramsRaw.montage !== undefined && typeof paramsRaw.montage !== 'string') {
+      errors.push({ field: 'params.montage', message: 'montage 必須是字串' })
+    }
+    if (operation === 'montage' && paramsRaw.mode !== undefined) {
+      if (paramsRaw.mode !== 'average' && paramsRaw.mode !== 'channels' && paramsRaw.mode !== 'bipolar') {
+        errors.push({ field: 'params.mode', message: 'mode 必須是 average、channels 或 bipolar' })
+      }
+    }
+    if (
+      operation === 'montage' &&
+      paramsRaw.referenceChannels !== undefined &&
+      (!Array.isArray(paramsRaw.referenceChannels) ||
+        paramsRaw.referenceChannels.length > 64 ||
+        paramsRaw.referenceChannels.some((item) => typeof item !== 'string'))
+    ) {
+      errors.push({ field: 'params.referenceChannels', message: 'referenceChannels 必須是通道名稱陣列' })
+    }
+    if (operation === 'ica_apply' && paramsRaw.exclude !== undefined) {
+      if (
+        !Array.isArray(paramsRaw.exclude) ||
+        paramsRaw.exclude.length > 32 ||
+        paramsRaw.exclude.some((item) => typeof item !== 'number' || !Number.isInteger(item) || item < 0)
+      ) {
+        errors.push({ field: 'params.exclude', message: 'exclude 必須是非負整數陣列' })
+      }
+    }
+    if (
+      operation === 'erp' &&
+      paramsRaw.labels !== undefined &&
+      (!Array.isArray(paramsRaw.labels) ||
+        paramsRaw.labels.length > 32 ||
+        paramsRaw.labels.some((item) => typeof item !== 'string'))
+    ) {
+      errors.push({ field: 'params.labels', message: 'labels 必須是字串陣列' })
+    }
+    if (
+      typeof operation === 'string' &&
+      JSON.stringify(paramsRaw).length > 16_000
+    ) {
+      errors.push({ field: 'params', message: 'params 過大' })
+    }
+  }
+  if (errors.length > 0 || !sourcePath) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      sourcePath,
+      operation: operation as AnalysisFoundationOperation,
+      params: { ...(paramsRaw as Record<string, unknown>) }
+    }
+  }
+}
+
 export function validateAnalysisRunManifest(raw: unknown): AnalysisValidation<AnalysisRunManifest> {
   if (!isAnalysisRecord(raw)) return { ok: false, errors: [{ field: '', message: 'Manifest 必須是物件' }] }
   const errors: AnalysisFieldError[] = []
@@ -731,7 +985,7 @@ export function validateAnalysisRunManifest(raw: unknown): AnalysisValidation<An
     }
   }
   if (!isSha256Hex(raw.recipe_sha256)) errors.push({ field: 'recipe_sha256', message: 'recipe_sha256 無效' })
-  if (raw.operator_catalog_version !== ANALYSIS_OPERATOR_CATALOG_VERSION) {
+  if (raw.operator_catalog_version !== ANALYSIS_OPERATOR_CATALOG_VERSION && raw.operator_catalog_version !== ANALYSIS_OPERATOR_CATALOG_VERSION_V2) {
     errors.push({ field: 'operator_catalog_version', message: 'operator_catalog_version 不符' })
   }
   const recipeCheck = validateAnalysisRecipeShape(raw.recipe)

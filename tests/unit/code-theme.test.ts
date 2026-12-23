@@ -144,4 +144,17 @@ describe('Python syntax tokenizer', () => {
     const plain = highlightSource('a\nb', 'text')
     expect(plain[0]?.tokens).toEqual([{ type: 'plain', value: 'a' }])
   })
+
+  it('highlights C-like review code with comments, keywords, strings and numbers', () => {
+    const lines = highlightSource(
+      "// montage preview\nexport const n = 42\nconst s = 'x'\nfunction f() {}",
+      'typescript'
+    )
+    const tokens = lines.flatMap((line) => line.tokens)
+    expect(tokens.some((token) => token.type === 'comment' && token.value.includes('montage'))).toBe(true)
+    expect(tokens.some((token) => token.type === 'keyword' && token.value === 'export')).toBe(true)
+    expect(tokens.some((token) => token.type === 'string' && token.value === "'x'")).toBe(true)
+    expect(tokens.some((token) => token.type === 'number' && token.value === '42')).toBe(true)
+    expect(tokens.some((token) => token.type === 'function' && token.value === 'f')).toBe(true)
+  })
 })

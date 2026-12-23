@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-dataset-governance-safe-demo. Update Purpose after archive.
+定義 MIA 資料集治理：manifest 與 approval 分離、license 規則與義務、後端 license gate、來源 provenance、受控下載與衍生資料集驗證，以及外部資料集的安全匯入與審查邊界。
 
 ## Requirements
 

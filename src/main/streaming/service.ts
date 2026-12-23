@@ -1,4 +1,16 @@
-import type { EegStreamChunkEvent, EegStreamStatus } from '../../shared/types'
+import type {
+  DspChunkRequest,
+  DspCreateRequest,
+  DspDeleteResult,
+  DspPacketResult,
+  DspSessionResult,
+  EegStreamChunkEvent,
+  EegStreamInferenceChunkRequest,
+  EegStreamInferenceChunkResult,
+  EegStreamInferenceDeleteResult,
+  EegStreamInferenceSession,
+  EegStreamStatus
+} from '../../shared/types'
 import {
   StreamClient,
   StreamClientError,
@@ -205,6 +217,47 @@ export class EegStreamService {
     const status = await this.client.stop()
     this.emitStatus(status)
     return status
+  }
+
+  async createDspSession(request: DspCreateRequest): Promise<DspSessionResult> {
+    const client = await this.ensureClient()
+    return client.createDspSession(request)
+  }
+
+  async processDspChunk(request: DspChunkRequest): Promise<DspPacketResult> {
+    const client = await this.ensureClient()
+    return client.processDspChunk(request)
+  }
+
+  async deleteDspSession(dspSessionId: string): Promise<DspDeleteResult> {
+    if (!this.client) {
+      throw new StreamClientError('STREAM_NOT_ACTIVE', '目前沒有可用的 DSP 工作階段')
+    }
+    return this.client.deleteDspSession(dspSessionId)
+  }
+
+  async createInferenceSession(request: {
+    modelBase64: string
+    contract: Record<string, unknown>
+    normalizationStats?: Record<string, unknown>
+    classNames?: string[]
+    labelSource?: string
+    historySize?: number
+  }): Promise<EegStreamInferenceSession> {
+    const client = await this.ensureClient()
+    return client.createInferenceSession(request)
+  }
+
+  async processInferenceChunk(request: EegStreamInferenceChunkRequest): Promise<EegStreamInferenceChunkResult> {
+    const client = await this.ensureClient()
+    return client.processInferenceChunk(request)
+  }
+
+  async deleteInferenceSession(inferenceSessionId: string): Promise<EegStreamInferenceDeleteResult> {
+    if (!this.client) {
+      throw new StreamClientError('STREAM_NOT_ACTIVE', '目前沒有可用的推論工作階段')
+    }
+    return this.client.deleteInferenceSession(inferenceSessionId)
   }
 
   private handleProcessExit(info: StreamExitInfo): void {

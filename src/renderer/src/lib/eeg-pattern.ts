@@ -1,10 +1,39 @@
 import type {
   EegFileFingerprint,
+  EegPatternEngine,
   EegPatternKind,
   EegPatternMaturity,
   EegPatternProfileId,
   EegPatternSearchResult
 } from '../../../shared/types'
+
+export interface EegPatternEngineOption {
+  id: EegPatternEngine
+  label: string
+  description: string
+}
+
+export const EEG_PATTERN_ENGINES: readonly EegPatternEngineOption[] = [
+  {
+    id: 'heuristic',
+    label: '啟發式基準',
+    description: '內建可解釋特徵與門檻的 heuristic baseline'
+  },
+  {
+    id: 'pytorch',
+    label: 'PyTorch 排序器（實驗性）',
+    description: '以 PyTorch 1D-CNN ranker 重新排序 heuristic 候選，失敗時自動回退 heuristic'
+  }
+]
+
+export const EEG_PATTERN_DEFAULT_ENGINE: EegPatternEngine = 'heuristic'
+
+export function normalizePatternEngine(value: unknown): EegPatternEngine {
+  if (typeof value === 'string' && EEG_PATTERN_ENGINES.some((item) => item.id === value)) {
+    return value as EegPatternEngine
+  }
+  return EEG_PATTERN_DEFAULT_ENGINE
+}
 
 export interface EegPatternProfileOption {
   id: EegPatternProfileId
@@ -57,7 +86,8 @@ export function normalizePatternSensitivity(value: unknown): number {
 export function eegPatternResultMatchesSettings(
   result: EegPatternSearchResult,
   profile: EegPatternProfileId,
-  sensitivity: number
+  sensitivity: number,
+  engine?: EegPatternEngine
 ): boolean {
   const parameters = result.parameters ?? {}
   const rawProfile = parameters.profile
@@ -68,6 +98,12 @@ export function eegPatternResultMatchesSettings(
     typeof rawSensitivity === 'number' && Number.isFinite(rawSensitivity)
       ? normalizePatternSensitivity(rawSensitivity)
       : sensitivity
+  if (
+    engine !== undefined &&
+    normalizePatternEngine(result.engine ?? parameters.engine) !== normalizePatternEngine(engine)
+  ) {
+    return false
+  }
   return (
     resultProfile === normalizePatternProfile(profile) &&
     Math.abs(resultSensitivity - normalizePatternSensitivity(sensitivity)) < 1e-6
@@ -132,6 +168,15 @@ export const EEG_PATTERN_KINDS: readonly EegPatternKind[] = EEG_PATTERN_OPTIONS.
 )
 
 export const EEG_PATTERN_DEFAULT_TOP_N = 50
+export const EEG_PATTERN_TOP_N_STEP = 50
+export const EEG_PATTERN_TOP_N_MAX = 500
+
+export function nextPatternTopN(current: number, totalCount: number): number {
+  const base = Number.isFinite(current) && current > 0 ? Math.trunc(current) : EEG_PATTERN_DEFAULT_TOP_N
+  const target = Math.min(EEG_PATTERN_TOP_N_MAX, base + EEG_PATTERN_TOP_N_STEP)
+  const maxUseful = Number.isFinite(totalCount) && totalCount > 0 ? Math.trunc(totalCount) : target
+  return Math.max(base, Math.min(target, maxUseful))
+}
 
 export function eegPatternFingerprintKey(
   fingerprint: EegFileFingerprint | null | undefined

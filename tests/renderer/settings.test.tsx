@@ -65,14 +65,15 @@ describe('Settings navigation, summary and general form', () => {
   it('shows categories, effective settings side pane and populated general fields', async () => {
     const { main, aside, sidePane } = await openSettings()
     const categories = within(aside).getAllByRole('button')
-    expect(categories).toHaveLength(7)
+    expect(categories).toHaveLength(8)
     expect(categories[0]).toHaveTextContent('一般')
     expect(categories[1]).toHaveTextContent('EEG 引擎')
     expect(categories[2]).toHaveTextContent('遠端後端')
     expect(categories[3]).toHaveTextContent('PyTorch 主題')
     expect(categories[4]).toHaveTextContent('資料集')
     expect(categories[5]).toHaveTextContent('資料來源')
-    expect(categories[6]).toHaveTextContent('關於')
+    expect(categories[6]).toHaveTextContent('外部驗證')
+    expect(categories[7]).toHaveTextContent('關於')
     expect(categories[0]).toHaveAttribute('aria-current', 'page')
 
     // Backend settings summary in the side pane.
@@ -392,5 +393,56 @@ describe('PyTorch syntax theme settings', () => {
     fireEvent.click(within(main).getByRole('button', { name: '匯入 VS Code 主題…' }))
     await waitFor(() => expect(within(main).getByRole('alert')).toHaveTextContent('VS Code 主題 JSON 格式無效'))
     expect(usePyTorchStore.getState().themeId).toBe('vscode-dark-plus')
+  })
+})
+
+describe('Optional local LLM guide settings', () => {
+  it('loads, validates and saves loopback local LLM configuration from Settings', async () => {
+    fns.pytorchGetLocalLlmConfig = async () => ({
+      ok: true as const,
+      data: {
+        enabled: false,
+        endpoint: null,
+        model: null,
+        configured: false,
+        envOverride: false,
+        guidance: '選填本機 LLM 導讀設定；未設定不影響規則 tooltip。'
+      }
+    })
+    const { main } = await openSettings('PyTorch 主題')
+    const section = within(main).getByRole('region', { name: '本機 LLM 導讀設定' })
+    await waitFor(() =>
+      expect(within(section).getByLabelText('本機 LLM endpoint')).toHaveValue('')
+    )
+    expect(section).toHaveTextContent('未設定不影響規則 tooltip')
+    fireEvent.change(within(section).getByLabelText('本機 LLM endpoint'), {
+      target: { value: 'http://127.0.0.1:11434/v1/chat/completions' }
+    })
+    fireEvent.change(within(section).getByLabelText('本機 LLM 模型名稱'), {
+      target: { value: 'qwen2.5:3b' }
+    })
+    fireEvent.click(within(section).getByLabelText('啟用本機 LLM 導讀'))
+    fireEvent.click(within(section).getByRole('button', { name: '儲存本機 LLM 設定' }))
+    await waitFor(() =>
+      expect(mia.api.pytorch.saveLocalLlmConfig).toHaveBeenCalledWith({
+        enabled: true,
+        endpoint: 'http://127.0.0.1:11434/v1/chat/completions',
+        model: 'qwen2.5:3b'
+      })
+    )
+    expect(await within(section).findByText('已儲存本機 LLM 設定。')).toBeInTheDocument()
+
+    // Server-side validation errors are shown and keep the draft for correction.
+    fns.pytorchSaveLocalLlmConfig = async () => ({
+      ok: false as const,
+      error: { code: 'VALIDATION_ERROR', message: '本機 LLM 端點僅允許 loopback' }
+    })
+    fireEvent.click(within(section).getByRole('button', { name: '儲存本機 LLM 設定' }))
+    await waitFor(() =>
+      expect(within(section).getByRole('alert')).toHaveTextContent('本機 LLM 端點僅允許 loopback')
+    )
+    expect(within(section).getByLabelText('本機 LLM endpoint')).toHaveValue(
+      'http://127.0.0.1:11434/v1/chat/completions'
+    )
   })
 })

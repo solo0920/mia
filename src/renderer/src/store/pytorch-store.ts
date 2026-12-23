@@ -1,19 +1,59 @@
 import { create } from 'zustand'
 import { getBuiltinCodeTheme, parseVsCodeTheme, type NormalizedCodeTheme } from '../../../shared/code-theme'
 import type {
+  PyTorchAdaptInput,
+  PyTorchAdaptReport,
+  PyTorchAutomationEvaluationInput,
+  PyTorchAutomationEvaluationReport,
+  PyTorchAutomationHpoInput,
+  PyTorchAutomationPromotionInput,
+  PyTorchAutomationProvenanceInput,
+  PyTorchAutomationProvenanceResult,
+  PyTorchAutomationProvenanceVerifyInput,
+  PyTorchAutomationQualityInput,
+  PyTorchAutomationQualityReport,
+  PyTorchAutomationReloadInput,
+  PyTorchAutomationTriggerInput,
+  PyTorchAutomationVerifyResult,
+  PyTorchBenchmarkReport,
   PyTorchComparisonReport,
+  PyTorchDeploymentActionResult,
   PyTorchEvaluationReport,
+  PyTorchExportReport,
   PyTorchEvaluationRequest,
+  PyTorchExperimentReport,
+  PyTorchExperimentSubmitInput,
+  PyTorchHpoStudy,
+  PyTorchInterpretabilityReport,
+  PyTorchLifecycleCreateInput,
+  PyTorchLifecycleTransitionInput,
+  PyTorchLocalLlmConfig,
+  PyTorchLocalLlmConfigInput,
+  PyTorchLocalLlmGuide,
+  PyTorchModelCard,
+  PyTorchModelLifecycleVersion,
   PyTorchModelOverview,
   PyTorchModelSource,
   PyTorchModelSummary,
+  PyTorchPromotionResult,
+  PyTorchRetrainTriggerReport,
   PyTorchSourceAnalysis,
+  PyTorchThresholdConfirmInput,
+  PyTorchThresholdPolicy,
   PyTorchTrainingJob,
+  PyTorchTrustAuditEvent,
   PyTorchWorkbenchConfig,
   PyTorchWorkbenchContext,
   PyTorchWorkbenchMode
 } from '../../../shared/types'
 import { getMia } from '../lib/mia'
+import {
+  clearTrainingPresetsStorage,
+  loadTrainingPresets,
+  persistTrainingPresets,
+  type PyTorchTrainingPreset,
+  type PyTorchTrainingValues
+} from '../lib/pytorch-workbench'
 
 export const DEFAULT_PYTORCH_THEME_ID = 'vscode-dark-plus'
 
@@ -71,6 +111,55 @@ export interface PyTorchState {
   evaluating: boolean
   evaluationError: string | null
   lastEvaluationId: string | null
+  automationLoading: boolean
+  automationError: string | null
+  automationBusy: string | null
+  automationActionError: string | null
+  lastAutomationEvaluation: PyTorchAutomationEvaluationReport | null
+  lastAutomationHpo: PyTorchHpoStudy | null
+  lastAutomationTrigger: PyTorchRetrainTriggerReport | null
+  lastAutomationPromotion: PyTorchPromotionResult | null
+  lastAutomationDeployment: PyTorchDeploymentActionResult | null
+  lastAutomationProvenance: PyTorchAutomationProvenanceResult | null
+  lastAutomationVerify: PyTorchAutomationVerifyResult | null
+  lastAutomationQuality: PyTorchAutomationQualityReport | null
+  experimentSubmitting: boolean
+  experimentError: string | null
+  lifecycleVersions: PyTorchModelLifecycleVersion[]
+  lifecycleLoading: boolean
+  lifecycleError: string | null
+  lifecycleSaving: boolean
+  interpretabilityReport: PyTorchInterpretabilityReport | null
+  interpretabilityLoading: boolean
+  interpretabilityError: string | null
+  trustPolicy: PyTorchThresholdPolicy | null
+  trustPolicyLoading: boolean
+  trustPolicyError: string | null
+  trustPolicySaving: boolean
+  trustPolicySaveError: string | null
+  modelCards: PyTorchModelCard[]
+  modelCardsError: string | null
+  trustAudit: PyTorchTrustAuditEvent[]
+  trustAuditError: string | null
+  trainingPresets: PyTorchTrainingPreset[]
+  exportingFormat: 'onnx' | 'torchscript' | null
+  exportError: string | null
+  lastExport: PyTorchExportReport | null
+  benchmarking: boolean
+  benchmarkError: string | null
+  lastBenchmark: PyTorchBenchmarkReport | null
+  adapting: boolean
+  adaptError: string | null
+  lastAdaptation: PyTorchAdaptReport | null
+  resumingJobId: string | null
+  resumeError: string | null
+  llmConfig: PyTorchLocalLlmConfig | null
+  llmConfigLoading: boolean
+  llmConfigError: string | null
+  llmConfigSaving: boolean
+  llmGuide: PyTorchLocalLlmGuide | null
+  llmGuideLoading: boolean
+  llmGuideError: string | null
   themeId: string
   importedTheme: NormalizedCodeTheme | null
   themeError: string | null
@@ -90,7 +179,42 @@ export interface PyTorchState {
   ensureWorkbench(silent?: boolean): Promise<void>
   loadWorkbench(silent?: boolean): Promise<void>
   submitTraining(config: PyTorchWorkbenchConfig, notes?: string): Promise<PyTorchTrainingJob | null>
+  submitExperiment(input: PyTorchExperimentSubmitInput): Promise<PyTorchExperimentReport | null>
+  saveTrainingPreset(name: string, values: PyTorchTrainingValues): void
   evaluateModel(input: PyTorchEvaluationRequest): Promise<PyTorchEvaluationReport | null>
+  loadAutomationContext(silent?: boolean): Promise<void>
+  recordAutomationProvenance(
+    input: PyTorchAutomationProvenanceInput
+  ): Promise<PyTorchAutomationProvenanceResult | null>
+  verifyAutomationProvenance(
+    input: PyTorchAutomationProvenanceVerifyInput
+  ): Promise<PyTorchAutomationVerifyResult | null>
+  checkAutomationQuality(input: PyTorchAutomationQualityInput): Promise<PyTorchAutomationQualityReport | null>
+  runAutomationHpo(input: PyTorchAutomationHpoInput): Promise<PyTorchHpoStudy | null>
+  evaluateAutomation(
+    input: PyTorchAutomationEvaluationInput
+  ): Promise<PyTorchAutomationEvaluationReport | null>
+  promoteAutomation(input: PyTorchAutomationPromotionInput): Promise<PyTorchPromotionResult | null>
+  reloadAutomation(input?: PyTorchAutomationReloadInput): Promise<PyTorchDeploymentActionResult | null>
+  rollbackAutomation(input?: PyTorchAutomationReloadInput): Promise<PyTorchDeploymentActionResult | null>
+  checkAutomationTriggers(input: PyTorchAutomationTriggerInput): Promise<PyTorchRetrainTriggerReport | null>
+  runInterpretability(jobId: string): Promise<PyTorchInterpretabilityReport | null>
+  loadModelTrustGovernance(silent?: boolean): Promise<void>
+  confirmModelTrustPolicy(input: PyTorchThresholdConfirmInput): Promise<boolean>
+  loadModelLifecycle(silent?: boolean): Promise<void>
+  createModelLifecycleVersion(input: PyTorchLifecycleCreateInput): Promise<PyTorchModelLifecycleVersion | null>
+  transitionModelLifecycleVersion(
+    modelVersionId: string,
+    input: PyTorchLifecycleTransitionInput
+  ): Promise<PyTorchModelLifecycleVersion | null>
+  resumeTraining(jobId: string): Promise<PyTorchTrainingJob | null>
+  exportModel(jobId: string, format: 'onnx' | 'torchscript'): Promise<PyTorchExportReport | null>
+  benchmarkModel(jobId: string, input?: { iterations?: number; warmup?: number; batchSize?: number }): Promise<PyTorchBenchmarkReport | null>
+  adaptModel(jobId: string, input: PyTorchAdaptInput): Promise<PyTorchAdaptReport | null>
+  loadLocalLlmConfig(silent?: boolean): Promise<void>
+  saveLocalLlmConfig(input: PyTorchLocalLlmConfigInput): Promise<PyTorchLocalLlmConfig | null>
+  explainBlock(modelId: string, blockId: string, sourceSha256?: string): Promise<PyTorchLocalLlmGuide | null>
+  clearLlmGuide(): void
   setTheme(themeId: string): void
   importVsCodeTheme(): Promise<void>
 }
@@ -142,6 +266,55 @@ export const usePyTorchStore = create<PyTorchState>((set, get) => ({
   evaluating: false,
   evaluationError: null,
   lastEvaluationId: null,
+  automationLoading: false,
+  automationError: null,
+  automationBusy: null,
+  automationActionError: null,
+  lastAutomationEvaluation: null,
+  lastAutomationHpo: null,
+  lastAutomationTrigger: null,
+  lastAutomationPromotion: null,
+  lastAutomationDeployment: null,
+  lastAutomationProvenance: null,
+  lastAutomationVerify: null,
+  lastAutomationQuality: null,
+  experimentSubmitting: false,
+  experimentError: null,
+  lifecycleVersions: [],
+  lifecycleLoading: false,
+  lifecycleError: null,
+  lifecycleSaving: false,
+  interpretabilityReport: null,
+  interpretabilityLoading: false,
+  interpretabilityError: null,
+  trustPolicy: null,
+  trustPolicyLoading: false,
+  trustPolicyError: null,
+  trustPolicySaving: false,
+  trustPolicySaveError: null,
+  modelCards: [],
+  modelCardsError: null,
+  trustAudit: [],
+  trustAuditError: null,
+  trainingPresets: loadTrainingPresets(),
+  exportingFormat: null,
+  exportError: null,
+  lastExport: null,
+  benchmarking: false,
+  benchmarkError: null,
+  lastBenchmark: null,
+  adapting: false,
+  adaptError: null,
+  lastAdaptation: null,
+  resumingJobId: null,
+  resumeError: null,
+  llmConfig: null,
+  llmConfigLoading: false,
+  llmConfigError: null,
+  llmConfigSaving: false,
+  llmGuide: null,
+  llmGuideLoading: false,
+  llmGuideError: null,
   themeId: DEFAULT_PYTORCH_THEME_ID,
   importedTheme: null,
   themeError: null,
@@ -505,6 +678,61 @@ export const usePyTorchStore = create<PyTorchState>((set, get) => ({
     }
   },
 
+  async submitExperiment(input) {
+    if (get().experimentSubmitting) return null
+    set({ experimentSubmitting: true, experimentError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ experimentSubmitting: false, experimentError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.submitExperiment(input)
+      if (!res.ok) {
+        set({ experimentSubmitting: false, experimentError: res.error.message })
+        return null
+      }
+      const experiment = res.data
+      const base = get().workbench
+      if (base) {
+        set({
+          experimentSubmitting: false,
+          experimentError: null,
+          workbench: {
+            ...base,
+            experiments: [
+              experiment,
+              ...(base.experiments ?? []).filter((item) => item.id !== experiment.id)
+            ]
+          }
+        })
+      } else {
+        set({ experimentSubmitting: false, experimentError: null })
+      }
+      await get().loadWorkbench(true)
+      return experiment
+    } catch (err) {
+      set({
+        experimentSubmitting: false,
+        experimentError: err instanceof Error && err.message ? err.message : '無法建立研究實驗'
+      })
+      return null
+    }
+  },
+
+  saveTrainingPreset(name, values) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const savedAt = new Date().toISOString()
+    const current = get().trainingPresets
+    const exists = current.some((item) => item.name === trimmed)
+    const next = exists
+      ? current.map((item) => (item.name === trimmed ? { ...item, values: { ...values }, savedAt } : item))
+      : [...current, { name: trimmed, values: { ...values }, savedAt }]
+    persistTrainingPresets(next)
+    set({ trainingPresets: next })
+  },
+
   async evaluateModel(input) {
     if (get().evaluating) return null
     set({ evaluating: true, evaluationError: null, lastEvaluationId: null })
@@ -529,6 +757,649 @@ export const usePyTorchStore = create<PyTorchState>((set, get) => ({
       })
       return null
     }
+  },
+
+  async loadAutomationContext(silent = false) {
+    const current = get()
+    if (current.automationLoading && silent) return
+    set({
+      automationLoading: !silent || !current.workbench?.automation,
+      automationError: null
+    })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationLoading: false, automationError: 'PyTorch 模型服務尚未啟用' })
+      return
+    }
+    try {
+      const res = await mia.pytorch.automationContext()
+      if (!res.ok) {
+        set({ automationLoading: false, automationError: res.error.message })
+        return
+      }
+      const base = get().workbench
+      set({
+        automationLoading: false,
+        automationError: null,
+        ...(base ? { workbench: { ...base, automation: res.data, automationError: null } } : {})
+      })
+    } catch (err) {
+      set({
+        automationLoading: false,
+        automationError: err instanceof Error && err.message ? err.message : '無法取得自動化治理狀態'
+      })
+    }
+  },
+
+  async recordAutomationProvenance(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'provenance', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.recordAutomationProvenance(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({
+        automationBusy: null,
+        automationActionError: null,
+        lastAutomationProvenance: res.data
+      })
+      await get().loadAutomationContext(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法記錄資料 provenance'
+      })
+      return null
+    }
+  },
+
+  async verifyAutomationProvenance(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'verify', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.verifyAutomationProvenance(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationVerify: res.data })
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法驗證資料 provenance'
+      })
+      return null
+    }
+  },
+
+  async checkAutomationQuality(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'quality', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.checkAutomationQuality(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationQuality: res.data })
+      await get().loadAutomationContext(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法檢查資料品質'
+      })
+      return null
+    }
+  },
+
+  async runAutomationHpo(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'hpo', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.runAutomationHpo(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationHpo: res.data })
+      await get().loadAutomationContext(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法執行 HPO'
+      })
+      return null
+    }
+  },
+
+  async evaluateAutomation(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'evaluate', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.evaluateAutomation(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationEvaluation: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法執行自動化評測'
+      })
+      return null
+    }
+  },
+
+  async promoteAutomation(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'promote', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.promoteAutomation(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationPromotion: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法執行 Champion 晉升'
+      })
+      return null
+    }
+  },
+
+  async reloadAutomation(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'reload', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.reloadAutomation(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationDeployment: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法安全 reload 模型'
+      })
+      return null
+    }
+  },
+
+  async rollbackAutomation(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'rollback', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.rollbackAutomation(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationDeployment: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法 rollback 模型'
+      })
+      return null
+    }
+  },
+
+  async checkAutomationTriggers(input) {
+    if (get().automationBusy) return null
+    set({ automationBusy: 'triggers', automationActionError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ automationBusy: null, automationActionError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.checkAutomationTriggers(input)
+      if (!res.ok) {
+        set({ automationBusy: null, automationActionError: res.error.message })
+        return null
+      }
+      set({ automationBusy: null, automationActionError: null, lastAutomationTrigger: res.data })
+      await get().loadAutomationContext(true)
+      return res.data
+    } catch (err) {
+      set({
+        automationBusy: null,
+        automationActionError: err instanceof Error && err.message ? err.message : '無法檢查重訓觸發條件'
+      })
+      return null
+    }
+  },
+
+  async runInterpretability(jobId) {
+    if (get().interpretabilityLoading) return null
+    set({ interpretabilityLoading: true, interpretabilityError: null, interpretabilityReport: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ interpretabilityLoading: false, interpretabilityError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.interpretabilityForJob(jobId)
+      if (!res.ok) {
+        set({ interpretabilityLoading: false, interpretabilityError: res.error.message })
+        return null
+      }
+      set({ interpretabilityLoading: false, interpretabilityError: null, interpretabilityReport: res.data })
+      return res.data
+    } catch (err) {
+      set({
+        interpretabilityLoading: false,
+        interpretabilityError: err instanceof Error && err.message ? err.message : '無法產生可解釋性報告'
+      })
+      return null
+    }
+  },
+
+  async loadModelTrustGovernance(silent = false) {
+    if (get().trustPolicyLoading) return
+    const mia = getMia()
+    if (!mia) {
+      set({
+        trustPolicyLoading: false,
+        trustPolicyError: 'PyTorch 模型服務尚未啟用',
+        modelCardsError: 'PyTorch 模型服務尚未啟用',
+        trustAuditError: 'PyTorch 模型服務尚未啟用'
+      })
+      return
+    }
+    set({
+      trustPolicyLoading: !silent || get().trustPolicy === null,
+      trustPolicyError: null,
+      modelCardsError: null,
+      trustAuditError: null
+    })
+    try {
+      const [policyRes, cardsRes, auditRes] = await Promise.all([
+        mia.pytorch.modelTrustPolicy(),
+        mia.pytorch.modelCards(),
+        mia.pytorch.modelTrustAudit(20)
+      ])
+      set((state) => ({
+        trustPolicyLoading: false,
+        trustPolicy: policyRes.ok ? policyRes.data : state.trustPolicy,
+        trustPolicyError: policyRes.ok ? null : policyRes.error.message,
+        modelCards: cardsRes.ok ? cardsRes.data : state.modelCards,
+        modelCardsError: cardsRes.ok ? null : cardsRes.error.message,
+        trustAudit: auditRes.ok ? auditRes.data : state.trustAudit,
+        trustAuditError: auditRes.ok ? null : auditRes.error.message
+      }))
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : '無法載入 A1 治理狀態'
+      set({
+        trustPolicyLoading: false,
+        trustPolicyError: message,
+        modelCardsError: message,
+        trustAuditError: message
+      })
+    }
+  },
+
+  async confirmModelTrustPolicy(input) {
+    if (get().trustPolicySaving) return false
+    const mia = getMia()
+    if (!mia) {
+      set({ trustPolicySaveError: 'PyTorch 模型服務尚未啟用' })
+      return false
+    }
+    set({ trustPolicySaving: true, trustPolicySaveError: null })
+    try {
+      const res = await mia.pytorch.confirmModelTrustPolicy(input)
+      if (!res.ok) {
+        set({ trustPolicySaving: false, trustPolicySaveError: res.error.message })
+        return false
+      }
+      set({
+        trustPolicySaving: false,
+        trustPolicySaveError: null,
+        trustPolicy: res.data,
+        trustPolicyError: null
+      })
+      await get().loadModelTrustGovernance(true)
+      return true
+    } catch (err) {
+      set({
+        trustPolicySaving: false,
+        trustPolicySaveError: err instanceof Error && err.message ? err.message : '無法確認門檻政策'
+      })
+      return false
+    }
+  },
+
+  async loadModelLifecycle(silent = false) {
+    if (get().lifecycleLoading) return
+    const mia = getMia()
+    if (!mia) {
+      set({
+        lifecycleLoading: false,
+        lifecycleError: 'PyTorch 模型服務尚未啟用'
+      })
+      return
+    }
+    set({ lifecycleLoading: !silent || get().lifecycleVersions.length === 0, lifecycleError: null })
+    try {
+      const res = await mia.pytorch.modelLifecycleVersions()
+      if (!res.ok) {
+        set({ lifecycleLoading: false, lifecycleError: res.error.message })
+        return
+      }
+      set({ lifecycleLoading: false, lifecycleError: null, lifecycleVersions: res.data })
+    } catch (err) {
+      set({
+        lifecycleLoading: false,
+        lifecycleError: err instanceof Error && err.message ? err.message : '無法載入模型生命週期'
+      })
+    }
+  },
+
+  async createModelLifecycleVersion(input) {
+    if (get().lifecycleSaving) return null
+    set({ lifecycleSaving: true, lifecycleError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ lifecycleSaving: false, lifecycleError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.createModelLifecycleVersion(input)
+      if (!res.ok) {
+        set({ lifecycleSaving: false, lifecycleError: res.error.message })
+        return null
+      }
+      const version = res.data
+      set((state) => ({
+        lifecycleSaving: false,
+        lifecycleError: null,
+        lifecycleVersions: [
+          version,
+          ...state.lifecycleVersions.filter((item) => item.model_version_id !== version.model_version_id)
+        ]
+      }))
+      void get().loadModelTrustGovernance(true)
+      return version
+    } catch (err) {
+      set({
+        lifecycleSaving: false,
+        lifecycleError: err instanceof Error && err.message ? err.message : '無法建立候選模型版本'
+      })
+      return null
+    }
+  },
+
+  async transitionModelLifecycleVersion(modelVersionId, input) {
+    if (get().lifecycleSaving) return null
+    set({ lifecycleSaving: true, lifecycleError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ lifecycleSaving: false, lifecycleError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.transitionModelLifecycleVersion(modelVersionId, input)
+      if (!res.ok) {
+        set({ lifecycleSaving: false, lifecycleError: res.error.message })
+        return null
+      }
+      const version = res.data
+      set((state) => ({
+        lifecycleSaving: false,
+        lifecycleError: null,
+        lifecycleVersions: state.lifecycleVersions.map((item) =>
+          item.model_version_id === version.model_version_id ? version : item
+        )
+      }))
+      void get().loadModelTrustGovernance(true)
+      return version
+    } catch (err) {
+      set({
+        lifecycleSaving: false,
+        lifecycleError: err instanceof Error && err.message ? err.message : '無法轉換模型版本狀態'
+      })
+      return null
+    }
+  },
+
+  async resumeTraining(jobId) {
+    if (get().resumingJobId) return null
+    set({ resumingJobId: jobId, resumeError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ resumingJobId: null, resumeError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.resumeTraining(jobId)
+      if (!res.ok) {
+        set({ resumingJobId: null, resumeError: res.error.message })
+        return null
+      }
+      set({ resumingJobId: null, resumeError: null })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        resumingJobId: null,
+        resumeError: err instanceof Error && err.message ? err.message : '無法從 checkpoint 續訓'
+      })
+      return null
+    }
+  },
+
+  async exportModel(jobId, format) {
+    if (get().exportingFormat) return null
+    set({ exportingFormat: format, exportError: null, lastExport: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ exportingFormat: null, exportError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.exportModel(jobId, { format, atol: 1e-3 })
+      if (!res.ok) {
+        set({ exportingFormat: null, exportError: res.error.message })
+        return null
+      }
+      set({ exportingFormat: null, exportError: null, lastExport: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        exportingFormat: null,
+        exportError: err instanceof Error && err.message ? err.message : '模型匯出失敗'
+      })
+      return null
+    }
+  },
+
+  async benchmarkModel(jobId, input) {
+    if (get().benchmarking) return null
+    set({ benchmarking: true, benchmarkError: null, lastBenchmark: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ benchmarking: false, benchmarkError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.benchmarkModel(jobId, input)
+      if (!res.ok) {
+        set({ benchmarking: false, benchmarkError: res.error.message })
+        return null
+      }
+      set({ benchmarking: false, benchmarkError: null, lastBenchmark: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        benchmarking: false,
+        benchmarkError: err instanceof Error && err.message ? err.message : '效能量測失敗'
+      })
+      return null
+    }
+  },
+
+  async adaptModel(jobId, input) {
+    if (get().adapting) return null
+    set({ adapting: true, adaptError: null, lastAdaptation: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ adapting: false, adaptError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.adaptModel(jobId, input)
+      if (!res.ok) {
+        set({ adapting: false, adaptError: res.error.message })
+        return null
+      }
+      set({ adapting: false, adaptError: null, lastAdaptation: res.data })
+      await get().loadWorkbench(true)
+      return res.data
+    } catch (err) {
+      set({
+        adapting: false,
+        adaptError: err instanceof Error && err.message ? err.message : '跨受試者校準失敗'
+      })
+      return null
+    }
+  },
+
+  async loadLocalLlmConfig(silent = false) {
+    if (get().llmConfigLoading) return
+    const mia = getMia()
+    if (!mia) {
+      set({ llmConfigError: 'PyTorch 模型服務尚未啟用' })
+      return
+    }
+    set({ llmConfigLoading: !silent || get().llmConfig === null, llmConfigError: null })
+    try {
+      const res = await mia.pytorch.getLocalLlmConfig()
+      if (!res.ok) {
+        set({ llmConfigLoading: false, llmConfigError: res.error.message })
+        return
+      }
+      set({ llmConfigLoading: false, llmConfigError: null, llmConfig: res.data })
+    } catch (err) {
+      set({
+        llmConfigLoading: false,
+        llmConfigError: err instanceof Error && err.message ? err.message : '無法載入本機 LLM 設定'
+      })
+    }
+  },
+
+  async saveLocalLlmConfig(input) {
+    if (get().llmConfigSaving) return null
+    set({ llmConfigSaving: true, llmConfigError: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ llmConfigSaving: false, llmConfigError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.saveLocalLlmConfig(input)
+      if (!res.ok) {
+        set({ llmConfigSaving: false, llmConfigError: res.error.message })
+        return null
+      }
+      set({ llmConfigSaving: false, llmConfigError: null, llmConfig: res.data })
+      return res.data
+    } catch (err) {
+      set({
+        llmConfigSaving: false,
+        llmConfigError: err instanceof Error && err.message ? err.message : '無法儲存本機 LLM 設定'
+      })
+      return null
+    }
+  },
+
+  async explainBlock(modelId, blockId, sourceSha256) {
+    if (get().llmGuideLoading) return null
+    set({ llmGuideLoading: true, llmGuideError: null, llmGuide: null })
+    const mia = getMia()
+    if (!mia) {
+      set({ llmGuideLoading: false, llmGuideError: 'PyTorch 模型服務尚未啟用' })
+      return null
+    }
+    try {
+      const res = await mia.pytorch.explainBlock(modelId, blockId, sourceSha256)
+      if (!res.ok) {
+        set({ llmGuideLoading: false, llmGuideError: res.error.message })
+        return null
+      }
+      set({ llmGuideLoading: false, llmGuideError: null, llmGuide: res.data })
+      return res.data
+    } catch (err) {
+      set({
+        llmGuideLoading: false,
+        llmGuideError: err instanceof Error && err.message ? err.message : '本機 LLM 導讀失敗'
+      })
+      return null
+    }
+  },
+
+  clearLlmGuide() {
+    set({ llmGuide: null, llmGuideError: null })
   },
 
   setTheme(themeId) {
@@ -575,6 +1446,7 @@ export const usePyTorchStore = create<PyTorchState>((set, get) => ({
 }))
 
 export function resetPyTorchStoreForTests(): void {
+  clearTrainingPresetsStorage()
   usePyTorchStore.setState({
     overview: null,
     loading: false,
@@ -602,6 +1474,55 @@ export function resetPyTorchStoreForTests(): void {
     evaluating: false,
     evaluationError: null,
     lastEvaluationId: null,
+    automationLoading: false,
+    automationError: null,
+    automationBusy: null,
+    automationActionError: null,
+    lastAutomationEvaluation: null,
+    lastAutomationHpo: null,
+    lastAutomationTrigger: null,
+    lastAutomationPromotion: null,
+    lastAutomationDeployment: null,
+    lastAutomationProvenance: null,
+    lastAutomationVerify: null,
+    lastAutomationQuality: null,
+    experimentSubmitting: false,
+    experimentError: null,
+    lifecycleVersions: [],
+    lifecycleLoading: false,
+    lifecycleError: null,
+    lifecycleSaving: false,
+    interpretabilityReport: null,
+    interpretabilityLoading: false,
+    interpretabilityError: null,
+    trustPolicy: null,
+    trustPolicyLoading: false,
+    trustPolicyError: null,
+    trustPolicySaving: false,
+    trustPolicySaveError: null,
+    modelCards: [],
+    modelCardsError: null,
+    trustAudit: [],
+    trustAuditError: null,
+    trainingPresets: [],
+    exportingFormat: null,
+    exportError: null,
+    lastExport: null,
+    benchmarking: false,
+    benchmarkError: null,
+    lastBenchmark: null,
+    adapting: false,
+    adaptError: null,
+    lastAdaptation: null,
+    resumingJobId: null,
+    resumeError: null,
+    llmConfig: null,
+    llmConfigLoading: false,
+    llmConfigError: null,
+    llmConfigSaving: false,
+    llmGuide: null,
+    llmGuideLoading: false,
+    llmGuideError: null,
     themeId: DEFAULT_PYTORCH_THEME_ID,
     importedTheme: null,
     themeError: null

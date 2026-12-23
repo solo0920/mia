@@ -7,6 +7,13 @@ files:
   - out/**/*
   - package.json
 extraResources:
+  - from: build/bundled-python
+    to: python
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+      - "!**/.DS_Store"
   - from: backend/eeg_service.py
     to: backend/eeg_service.py
   - from: backend/requirements.txt
@@ -19,6 +26,24 @@ extraResources:
       - "!**/*.pyc"
   - from: backend/eeg_analysis
     to: backend/eeg_analysis
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/eeg_offline_foundation
+    to: backend/eeg_offline_foundation
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/denoising
+    to: backend/denoising
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: backend/preprocessing_contract
+    to: backend/preprocessing_contract
     filter:
       - "**/*"
       - "!**/__pycache__/**"

@@ -191,7 +191,13 @@ export function validateWorkerMessage(raw: unknown): { ok: true; message: Analys
     }
   }
   if (raw.type === 'result') {
-    if ((raw.kind !== 'run' && raw.kind !== 'preview') || !isAnalysisRecord(raw.result)) {
+    if (
+      (raw.kind !== 'run' &&
+        raw.kind !== 'preview' &&
+        raw.kind !== 'foundation' &&
+        raw.kind !== 'external_validation') ||
+      !isAnalysisRecord(raw.result)
+    ) {
       return { ok: false, error: { code: 'WORKER_PROTOCOL_ERROR', message: 'worker result 訊息無效' } }
     }
     return {

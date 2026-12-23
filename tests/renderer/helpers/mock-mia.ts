@@ -5,6 +5,8 @@ import { analyzePyTorchSource } from '../../../src/shared/pytorch-analysis'
 import type {
   AnalysisCancelJobResult,
   AnalysisExportResult,
+  AnalysisFoundationRequest,
+  AnalysisFoundationToolResult,
   AnalysisJob,
   AnalysisJobEvent,
   AnalysisLoadedResult,
@@ -13,6 +15,8 @@ import type {
   AnalysisRunDetail,
   AnalysisRunSummary,
   AnalysisRuntimeStatus,
+  AnalysisSaveReportInput,
+  AnalysisSaveReportResult,
   AnalysisStartJobRequest,
   AccountState,
   AccountUser,
@@ -34,6 +38,8 @@ import type {
   EegFileFingerprint,
   EegFileFingerprintResult,
   EegMetadata,
+  EegPatternArtifactRequest,
+  EegPatternArtifactResult,
   EegPatternCancelResult,
   EegPatternCandidate,
   EegPatternEvent,
@@ -45,11 +51,28 @@ import type {
   EegSignalRequest,
   EegSignalResult,
   EegStreamChunkEvent,
+  EegStreamInferenceChunkRequest,
+  EegStreamInferenceChunkResult,
+  EegStreamInferenceCreateInput,
+  EegStreamInferenceDeleteResult,
+  EegStreamInferenceSession,
   EegStreamStatus,
+  ExternalValidationReport,
+  ExternalValidationSelection,
+  DspChunkRequest,
+  DspCreateRequest,
+  DspDeleteResult,
+  DspPacketResult,
+  DspSessionResult,
+  DeploymentParquetRecordResult,
+  DeploymentParquetRecordRequest,
   EngineStatus,
   ImportedCodeTheme,
   MenuAction,
   MiaApi,
+  OpenSpecAcceptanceRecordDetail,
+  OpenSpecAcceptanceRecordSummary,
+  OpenSpecAcceptanceRecordsOverview,
   PacsConnectionStatus,
   PacsInstance,
   PacsInstanceRef,
@@ -63,18 +86,54 @@ import type {
   PacsStudy,
   PacsTransferProgress,
   PyTorchAcceptanceDataset,
+  PyTorchAdaptInput,
+  PyTorchAdaptReport,
+  PyTorchAutomationContext,
+  PyTorchAutomationEvaluationInput,
+  PyTorchAutomationEvaluationReport,
+  PyTorchAutomationHoldoutLock,
+  PyTorchAutomationHpoInput,
+  PyTorchAutomationPromotionInput,
+  PyTorchAutomationProvenanceInput,
+  PyTorchAutomationProvenanceResult,
+  PyTorchAutomationProvenanceVerifyInput,
+  PyTorchAutomationQualityInput,
+  PyTorchAutomationQualityReport,
+  PyTorchAutomationReloadInput,
+  PyTorchAutomationTriggerInput,
+  PyTorchAutomationVerifyResult,
+  PyTorchBenchmarkReport,
   PyTorchComparisonReport,
+  PyTorchDeploymentActionResult,
   PyTorchEvaluationReport,
+  PyTorchExportReport,
   PyTorchEvaluationRequest,
+  PyTorchExperimentReport,
+  PyTorchExperimentSubmitInput,
+  PyTorchHpoStudy,
+  PyTorchInterpretabilityReport,
+  PyTorchLifecycleCreateInput,
+  PyTorchLifecycleTransitionInput,
+  PyTorchLocalLlmConfig,
+  PyTorchLocalLlmConfigInput,
+  PyTorchLocalLlmGuide,
+  PyTorchModelLifecycleVersion,
   PyTorchModelOverview,
+  PyTorchModelCard,
   PyTorchModelRecord,
   PyTorchModelSource,
   PyTorchModelSummary,
+  PyTorchPromotionRecord,
+  PyTorchPromotionResult,
+  PyTorchRetrainTriggerReport,
   PyTorchSaveSourceInput,
   PyTorchSaveSourceResult,
   PyTorchSourceAnalysis,
   PyTorchTrainingJob,
   PyTorchTrainingSubmitInput,
+  PyTorchThresholdConfirmInput,
+  PyTorchThresholdPolicy,
+  PyTorchTrustAuditEvent,
   PyTorchWorkbenchConfig,
   PyTorchWorkbenchContext,
   RecentItem,
@@ -539,6 +598,116 @@ export function sampleAcceptanceDataset(
   }
 }
 
+export function sampleAcceptanceRecordSummary(
+  overrides: Partial<OpenSpecAcceptanceRecordSummary> = {}
+): OpenSpecAcceptanceRecordSummary {
+  const change = overrides.change ?? 'add-demo'
+  return {
+    change,
+    workspacePath: `openspec/changes/${change}`,
+    title: change,
+    summary: '示範驗收記錄備份。',
+    archivedPath: null,
+    archivedAt: null,
+    updatedAt: '2026-12-20T12:00:00.000Z',
+    acceptedItems: 1,
+    totalItems: 2,
+    allItemsAccepted: false,
+    acceptedCount: 0,
+    totalDocuments: 0,
+    allDocumentsAccepted: false,
+    manualAcceptancePassed: false,
+    completedTasks: 1,
+    totalTasks: 3,
+    recordCount: 2,
+    ...overrides
+  }
+}
+
+export function sampleAcceptanceRecordDetail(
+  overrides: Partial<OpenSpecAcceptanceRecordDetail> = {}
+): OpenSpecAcceptanceRecordDetail {
+  const change = overrides.change ?? 'add-demo'
+  return {
+    change,
+    workspacePath: `openspec/changes/${change}`,
+    title: change,
+    summary: '示範驗收記錄備份。',
+    archivedPath: null,
+    archivedAt: null,
+    updatedAt: '2026-12-20T12:00:00.000Z',
+    acceptanceTask: { line: 4, checked: false, text: '6.1 [使用者驗收] 人工驗收' },
+    items: [
+      {
+        label: '程式碼項目',
+        path: 'src/demo.ts',
+        symbol: 'demoItem',
+        note: '檢查程式碼內容',
+        accepted: true,
+        acceptedAt: '2026-12-20T11:00:00.000Z',
+        acceptanceNote: '最新註記',
+        acceptanceNoteUpdatedAt: '2026-12-20T11:30:00.000Z',
+        content: {
+          path: 'src/demo.ts',
+          name: 'demo.ts',
+          kind: 'source',
+          content: 'export const demo = true',
+          sizeBytes: 24,
+          lineCount: 1
+        }
+      },
+      {
+        label: '尚未驗收項目',
+        path: 'src/pending.ts',
+        accepted: false,
+        acceptedAt: null
+      }
+    ],
+    documents: [],
+    acceptedItems: 1,
+    totalItems: 2,
+    allItemsAccepted: false,
+    acceptedCount: 0,
+    totalDocuments: 0,
+    allDocumentsAccepted: false,
+    manualAcceptancePassed: false,
+    completedTasks: 1,
+    totalTasks: 3,
+    validateValid: true,
+    validationMessage: '',
+    archiveReady: false,
+    archiveBlocked: true,
+    archiveBlockers: ['尚有 1/2 項驗收項目未通過'],
+    history: [
+      {
+        kind: 'item',
+        change,
+        path: 'src/demo.ts',
+        label: '程式碼項目',
+        accepted: true,
+        at: '2026-12-20T12:00:00.000Z',
+        index: 0,
+        taskKey: '6.1',
+        note: '最新註記'
+      }
+    ],
+    ...overrides
+  }
+}
+
+export function sampleAcceptanceRecordsOverview(
+  records: OpenSpecAcceptanceRecordSummary[] = [sampleAcceptanceRecordSummary()],
+  overrides: Partial<OpenSpecAcceptanceRecordsOverview> = {}
+): OpenSpecAcceptanceRecordsOverview {
+  return {
+    workspaceRoot: '/tmp/mia',
+    workspaceFound: true,
+    records,
+    generatedAt: '2026-12-20T12:10:00.000Z',
+    ...overrides
+  }
+}
+
 export function sampleTrainingJob(overrides: Partial<PyTorchTrainingJob> = {}): PyTorchTrainingJob {
   const config = overrides.config ?? sampleWorkbenchConfig()
   return {
@@ -666,6 +835,365 @@ export function sampleComparisonReport(
   }
 }
 
+export function sampleInterpretabilityReport(jobId = 'PTJOB-0001'): PyTorchInterpretabilityReport {
+  return {
+    report_version: 'a2-report-1',
+    generated_at: '2026-12-23T00:00:00Z',
+    report_sha256: 'f'.repeat(64),
+    job_id: jobId,
+    model: {
+      model_id: 'eegnet',
+      version: '0.3.0',
+      checkpoint_sha256: '1'.repeat(64),
+      contract_sha256: '2'.repeat(64)
+    },
+    channel_names: ['Fz', 'Cz', 'Pz'],
+    positions_2d: [
+      [0, 0.8],
+      [0, 0],
+      [0, -0.8]
+    ],
+    coordinate_sha256: '3'.repeat(64),
+    research_disclaimer: '研究／模型設計參考，非臨床診斷；單一圖形不構成臨床結論。',
+    read_only: true,
+    topomap: {
+      grid_x: [0, 1],
+      grid_y: [0, 1],
+      filters: [
+        { index: 0, min: -0.5, max: 1, peak_channel: 'Cz', peak_value: 1, values: [[0, 0.5], [0.5, 1]] },
+        { index: 1, min: -1, max: 0.5, peak_channel: 'Fz', peak_value: -0.8, values: [[-1, 0], [0, 0.5]] }
+      ],
+      research_note: '空間濾波器權重圖非因果定位，僅供研究除錯與人工判讀；非臨床診斷。'
+    },
+    haufe: {
+      patterns: [
+        [0, 1, 0],
+        [-0.5, 0, 0.5]
+      ],
+      pattern_sha256: '4'.repeat(64),
+      research_note: '活化模式僅供研究判讀；不代表因果或臨床定位；非臨床診斷。'
+    },
+    spatial_filter_key: 'block2.weight',
+    filter_count: 2
+  }
+}
+
+export function sampleExperimentReport(
+  overrides: Partial<PyTorchExperimentReport> = {}
+): PyTorchExperimentReport {
+  const kind = overrides.kind ?? 'multi_seed'
+  const seeds = overrides.seeds ?? [42, 43]
+  return {
+    id: 'PTEXP-0001',
+    kind,
+    modelId: 'eegnet',
+    modelName: 'EEGNet',
+    version: '0.1.0',
+    sourceSha256: 'b'.repeat(64),
+    entryClass: 'EEGNet',
+    datasetId: 'eegmmidb',
+    datasetVersion: '1.0.0',
+    config: sampleWorkbenchConfig(),
+    seeds,
+    folds: kind === 'k_fold' ? (overrides.folds ?? 2) : null,
+    ablationChannels: kind === 'ablation' ? (overrides.ablationChannels ?? ['Fp1', 'Fp2']) : null,
+    notes: 'experiment test',
+    status: 'completed',
+    trialPlanCount: seeds.length * (kind === 'ablation' ? 2 : kind === 'k_fold' ? 2 : 1),
+    trials: [],
+    summary: {
+      totalTrials: seeds.length,
+      completedTrials: seeds.length,
+      seedCount: seeds.length,
+      variants: {
+        full: {
+          trialCount: seeds.length,
+          completedTrials: seeds.length,
+          seedCount: seeds.length,
+          subjectCount: 2,
+          metrics: {
+            balancedAccuracy: {
+              mean: 0.78,
+              std: 0.03,
+              min: 0.75,
+              max: 0.81,
+              count: seeds.length,
+              ci: {
+                available: true,
+                point: 0.78,
+                low: 0.72,
+                high: 0.84,
+                confidence: 0.95,
+                subject_count: 2
+              }
+            },
+            macroF1: { mean: 0.77, std: 0.02, min: 0.75, max: 0.79, count: seeds.length }
+          },
+          subjects: [
+            { subject: 'S009', balancedAccuracy: 0.8, macroF1: 0.79, trialCount: seeds.length },
+            { subject: 'S010', balancedAccuracy: 0.76, macroF1: 0.75, trialCount: seeds.length }
+          ],
+          ci: { available: true, point: 0.78, low: 0.72, high: 0.84, subject_count: 2 }
+        }
+      },
+      primary: {
+        trialCount: seeds.length,
+        completedTrials: seeds.length,
+        seedCount: seeds.length,
+        subjectCount: 2,
+        metrics: {
+          balancedAccuracy: {
+            mean: 0.78,
+            std: 0.03,
+            min: 0.75,
+            max: 0.81,
+            count: seeds.length,
+            ci: { available: true, point: 0.78, low: 0.72, high: 0.84, subject_count: 2 }
+          }
+        },
+        subjects: [
+          { subject: 'S009', balancedAccuracy: 0.8, macroF1: 0.79, trialCount: seeds.length },
+          { subject: 'S010', balancedAccuracy: 0.76, macroF1: 0.75, trialCount: seeds.length }
+        ],
+        ci: { available: true, point: 0.78, low: 0.72, high: 0.84, subject_count: 2 }
+      },
+      disclaimer: '研究用途，非臨床診斷；多 seed／k-fold／channel ablation 僅為研究診斷。',
+      smallSampleWarning: '受試者少於 5 位或 seed 少於 5 個，僅供流程驗證。',
+      ...(kind === 'k_fold' ? { foldCount: 2 } : {}),
+      ...(kind === 'ablation'
+        ? {
+            ablation: {
+              pairedBySubject: [{ subject: 'S009', full: 0.8, ablated: 0.72, delta: 0.08 }],
+              pairedSubjectCount: 1,
+              meanDelta: 0.08,
+              medianDelta: 0.08,
+              ci: { available: false, reason: 'insufficient_subjects', subject_count: 1 },
+              cohensD: null,
+              interpretation: 'channel ablation 差異僅描述推論時遮蔽指定通道造成的模型輸出變化，不代表因果或臨床效果。'
+            }
+          }
+        : {}),
+      ...overrides.summary
+    },
+    error: null,
+    experimentSha256: 'e'.repeat(64),
+    createdAt: '2026-12-23T02:00:00Z',
+    startedAt: '2026-12-23T02:00:01Z',
+    finishedAt: '2026-12-23T02:01:00Z',
+    ...overrides
+  }
+}
+
+export function sampleLifecycleVersion(
+  overrides: Partial<PyTorchModelLifecycleVersion> = {}
+): PyTorchModelLifecycleVersion {
+  const status = overrides.status ?? 'candidate'
+  const revision = overrides.revision ?? 1
+  return {
+    schema_version: 1,
+    lifecycle_version: 'model-lifecycle-1',
+    model_version_id: 'PTMVER-0001',
+    revision,
+    status,
+    human_review_status: status === 'candidate' ? 'pending' : 'reviewed',
+    model_id: 'eegnet',
+    version: '0.1.0',
+    training_job_id: 'PTJOB-0001',
+    evaluation_id: 'PTEVAL-0001',
+    source_sha256: 'b'.repeat(64),
+    checkpoint_sha256: 'c'.repeat(64),
+    contract_sha256: 'd'.repeat(64),
+    stats_sha256: 'f'.repeat(64),
+    dataset: { dataset_id: 'eegmmidb', version: '1.0.0' },
+    split: { evaluation_split: 'test', job_split: { testSubjects: ['S009', 'S010'] } },
+    metrics: { balancedAccuracy: 0.75, accuracy: 0.75, macroF1: 0.74, cohenKappa: 0.5 },
+    gate_report_id: null,
+    gate_report_sha256: null,
+    gate_status: 'not_executed',
+    model_card_sha256: '1'.repeat(64),
+    lineage: null,
+    created_at: '2026-12-23T03:00:00Z',
+    updated_at: '2026-12-23T03:00:00Z',
+    history: [
+      {
+        revision: 1,
+        from_status: null,
+        status: 'candidate',
+        actor: 'analyst',
+        reason: '建立候選模型版本',
+        timestamp: '2026-12-23T03:00:00Z',
+        gate_status: 'not_executed'
+      }
+    ],
+    non_clinical_disclaimer: '研究用途，非臨床診斷',
+    research_only: true,
+    snapshot_sha256: '2'.repeat(64),
+    ...overrides
+  }
+}
+
+export function sampleAutomationContext(
+  overrides: Partial<PyTorchAutomationContext> = {}
+): PyTorchAutomationContext {
+  return {
+    generatedAt: '2026-12-23T00:00:00Z',
+    provenance: [],
+    provenanceErrors: [],
+    holdouts: [],
+    holdoutLocks: [],
+    quality: null,
+    hpoStudies: [],
+    evaluations: [],
+    gateEvaluations: [],
+    promotions: [],
+    champion: null,
+    challenger: null,
+    deployment: null,
+    triggers: null,
+    ledger: { valid: true, eventCount: 0, headHash: '0'.repeat(64) },
+    gatePolicy: {
+      minBalancedAccuracy: 0.5,
+      requireBaselineWin: true,
+      minMaskedBalancedAccuracy: 0.4,
+      maxNoiseBalancedAccuracy: 0.7,
+      atol: 1e-4,
+      maxP99LatencyMs: 250
+    },
+    errors: [],
+    researchOnly: true,
+    formalA1Gate: 'not_executed',
+    thresholdPolicy: 'provisional',
+    externalValidation: 'blocked',
+    nonClinicalDisclaimer: '研究用途，非臨床診斷；正式 A1 Gate 維持 not_executed。',
+    ...overrides
+  }
+}
+
+export function sampleAutomationEvaluationReport(
+  overrides: Partial<PyTorchAutomationEvaluationReport> = {}
+): PyTorchAutomationEvaluationReport {
+  const id = overrides.id ?? 'PTEVAL-0001'
+  return {
+    id,
+    evaluationId: id,
+    jobId: 'PTJOB-0001',
+    modelId: 'eegnet',
+    modelName: 'EEGNet',
+    version: '0.1.0',
+    datasetId: 'eeg-fixture',
+    datasetVersion: '1.0.0',
+    split: 'golden_holdout',
+    evaluationSplit: 'golden_holdout',
+    status: 'completed',
+    balancedAccuracy: 0.75,
+    accuracy: 0.75,
+    macroF1: 0.74,
+    cohenKappa: 0.5,
+    logLoss: 0.42,
+    subjectSummary: {
+      subjectCount: 2,
+      mean: 0.75,
+      std: 0.05,
+      p10: 0.7,
+      min: 0.7,
+      max: 0.8,
+      worstSubject: 'S004',
+      worstBalancedAccuracy: 0.7
+    },
+    baselineLadder: {
+      fitSplit: 'train',
+      order: ['dummy', 'csp_lda', 'riemann_mdm', 'champion', 'challenger'],
+      entries: [
+        { name: 'dummy', available: true, metrics: { balancedAccuracy: 0.5, logLoss: 0.693 } },
+        { name: 'csp_lda', available: true, metrics: { balancedAccuracy: 0.62, logLoss: 0.55 } },
+        { name: 'champion', available: true, metrics: { balancedAccuracy: 0.75, logLoss: 0.42 } }
+      ],
+      comparisons: {
+        championBeatsDummy: true,
+        championBeatsTraditional: true,
+        traditionalAvailable: true
+      }
+    },
+    pressureTests: {
+      channelMasking: { executed: true, maskedChannels: ['Fp1', 'Fp2'], balancedAccuracy: 0.65 },
+      frequencyNoise: { executed: true, frequenciesHz: [46, 52, 58], balancedAccuracy: 0.5 }
+    },
+    onnx: { parityPassed: true, maxAbsDiff: 0.000001, p99LatencyMs: 1.2, atol: 1e-4 },
+    gateStatus: 'passed',
+    gate: {
+      policy: { minBalancedAccuracy: 0.5, requireBaselineWin: true },
+      checks: [
+        { check_id: 'provenance_binding', status: 'passed', observed: { jobProvenanceSha256: 'a'.repeat(64) } },
+        { check_id: 'holdout_lock', status: 'passed', observed: { holdoutSubjects: ['S004'] } },
+        { check_id: 'primary_metrics', status: 'passed', observed: { balancedAccuracy: 0.75, logLoss: 0.42 } },
+        { check_id: 'baseline_ladder', status: 'passed', observed: { requireBaselineWin: true } },
+        { check_id: 'channel_masking_stress', status: 'passed', observed: { executed: true, balancedAccuracy: 0.65 } },
+        { check_id: 'frequency_stress', status: 'passed', observed: { executed: true, balancedAccuracy: 0.5 } },
+        { check_id: 'onnx_parity', status: 'passed', observed: { maxAbsDiff: 0.000001, atol: 1e-4 } },
+        { check_id: 'p99_latency', status: 'passed', observed: { p99LatencyMs: 1.2, maxP99LatencyMs: 250 } }
+      ],
+      overall: { status: 'passed', passed: true, checkCount: 8, passedCount: 8, failedCount: 0, notExecutedCount: 0 },
+      gateReportSha256: 'b'.repeat(64)
+    },
+    gateReportSha256: 'b'.repeat(64),
+    reportSha256: 'c'.repeat(64),
+    artifact: { artifactId: 'ART-ffffffffffff', format: 'onnx' },
+    createdAt: '2026-12-23T00:00:00Z',
+    finishedAt: '2026-12-23T00:01:00Z',
+    researchOnly: true,
+    formalA1Gate: 'not_executed',
+    thresholdPolicy: 'provisional',
+    externalValidation: 'blocked',
+    nonClinicalDisclaimer: '研究用途，非臨床診斷。',
+    ...overrides
+  }
+}
+
+export function sampleHpoStudy(overrides: Partial<PyTorchHpoStudy> = {}): PyTorchHpoStudy {
+  return {
+    studyId: 'PTHPO-0001',
+    jobId: 'PTJOB-0001',
+    status: 'completed',
+    parameterSpace: { dropout: [0.1, 0.25] },
+    maxTrials: 2,
+    stages: 2,
+    epochsPerStage: [1, 1],
+    trials: [
+      { trialIndex: 1, jobId: 'PTJOB-0002', status: 'completed', objective: 0.72, rank: 1, params: { dropout: 0.1 } },
+      { trialIndex: 2, jobId: 'PTJOB-0003', status: 'pruned', objective: 0.55, rank: 2, params: { dropout: 0.25 } }
+    ],
+    bestTrial: { trialIndex: 1, jobId: 'PTJOB-0002', objective: 0.72, rank: 1, params: { dropout: 0.1 } },
+    researchOnly: true,
+    formalA1Gate: 'not_executed',
+    thresholdPolicy: 'provisional',
+    externalValidation: 'blocked',
+    nonClinicalDisclaimer: 'HPO 僅供研究。',
+    ...overrides
+  }
+}
+
+export function sampleRetrainTriggerReport(
+  overrides: Partial<PyTorchRetrainTriggerReport> = {}
+): PyTorchRetrainTriggerReport {
+  return {
+    jobId: 'PTJOB-0001',
+    datasetId: 'eeg-fixture',
+    version: '1.0.0',
+    triggered: false,
+    triggers: [],
+    newData: { triggered: false, addedCount: 0, changedCount: 0 },
+    dataDrift: { executed: true, triggered: false },
+    autoSubmit: false,
+    triggerJobId: null,
+    recommendation: '未偵測到新資料或通道分布漂移。',
+    reportSha256: 'd'.repeat(64),
+    checkedAt: '2026-12-23T00:00:00Z',
+    researchOnly: true,
+    formalA1Gate: 'not_executed',
+    ...overrides
+  }
+}
+
 export function sampleWorkbenchContext(
   overrides: Partial<PyTorchWorkbenchContext> = {}
 ): PyTorchWorkbenchContext {
@@ -679,6 +1207,123 @@ export function sampleWorkbenchContext(
     jobs: [],
     evaluations,
     comparison,
+    workerRuntime: 'local',
+    workerImageDigest: null,
+    experiments: [],
+    artifacts: [],
+    artifactsError: null,
+    automation: null,
+    automationError: null,
+    serviceDeployment: {
+      role: 'all',
+      availableRoles: ['all'],
+      roles: { training: true, evaluation: true },
+      trainingTokenConfigured: false,
+      evaluationTokenConfigured: false,
+      globalTokenConfigured: false,
+      artifactCount: 0,
+      workerRuntime: 'local'
+    },
+    ...overrides
+  }
+}
+
+export function sampleThresholdPolicy(
+  overrides: Partial<PyTorchThresholdPolicy> = {}
+): PyTorchThresholdPolicy {
+  const base: PyTorchThresholdPolicy = {
+    schema_version: 1,
+    threshold_policy_version: 'a1-threshold-policy-1',
+    procedure_version: 'a1-procedure-1',
+    threshold_status: 'provisional',
+    thresholds: {
+      primary_performance: {
+        balanced_accuracy_mean_offset: 0.15,
+        macro_f1_mean_offset: 0.1,
+        balanced_accuracy_ci_lower_offset_exclusive: 0.05
+      },
+      channel_ablation: {
+        pass_mean_max: 0.1,
+        pass_ci_upper_max: 0.15,
+        fail_mean_min: 0.2,
+        fail_ci_lower_min_exclusive: 0.15
+      },
+      frequency_stress: {
+        pass_probability_offset_max: 0.1,
+        pass_ci_upper_offset_max: 0.15,
+        fail_probability_offset_min: 0.2,
+        fail_ci_lower_offset_min_exclusive: 0.1
+      }
+    },
+    procedure: { procedure_version: 'a1-procedure-1', seeds: [42, 43, 44, 45, 46] },
+    confirmation: null,
+    threshold_policy_sha256: 'f'.repeat(64)
+  }
+  return { ...base, ...overrides }
+}
+
+export function sampleModelCard(overrides: Partial<PyTorchModelCard> = {}): PyTorchModelCard {
+  return {
+    model_id: 'eegnet',
+    version: '1.0.0',
+    created_at: '2026-12-22T00:00:00Z',
+    intended_use: '研究用途、非臨床診斷',
+    a1_gate: { status: 'not_executed', report: null },
+    lineage: { contract_sha256: 'a'.repeat(64), checkpoint_sha256: 'b'.repeat(64) },
+    ...overrides
+  }
+}
+
+export function sampleTrustAudit(overrides: Partial<PyTorchTrustAuditEvent> = {}): PyTorchTrustAuditEvent {
+  return {
+    event: 'a1_report_created',
+    timestamp: '2026-12-22T00:00:00Z',
+    report_id: 'A1REPORT-0001',
+    ...overrides
+  }
+}
+
+export function sampleExternalValidationReport(
+  overrides: Partial<ExternalValidationReport> = {}
+): ExternalValidationReport {
+  return {
+    method_version: 'eeg-pattern-external-eval-1',
+    synthetic_fixture_only: false,
+    input_sha256: 'd'.repeat(64),
+    authorization: {
+      authorization_id: 'AUTH-2026-001',
+      dataset_id: 'approved-external',
+      version: '1.0.0',
+      license: 'CC0-1.0',
+      terms_version: 'terms-1',
+      terms_sha256: 'a'.repeat(64),
+      manifest_sha256: 'b'.repeat(64),
+      label_definition: 'label-map-v1',
+      approved_by: 'reviewer',
+      approved_at: '2026-12-23T00:00:00Z'
+    },
+    dataset: { id: 'approved-external', version: '1.0.0' },
+    recordings_total: 1,
+    subjects: ['EXT001'],
+    total_hours: 1,
+    matching_tolerance_sec: 0.5,
+    by_kind: {
+      spike_like: {
+        ground_truth_count: 2,
+        candidate_count: 2,
+        true_positive: 1,
+        false_positive: 1,
+        false_negative: 1,
+        sensitivity: 0.5,
+        precision: 0.5,
+        fp_per_hour: 1,
+        duration_abs_error_mean_sec: 0.1,
+        interval_overlap_mean: 0.75
+      }
+    },
+    quality_groups: { good: { ground_truth_count: 2, candidate_count: 1 } },
+    disclaimer: '研究驗證用途；非臨床診斷，不宣稱臨床準確度。S001R04 不得用於本報告。',
+    report_sha256: 'e'.repeat(64),
     ...overrides
   }
 }
@@ -840,6 +1485,7 @@ export interface MockMiaController {
   pytorchSource: PyTorchModelSource
   pytorchImportThemeResult: ImportedCodeTheme | null
   pytorchWorkbenchContext: PyTorchWorkbenchContext
+  modelLifecycleVersions: PyTorchModelLifecycleVersion[]
   emitDevTools(state: DevToolsState): void
   emitMenu(action: MenuAction): void
   emitEngineStatus(status: EngineStatus): void
@@ -871,6 +1517,7 @@ export interface MockMiaOptions {
   pytorchSource?: PyTorchModelSource
   pytorchImportThemeResult?: ImportedCodeTheme | null
   pytorchWorkbenchContext?: PyTorchWorkbenchContext
+  modelLifecycleVersions?: PyTorchModelLifecycleVersion[]
 }
 
 const ok = <T>(data: T): Promise<Result<T>> => Promise.resolve({ ok: true, data })
@@ -932,6 +1579,7 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     pytorchSource: options.pytorchSource ?? samplePyTorchSource(),
     pytorchImportThemeResult: options.pytorchImportThemeResult ?? null,
     pytorchWorkbenchContext: options.pytorchWorkbenchContext ?? sampleWorkbenchContext(),
+    modelLifecycleVersions: options.modelLifecycleVersions ?? [],
     emitDevTools(state) {
       controller.devToolsState = state
       devtoolsEmitter.emit(state)
@@ -979,6 +1627,13 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     }
   }
 
+  const ensureAutomationContext = (): PyTorchAutomationContext => {
+    if (!controller.pytorchWorkbenchContext.automation) {
+      controller.pytorchWorkbenchContext.automation = sampleAutomationContext()
+    }
+    return controller.pytorchWorkbenchContext.automation
+  }
+
   const renderFns: {
     eegStreamGetStatus?: () => Promise<Result<EegStreamStatus>>
     eegStreamStart?: () => Promise<Result<EegStreamStatus>>
@@ -986,6 +1641,12 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     eegStreamResume?: () => Promise<Result<EegStreamStatus>>
     eegStreamStop?: () => Promise<Result<EegStreamStatus>>
     eegStreamSetSpeed?: (speed: number) => Promise<Result<EegStreamStatus>>
+    eegStreamDspCreate?: (request: DspCreateRequest) => Promise<Result<DspSessionResult>>
+    eegStreamDspChunk?: (request: DspChunkRequest) => Promise<Result<DspPacketResult>>
+    eegStreamDspDelete?: (dspSessionId: string) => Promise<Result<DspDeleteResult>>
+    eegAnalysisRunFoundationTool?: (
+      request: AnalysisFoundationRequest
+    ) => Promise<Result<AnalysisFoundationToolResult>>
     render?: (request: DicomRenderRequest) => Promise<Result<DicomRenderResult>>
     pickFiles?: () => Promise<Result<DicomImportResult | null>>
     pickFolder?: () => Promise<Result<DicomImportResult | null>>
@@ -1019,6 +1680,9 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     eegDetectPatterns?: (request: EegPatternSearchRequest) => Promise<Result<EegPatternSearchResult>>
     eegCancelPatternSearch?: (searchId: string) => Promise<Result<EegPatternCancelResult>>
     eegGetFileFingerprint?: (fileId: string) => Promise<Result<EegFileFingerprintResult>>
+    eegSavePatternArtifact?: (
+      request: EegPatternArtifactRequest
+    ) => Promise<Result<EegPatternArtifactResult>>
     accountGetState?: () => Promise<Result<AccountState>>
     accountGetGoogleConfig?: () => Promise<Result<GoogleAuthConfigState>>
     accountSaveGoogleConfig?: (input: GoogleAuthConfigInput) => Promise<Result<GoogleAuthConfigState>>
@@ -1036,11 +1700,88 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     pytorchAnalyzeSource?: (modelId: string, sourceSha256?: string) => Promise<Result<PyTorchSourceAnalysis>>
     pytorchSaveSource?: (input: PyTorchSaveSourceInput) => Promise<Result<PyTorchSaveSourceResult>>
     pytorchWorkbenchContext?: () => Promise<Result<PyTorchWorkbenchContext>>
+    pytorchAutomationContext?: () => Promise<Result<PyTorchAutomationContext>>
+    pytorchAutomationRecordProvenance?: (
+      input: PyTorchAutomationProvenanceInput
+    ) => Promise<Result<PyTorchAutomationProvenanceResult>>
+    pytorchAutomationVerifyProvenance?: (
+      input: PyTorchAutomationProvenanceVerifyInput
+    ) => Promise<Result<PyTorchAutomationVerifyResult>>
+    pytorchAutomationQuality?: (
+      input: PyTorchAutomationQualityInput
+    ) => Promise<Result<PyTorchAutomationQualityReport>>
+    pytorchAutomationRunHpo?: (input: PyTorchAutomationHpoInput) => Promise<Result<PyTorchHpoStudy>>
+    pytorchAutomationEvaluate?: (
+      input: PyTorchAutomationEvaluationInput
+    ) => Promise<Result<PyTorchAutomationEvaluationReport>>
+    pytorchAutomationPromote?: (
+      input: PyTorchAutomationPromotionInput
+    ) => Promise<Result<PyTorchPromotionResult>>
+    pytorchAutomationReload?: (
+      input?: PyTorchAutomationReloadInput
+    ) => Promise<Result<PyTorchDeploymentActionResult>>
+    pytorchAutomationRollback?: (
+      input?: PyTorchAutomationReloadInput
+    ) => Promise<Result<PyTorchDeploymentActionResult>>
+    pytorchAutomationCheckTriggers?: (
+      input: PyTorchAutomationTriggerInput
+    ) => Promise<Result<PyTorchRetrainTriggerReport>>
     pytorchSubmitTraining?: (input: PyTorchTrainingSubmitInput) => Promise<Result<PyTorchTrainingJob>>
     pytorchListTrainingJobs?: () => Promise<Result<PyTorchTrainingJob[]>>
     pytorchEvaluateModel?: (input: PyTorchEvaluationRequest) => Promise<Result<PyTorchEvaluationReport>>
     pytorchListEvaluations?: () => Promise<Result<PyTorchEvaluationReport[]>>
     pytorchComparisonReport?: () => Promise<Result<PyTorchComparisonReport>>
+    pytorchInterpretability?: (jobId: string) => Promise<Result<PyTorchInterpretabilityReport>>
+    pytorchModelTrustPolicy?: () => Promise<Result<PyTorchThresholdPolicy>>
+    pytorchConfirmModelTrustPolicy?: (
+      input: PyTorchThresholdConfirmInput
+    ) => Promise<Result<PyTorchThresholdPolicy>>
+    pytorchModelCards?: () => Promise<Result<PyTorchModelCard[]>>
+    pytorchModelTrustAudit?: (limit?: number) => Promise<Result<PyTorchTrustAuditEvent[]>>
+    pytorchSubmitExperiment?: (
+      input: PyTorchExperimentSubmitInput
+    ) => Promise<Result<PyTorchExperimentReport>>
+    pytorchModelLifecycleVersions?: () => Promise<Result<PyTorchModelLifecycleVersion[]>>
+    pytorchCreateModelLifecycleVersion?: (
+      input: PyTorchLifecycleCreateInput
+    ) => Promise<Result<PyTorchModelLifecycleVersion>>
+    pytorchTransitionModelLifecycleVersion?: (
+      modelVersionId: string,
+      input: PyTorchLifecycleTransitionInput
+    ) => Promise<Result<PyTorchModelLifecycleVersion>>
+    pytorchResumeTraining?: (jobId: string) => Promise<Result<PyTorchTrainingJob>>
+    pytorchExportModel?: (
+      jobId: string,
+      input: { format: 'onnx' | 'torchscript'; atol?: number }
+    ) => Promise<Result<PyTorchExportReport>>
+    pytorchBenchmarkModel?: (
+      jobId: string,
+      input?: { iterations?: number; warmup?: number; batchSize?: number }
+    ) => Promise<Result<PyTorchBenchmarkReport>>
+    pytorchAdaptModel?: (jobId: string, input: PyTorchAdaptInput) => Promise<Result<PyTorchAdaptReport>>
+    pytorchGetLocalLlmConfig?: () => Promise<Result<PyTorchLocalLlmConfig>>
+    pytorchSaveLocalLlmConfig?: (
+      input: PyTorchLocalLlmConfigInput
+    ) => Promise<Result<PyTorchLocalLlmConfig>>
+    pytorchExplainBlock?: (
+      modelId: string,
+      blockId: string,
+      sourceSha256?: string
+    ) => Promise<Result<PyTorchLocalLlmGuide>>
+    eegAnalysisSaveReport?: (input: AnalysisSaveReportInput) => Promise<Result<AnalysisSaveReportResult>>
+    eegStreamInferenceCreateFromJob?: (
+      input: EegStreamInferenceCreateInput
+    ) => Promise<Result<EegStreamInferenceSession>>
+    eegStreamInferenceChunk?: (
+      request: EegStreamInferenceChunkRequest
+    ) => Promise<Result<EegStreamInferenceChunkResult>>
+    eegStreamInferenceDelete?: (
+      inferenceSessionId: string
+    ) => Promise<Result<EegStreamInferenceDeleteResult>>
+    externalValidationPick?: (
+      kind: 'input' | 'approval'
+    ) => Promise<Result<ExternalValidationSelection | null>>
+    externalValidationRun?: (toleranceSec?: number) => Promise<Result<ExternalValidationReport>>
     updateGetState?: () => Promise<Result<UpdateState>>
     updateCheck?: () => Promise<Result<UpdateState>>
     updateCheckStartup?: () => Promise<Result<UpdateState>>
@@ -1378,6 +2119,21 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
           pendingHash: false
         } satisfies EegFileFingerprintResult)
       }),
+      savePatternArtifact: vi.fn((request: EegPatternArtifactRequest) => {
+        if (renderFns.eegSavePatternArtifact) return renderFns.eegSavePatternArtifact(request)
+        const candidateCount = request.result.results.reduce(
+          (sum, group) => sum + group.candidates.length,
+          0
+        )
+        return ok({
+          action: request.action,
+          path: `/data/derived/${request.action}/${request.fileId}.json`,
+          sha256: '0'.repeat(64),
+          entryCount: candidateCount,
+          annotationCount: candidateCount,
+          candidateCount
+        } satisfies EegPatternArtifactResult)
+      }),
       onStatusChanged: vi.fn((callback: (status: EngineStatus) => void) =>
         engineEmitter.subscribe(callback)
       ),
@@ -1446,6 +2202,77 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         const next = { ...controller.streamStatus, speed }
         controller.streamStatus = next
         return ok(next)
+      }),
+      dspCreate: vi.fn((request: DspCreateRequest) => {
+        if (renderFns.eegStreamDspCreate) return renderFns.eegStreamDspCreate(request)
+        return ok({ dspSessionId: 'dsp-0123456789abcdef' })
+      }),
+      dspChunk: vi.fn((request: DspChunkRequest) => {
+        if (renderFns.eegStreamDspChunk) return renderFns.eegStreamDspChunk(request)
+        const probs = request.probs ?? [1.0]
+        const nSamples = request.samples[0]?.length ?? 0
+        return ok({
+          timestamp: request.timestamp,
+          ready: true,
+          headerReady: true,
+          totalSamples: nSamples,
+          resetForGap: false,
+          numChannels: request.samples.length,
+          nSamples,
+          numClasses: probs.length,
+          probs,
+          wave: request.samples
+        })
+      }),
+      dspDelete: vi.fn((dspSessionId: string) => {
+        if (renderFns.eegStreamDspDelete) return renderFns.eegStreamDspDelete(dspSessionId)
+        return ok({ deleted: true, dspSessionId })
+      }),
+      inferenceCreateFromJob: vi.fn((input: EegStreamInferenceCreateInput) => {
+        if (renderFns.eegStreamInferenceCreateFromJob) return renderFns.eegStreamInferenceCreateFromJob(input)
+        return ok({
+          inferenceSessionId: 'inf-0123456789abcdef',
+          modelSha256: 'e'.repeat(64),
+          contractSha256: 'd'.repeat(64),
+          modelInputShape: [1, 1, 4, 384],
+          classNames: ['T1', 'T2'],
+          labelSource: input.labelSource ?? 'manual',
+          processingMode: 'offline_window_emulation',
+          preprocessingWarning: '視窗模擬前處理。',
+          windowCount: 0,
+          researchOnly: true
+        } as EegStreamInferenceSession)
+      }),
+      inferenceChunk: vi.fn((request: EegStreamInferenceChunkRequest) => {
+        if (renderFns.eegStreamInferenceChunk) return renderFns.eegStreamInferenceChunk(request)
+        return ok({
+          ready: true,
+          prediction: 1,
+          predictedLabel: 'T2',
+          probs: [0.25, 0.75],
+          label: 1,
+          labelSimulated: true,
+          correct: true,
+          windowCount: 1,
+          labeledWindowCount: 1,
+          totalSamples: 32,
+          resetForGap: false,
+          resetCount: 0,
+          modelSha256: 'e'.repeat(64),
+          labelSource: 'simulated',
+          processingMode: 'offline_window_emulation',
+          preprocessingWarning: '視窗模擬前處理。',
+          classNames: ['T1', 'T2'],
+          recentPredictions: [],
+          slidingBalancedAccuracy: 1,
+          slidingAccuracy: 1,
+          perClassRecall: { T1: null, T2: 1 },
+          insufficientMetrics: true
+        } as EegStreamInferenceChunkResult)
+      }),
+      inferenceDelete: vi.fn((inferenceSessionId: string) => {
+        if (renderFns.eegStreamInferenceDelete) return renderFns.eegStreamInferenceDelete(inferenceSessionId)
+        return ok({ deleted: true, inferenceSessionId } as EegStreamInferenceDeleteResult)
       }),
       onChunk: vi.fn((callback: (chunk: EegStreamChunkEvent) => void) =>
         streamChunkEmitter.subscribe(callback)
@@ -1531,6 +2358,229 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         if (renderFns.pytorchWorkbenchContext) return renderFns.pytorchWorkbenchContext()
         return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext)) as PyTorchWorkbenchContext)
       }),
+      automationContext: vi.fn(() => {
+        if (renderFns.pytorchAutomationContext) return renderFns.pytorchAutomationContext()
+        return ok(JSON.parse(JSON.stringify(ensureAutomationContext())) as PyTorchAutomationContext)
+      }),
+      recordAutomationProvenance: vi.fn((input: PyTorchAutomationProvenanceInput) => {
+        if (renderFns.pytorchAutomationRecordProvenance) return renderFns.pytorchAutomationRecordProvenance(input)
+        const automation = ensureAutomationContext()
+        const manifestSha256 = mockSha256(`${input.datasetId}@${input.version}:${automation.provenance.length}`)
+        const snapshot = {
+          datasetId: input.datasetId,
+          version: input.version,
+          manifestSha256,
+          fileCount: 4,
+          subjectCount: 4,
+          subjects: ['S001', 'S002', 'S003', 'S004'],
+          createdAt: '2026-12-23T00:00:00Z'
+        }
+        automation.provenance = [snapshot, ...automation.provenance]
+        let holdout: PyTorchAutomationHoldoutLock | undefined
+        if (input.holdoutSubjects && input.holdoutSubjects.length > 0) {
+          holdout = {
+            datasetId: input.datasetId,
+            version: input.version,
+            subjectIds: [...input.holdoutSubjects],
+            lockSha256: mockSha256(`holdout:${input.holdoutSubjects.join(',')}`),
+            provenanceSha256: manifestSha256,
+            createdAt: '2026-12-23T00:00:00Z'
+          }
+          automation.holdouts = [holdout, ...automation.holdouts.filter((item) => item.datasetId !== input.datasetId || item.version !== input.version)]
+          automation.holdoutLocks = automation.holdouts
+        }
+        return ok({
+          provenance: snapshot,
+          manifestSha256,
+          provenanceSha256: manifestSha256,
+          holdout: holdout ?? null,
+          researchOnly: true,
+          formalA1Gate: 'not_executed'
+        } as PyTorchAutomationProvenanceResult)
+      }),
+      verifyAutomationProvenance: vi.fn((input: PyTorchAutomationProvenanceVerifyInput) => {
+        if (renderFns.pytorchAutomationVerifyProvenance) return renderFns.pytorchAutomationVerifyProvenance(input)
+        const automation = ensureAutomationContext()
+        const latest = automation.provenance.find(
+          (item) => item.datasetId === input.datasetId && item.version === input.version
+        )
+        if (!latest) return fail('PROVENANCE_MISSING', '尚未記錄資料 provenance')
+        const manifestSha256 = input.manifestSha256 ?? latest.manifestSha256
+        return ok({
+          verified: true,
+          manifestSha256,
+          provenanceSha256: manifestSha256,
+          verification: { manifestSha256, verified: true, mismatches: [] }
+        } as PyTorchAutomationVerifyResult)
+      }),
+      checkAutomationQuality: vi.fn((input: PyTorchAutomationQualityInput) => {
+        if (renderFns.pytorchAutomationQuality) return renderFns.pytorchAutomationQuality(input)
+        const automation = ensureAutomationContext()
+        const job = controller.pytorchWorkbenchContext.jobs.find((item) => item.id === input.jobId)
+        const datasetId = input.datasetId ?? job?.config.datasetId ?? 'eeg-fixture'
+        const version = input.version ?? job?.config.version ?? '1.0.0'
+        const report: PyTorchAutomationQualityReport = {
+          datasetId,
+          version,
+          epochCount: 4,
+          channelQuality: { passed: true, nonFiniteCount: 0, flatlineChannels: [] },
+          iqr: { totalCount: 4, removedCount: 0, keptCount: 4 },
+          iqrRemovedCount: 0,
+          flatlineChannels: [],
+          thresholds: { flatlineStdUv: 0.05, iqrK: input.iqrK ?? 3 },
+          reportSha256: mockSha256(`quality:${datasetId}@${version}`),
+          checkedAt: '2026-12-23T00:00:00Z'
+        }
+        automation.quality = report
+        return ok(JSON.parse(JSON.stringify(report)) as PyTorchAutomationQualityReport)
+      }),
+      runAutomationHpo: vi.fn((input: PyTorchAutomationHpoInput) => {
+        if (renderFns.pytorchAutomationRunHpo) return renderFns.pytorchAutomationRunHpo(input)
+        const automation = ensureAutomationContext()
+        const study = sampleHpoStudy({
+          studyId: `PTHPO-${String(automation.hpoStudies.length + 1).padStart(4, '0')}`,
+          jobId: input.jobId,
+          maxTrials: input.maxTrials,
+          stages: input.stages,
+          epochsPerStage: input.epochsPerStage
+        })
+        automation.hpoStudies = [study, ...automation.hpoStudies]
+        return ok(JSON.parse(JSON.stringify(study)) as PyTorchHpoStudy)
+      }),
+      evaluateAutomation: vi.fn((input: PyTorchAutomationEvaluationInput) => {
+        if (renderFns.pytorchAutomationEvaluate) return renderFns.pytorchAutomationEvaluate(input)
+        const automation = ensureAutomationContext()
+        const job = controller.pytorchWorkbenchContext.jobs.find((item) => item.id === input.jobId)
+        const report = sampleAutomationEvaluationReport({
+          id: `PTEVAL-${String(automation.evaluations.length + 1).padStart(4, '0')}`,
+          jobId: input.jobId,
+          datasetId: input.datasetId ?? job?.config.datasetId ?? 'eeg-fixture',
+          datasetVersion: input.version ?? job?.config.version ?? '1.0.0'
+        })
+        automation.evaluations = [report, ...automation.evaluations]
+        automation.gateEvaluations = automation.evaluations
+        return ok(JSON.parse(JSON.stringify(report)) as PyTorchAutomationEvaluationReport)
+      }),
+      promoteAutomation: vi.fn((input: PyTorchAutomationPromotionInput) => {
+        if (renderFns.pytorchAutomationPromote) return renderFns.pytorchAutomationPromote(input)
+        const automation = ensureAutomationContext()
+        const report =
+          input.evaluationId !== undefined
+            ? automation.evaluations.find((item) => item.id === input.evaluationId)
+            : automation.evaluations[0]
+        if (!report) return fail('EVALUATION_NOT_FOUND', '找不到自動化評測報告')
+        const autoReload = input.autoReload !== false
+        const promotedAt = '2026-12-23T00:02:00Z'
+        const record = {
+          jobId: report.jobId,
+          evaluationId: report.id,
+          modelId: report.modelId,
+          modelName: report.modelName,
+          version: report.version,
+          balancedAccuracy: report.balancedAccuracy,
+          macroF1: report.macroF1,
+          promotedAt
+        }
+        const previous = automation.champion
+        automation.champion = record
+        automation.deployment = {
+          champion: record,
+          active: autoReload ? record : previous,
+          previous: previous ?? null,
+          pendingReload: !autoReload,
+          reloadHistory: [],
+          updatedAt: promotedAt
+        }
+        const promotionId = `PTPROM-${String(automation.promotions.length + 1).padStart(4, '0')}`
+        const promotion: PyTorchPromotionRecord = {
+          promotionId,
+          evaluationId: report.id,
+          jobId: report.jobId,
+          version: report.version,
+          autoReload,
+          reloadStatus: autoReload ? 'completed' : 'pending',
+          promotionSha256: mockSha256(`promotion:${promotionId}`),
+          championBefore: previous ? { ...previous } : null,
+          reloadEvent: { event: autoReload ? 'promotion_reload' : 'promotion_pending_reload', status: autoReload ? 'completed' : 'pending' }
+        }
+        automation.promotions = [promotion, ...automation.promotions]
+        return ok({
+          promotion,
+          promotionId,
+          promotionSha256: promotion.promotionSha256,
+          champion: record,
+          active: automation.deployment.active,
+          previous: previous ?? null,
+          deployment: automation.deployment,
+          reload: promotion.reloadEvent,
+          artifact: { artifactId: `ART-${mockSha256(`artifact:${promotionId}`).slice(0, 12)}` }
+        } as PyTorchPromotionResult)
+      }),
+      reloadAutomation: vi.fn((input?: PyTorchAutomationReloadInput) => {
+        if (renderFns.pytorchAutomationReload) return renderFns.pytorchAutomationReload(input)
+        const automation = ensureAutomationContext()
+        const champion = automation.champion
+        if (!champion) return fail('NO_CHAMPION', '尚未有 Champion 可 reload')
+        const record = { ...input }
+        const reloadEvent = {
+          event: 'reload',
+          status: 'completed',
+          operator: record.operator ?? 'automation-deploy',
+          timestamp: '2026-12-23T00:03:00Z'
+        }
+        if (automation.deployment) {
+          automation.deployment.active = champion
+          automation.deployment.pendingReload = false
+        } else {
+          automation.deployment = { champion, active: champion, previous: null, pendingReload: false, reloadHistory: [reloadEvent] }
+        }
+        return ok({
+          reload: reloadEvent,
+          deployment: automation.deployment,
+          active: champion,
+          champion,
+          previous: automation.deployment.previous ?? null
+        } as PyTorchDeploymentActionResult)
+      }),
+      rollbackAutomation: vi.fn((input?: PyTorchAutomationReloadInput) => {
+        if (renderFns.pytorchAutomationRollback) return renderFns.pytorchAutomationRollback(input)
+        const automation = ensureAutomationContext()
+        const previous = automation.deployment?.previous ?? null
+        if (!previous) return fail('NO_PREVIOUS_CHAMPION', '沒有上一個 Champion 可 rollback')
+        automation.champion = previous
+        automation.deployment = {
+          champion: previous,
+          active: previous,
+          previous: null,
+          pendingReload: false,
+          reloadHistory: [],
+          updatedAt: '2026-12-23T00:04:00Z'
+        }
+        const rollback = {
+          event: 'rollback',
+          status: 'completed',
+          operator: input?.operator ?? 'automation-rollback',
+          timestamp: '2026-12-23T00:04:00Z'
+        }
+        return ok({
+          reload: rollback,
+          rollback,
+          deployment: automation.deployment,
+          active: previous,
+          champion: previous,
+          previous: null
+        } as PyTorchDeploymentActionResult)
+      }),
+      checkAutomationTriggers: vi.fn((input: PyTorchAutomationTriggerInput) => {
+        if (renderFns.pytorchAutomationCheckTriggers) return renderFns.pytorchAutomationCheckTriggers(input)
+        const automation = ensureAutomationContext()
+        const report = sampleRetrainTriggerReport({
+          jobId: input.jobId,
+          autoSubmit: input.autoSubmit === true
+        })
+        automation.triggers = report
+        return ok(JSON.parse(JSON.stringify(report)) as PyTorchRetrainTriggerReport)
+      }),
       submitTraining: vi.fn((input: PyTorchTrainingSubmitInput) => {
         if (renderFns.pytorchSubmitTraining) return renderFns.pytorchSubmitTraining(input)
         const context = controller.pytorchWorkbenchContext
@@ -1601,6 +2651,280 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
       comparisonReport: vi.fn(() => {
         if (renderFns.pytorchComparisonReport) return renderFns.pytorchComparisonReport()
         return ok(JSON.parse(JSON.stringify(controller.pytorchWorkbenchContext.comparison)) as PyTorchComparisonReport)
+      }),
+      interpretabilityForJob: vi.fn((jobId: string) => {
+        if (renderFns.pytorchInterpretability) return renderFns.pytorchInterpretability(jobId)
+        return ok(sampleInterpretabilityReport(jobId))
+      }),
+      modelTrustPolicy: vi.fn(() => {
+        if (renderFns.pytorchModelTrustPolicy) return renderFns.pytorchModelTrustPolicy()
+        return ok(sampleThresholdPolicy())
+      }),
+      confirmModelTrustPolicy: vi.fn((input: PyTorchThresholdConfirmInput) => {
+        if (renderFns.pytorchConfirmModelTrustPolicy) {
+          return renderFns.pytorchConfirmModelTrustPolicy(input)
+        }
+        return ok(
+          sampleThresholdPolicy({
+            threshold_status: 'confirmed',
+            threshold_policy_sha256: 'e'.repeat(64),
+            confirmation: {
+              baseline_model_id: input.baselineModelId,
+              baseline_evidence_sha256: input.baselineEvidenceSha256,
+              confirmed_by: input.confirmedBy,
+              confirmed_at: input.confirmedAt
+            }
+          })
+        )
+      }),
+      modelCards: vi.fn(() => {
+        if (renderFns.pytorchModelCards) return renderFns.pytorchModelCards()
+        return ok([] as PyTorchModelCard[])
+      }),
+      modelTrustAudit: vi.fn((limit?: number) => {
+        if (renderFns.pytorchModelTrustAudit) return renderFns.pytorchModelTrustAudit(limit)
+        return ok([] as PyTorchTrustAuditEvent[])
+      }),
+      submitExperiment: vi.fn((input: PyTorchExperimentSubmitInput) => {
+        if (renderFns.pytorchSubmitExperiment) return renderFns.pytorchSubmitExperiment(input)
+        const context = controller.pytorchWorkbenchContext
+        const seq = (context.experiments?.length ?? 0) + 1
+        const report = sampleExperimentReport({
+          id: `PTEXP-${String(seq).padStart(4, '0')}`,
+          kind: input.kind ?? 'multi_seed',
+          modelId: input.modelId ?? 'eegnet',
+          version: input.version ?? '0.1.0',
+          seeds: input.seeds ?? [42, 43],
+          folds: input.folds ?? (input.kind === 'k_fold' ? 2 : null),
+          ablationChannels:
+            input.ablationChannels ?? (input.kind === 'ablation' ? ['Fp1', 'Fp2'] : null),
+          sweepParameter: input.kind === 'sweep' ? input.sweepParameter ?? 'learningRate' : null,
+          sweepValues: input.kind === 'sweep' ? input.sweepValues ?? [0.001, 0.002] : null
+        })
+        if (input.kind === 'sweep') {
+          const param = input.sweepParameter ?? 'learningRate'
+          const values = input.sweepValues ?? [0.001, 0.002]
+          const baseline = values[0] ?? 0.001
+          const comparisons = values.map((value, index) => ({
+            variant: index === 0 ? 'baseline' : `${param}=${value}`,
+            value,
+            isBaseline: index === 0,
+            trialCount: 1,
+            completedTrials: 1,
+            subjectCount: 2,
+            pairedSubjectCount: 2,
+            meanBalancedAccuracy: 0.75 + index * 0.05,
+            pairedBySubject: [
+              { subject: 'S009', baseline: 0.8, variant: 0.82 + index * 0.02, delta: 0.02 + index * 0.02 },
+              { subject: 'S010', baseline: 0.74, variant: 0.77 + index * 0.02, delta: 0.03 + index * 0.02 }
+            ],
+            available: true,
+            meanDelta: index === 0 ? 0 : 0.025 + index * 0.01,
+            medianDelta: index === 0 ? 0 : 0.025 + index * 0.01,
+            deltaStd: 0.01,
+            tStatistic: 3.5,
+            pValue: index === 0 ? 1 : 0.04,
+            alpha: 0.05,
+            significant: index !== 0,
+            correctedPValue: index === 0 ? null : 0.04,
+            significantAfterCorrection: index !== 0,
+            ci: { available: true, point: index === 0 ? 0 : 0.03, low: 0.01, high: 0.05, subject_count: 2 },
+            cohensD: index === 0 ? 0 : 2.5,
+            deltas: [],
+            test: 'paired_t_test',
+            note: '配對檢定以共同測試受試者為單位。'
+          }))
+          report.summary = {
+            ...(report.summary as NonNullable<PyTorchExperimentReport['summary']>),
+            sweep: {
+              parameter: param,
+              baselineVariant: 'baseline',
+              baselineValue: baseline,
+              values,
+              alpha: 0.05,
+              correction: 'holm_bonferroni',
+              comparisons,
+              interpretation: '單一超參數掃描以相同受試者配對比較（paired t-test、Holm 校正）。'
+            }
+          }
+        }
+        context.experiments = [report, ...(context.experiments ?? [])]
+        return ok(JSON.parse(JSON.stringify(report)) as PyTorchExperimentReport)
+      }),
+      modelLifecycleVersions: vi.fn(() => {
+        if (renderFns.pytorchModelLifecycleVersions) return renderFns.pytorchModelLifecycleVersions()
+        return ok(
+          JSON.parse(JSON.stringify(controller.modelLifecycleVersions)) as PyTorchModelLifecycleVersion[]
+        )
+      }),
+      createModelLifecycleVersion: vi.fn((input: PyTorchLifecycleCreateInput) => {
+        if (renderFns.pytorchCreateModelLifecycleVersion) {
+          return renderFns.pytorchCreateModelLifecycleVersion(input)
+        }
+        const seq = controller.modelLifecycleVersions.length + 1
+        const version = sampleLifecycleVersion({
+          model_version_id: `PTMVER-${String(seq).padStart(4, '0')}`,
+          training_job_id: input.jobId,
+          evaluation_id: input.evaluationId,
+          gate_status: input.gateReportId ? 'passed' : 'not_executed',
+          history: [
+            {
+              revision: 1,
+              from_status: null,
+              status: 'candidate',
+              actor: input.actor ?? 'governance',
+              reason: input.reason ?? '建立候選模型版本',
+              timestamp: '2026-12-23T03:00:00Z',
+              gate_status: input.gateReportId ? 'passed' : 'not_executed'
+            }
+          ]
+        })
+        controller.modelLifecycleVersions = [version, ...controller.modelLifecycleVersions]
+        return ok(JSON.parse(JSON.stringify(version)) as PyTorchModelLifecycleVersion)
+      }),
+      transitionModelLifecycleVersion: vi.fn(
+        (modelVersionId: string, input: PyTorchLifecycleTransitionInput) => {
+          if (renderFns.pytorchTransitionModelLifecycleVersion) {
+            return renderFns.pytorchTransitionModelLifecycleVersion(modelVersionId, input)
+          }
+          const current = controller.modelLifecycleVersions.find(
+            (item) => item.model_version_id === modelVersionId
+          )
+          if (!current) {
+            return fail('MODEL_VERSION_NOT_FOUND', `找不到模型版本：${modelVersionId}`)
+          }
+          const revision = current.revision + 1
+          const version = sampleLifecycleVersion({
+            ...current,
+            revision,
+            status: input.toStatus,
+            history: [
+              ...current.history,
+              {
+                revision,
+                from_status: current.status,
+                status: input.toStatus,
+                actor: input.actor,
+                reason: input.reason,
+                timestamp: input.timestamp ?? '2026-12-23T04:00:00Z',
+                gate_status: current.gate_status ?? null
+              }
+            ]
+          })
+          controller.modelLifecycleVersions = controller.modelLifecycleVersions.map((item) =>
+            item.model_version_id === modelVersionId ? version : item
+          )
+          return ok(JSON.parse(JSON.stringify(version)) as PyTorchModelLifecycleVersion)
+        }
+      ),
+      resumeTraining: vi.fn((jobId: string) => {
+        if (renderFns.pytorchResumeTraining) return renderFns.pytorchResumeTraining(jobId)
+        const context = controller.pytorchWorkbenchContext
+        const original = context.jobs.find((item) => item.id === jobId) ?? sampleTrainingJob({ id: jobId })
+        const resumed = sampleTrainingJob({
+          ...original,
+          id: `PTJOB-${String((context.jobs?.length ?? 0) + 1).padStart(4, '0')}`,
+          resumedFromJobId: jobId,
+          effectiveTrainingOptions: { epochsCompleted: 2, resumedFromEpoch: 1 }
+        })
+        context.jobs = [resumed, ...context.jobs]
+        return ok(JSON.parse(JSON.stringify(resumed)) as PyTorchTrainingJob)
+      }),
+      exportModel: vi.fn((jobId: string, input: { format: 'onnx' | 'torchscript'; atol?: number }) => {
+        if (renderFns.pytorchExportModel) return renderFns.pytorchExportModel(jobId, input)
+        return ok({
+          jobId,
+          format: input.format,
+          filename: input.format === 'onnx' ? 'model.onnx' : 'model.ts',
+          relativePath: input.format === 'onnx' ? 'exports/model.onnx' : 'exports/model.ts',
+          sha256: 'e'.repeat(64),
+          sizeBytes: 12345,
+          inputShape: [1, 1, 4, 384],
+          outputShape: [1, 2],
+          maxAbsDiff: 0.0000001,
+          parityPassed: true,
+          atol: input.atol ?? 1e-3,
+          contractStatus: 'contract_bound',
+          contractSha256: 'd'.repeat(64),
+          checkpointSha256: 'c'.repeat(64),
+          artifactId: `ART-${'e'.repeat(12)}`,
+          durationMs: 120,
+          researchNote: 'ONNX／TorchScript 匯出與 parity 僅確認數值一致性。'
+        } as PyTorchExportReport)
+      }),
+      benchmarkModel: vi.fn((jobId: string, input?: { iterations?: number; warmup?: number; batchSize?: number }) => {
+        if (renderFns.pytorchBenchmarkModel) return renderFns.pytorchBenchmarkModel(jobId, input)
+        return ok({
+          jobId,
+          size: { parameterCount: 1234, parameterBytes: 4936, checkpointBytes: 5120, sourceBytes: 2048, inputShape: [1, 1, 4, 384] },
+          latency: {
+            cpu: { available: true, device: 'cpu', batchSize: 16, warmup: input?.warmup ?? 2, iterations: input?.iterations ?? 8, count: input?.iterations ?? 8, meanMs: 1.25, p50Ms: 1.2, p95Ms: 1.5, minMs: 1.1, maxMs: 1.6 },
+            gpu: { available: false, reason: 'cuda_unavailable' }
+          },
+          memory: { processPeakRssBytes: 123456789, cudaPeakAllocatedBytes: null, cudaAvailable: false },
+          researchNote: '量測僅供研究參考。'
+        } as PyTorchBenchmarkReport)
+      }),
+      adaptModel: vi.fn((jobId: string, input: PyTorchAdaptInput) => {
+        if (renderFns.pytorchAdaptModel) return renderFns.pytorchAdaptModel(jobId, input)
+        return ok({
+          adaptationId: 'ADAPT-0001',
+          jobId,
+          method: input.method,
+          calibrationSubjects: input.calibrationSubjects ?? ['S008'],
+          epochCount: 16,
+          fileCount: 1,
+          steps: input.steps ?? 10,
+          momentum: input.momentum ?? 0.1,
+          learningRate: input.learningRate ?? 0.001,
+          freezePrefixes: input.freezePrefixes ?? [],
+          before: { balancedAccuracy: 0.75, accuracy: 0.75, macroF1: 0.74 },
+          after: { balancedAccuracy: 0.8, accuracy: 0.8, macroF1: 0.79 },
+          deltaBalancedAccuracy: 0.05,
+          losses: input.method === 'finetune' ? [0.5, 0.4] : null,
+          sourceModelUnchanged: true,
+          adaptedCheckpointSha256: 'f'.repeat(64),
+          outputDirName: 'ADAPT-0001',
+          researchNote: '校準僅供研究。'
+        } as PyTorchAdaptReport)
+      }),
+      getLocalLlmConfig: vi.fn(() => {
+        if (renderFns.pytorchGetLocalLlmConfig) return renderFns.pytorchGetLocalLlmConfig()
+        return ok({
+          enabled: false,
+          endpoint: null,
+          model: null,
+          configured: false,
+          envOverride: false,
+          guidance: '選填本機 LLM 導讀設定。'
+        } as PyTorchLocalLlmConfig)
+      }),
+      saveLocalLlmConfig: vi.fn((input: PyTorchLocalLlmConfigInput) => {
+        if (renderFns.pytorchSaveLocalLlmConfig) return renderFns.pytorchSaveLocalLlmConfig(input)
+        const enabled = input.enabled === true
+        return ok({
+          enabled,
+          endpoint: input.endpoint ?? null,
+          model: input.model ?? null,
+          configured: enabled && Boolean(input.endpoint) && Boolean(input.model),
+          envOverride: false,
+          guidance: '已儲存。'
+        } as PyTorchLocalLlmConfig)
+      }),
+      explainBlock: vi.fn((modelId: string, blockId: string, sourceSha256?: string) => {
+        if (renderFns.pytorchExplainBlock) return renderFns.pytorchExplainBlock(modelId, blockId, sourceSha256)
+        return ok({
+          schemaVersion: 1,
+          aiGenerated: true,
+          cached: false,
+          model: 'test-local-model',
+          blockId,
+          blockTitle: '模型類別 EEGNet',
+          sourceSha256: sourceSha256 ?? controller.pytorchSource.sha256,
+          guide: '本機 LLM 導讀：此區塊定義 EEGNet 模型類別。',
+          generatedAt: '2026-12-23T05:00:00Z',
+          disclaimer: 'AI 生成導讀僅供教學參考。'
+        } as PyTorchLocalLlmGuide)
       })
     },
     update: {
@@ -1667,11 +2991,32 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
           cliMessage: null
         }
       })),
+      acceptanceRecords: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          workspaceRoot: '/tmp/mia',
+          workspaceFound: true,
+          records: [],
+          generatedAt: new Date().toISOString()
+        }
+      })),
+      readAcceptanceRecord: vi.fn(async () =>
+        fail('ACCEPTANCE_RECORD_NOT_FOUND', '找不到驗收記錄')
+      ),
       setDocumentAcceptance: vi.fn(async () =>
+        fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
+      ),
+      setAcceptanceItem: vi.fn(async () =>
+        fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
+      ),
+      setAcceptanceItemNote: vi.fn(async () =>
         fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')
       ),
       readDocument: vi.fn(async () =>
         fail('DOC_NOT_FOUND', '找不到 OpenSpec 文件')
+      ),
+      readAcceptanceItem: vi.fn(async () =>
+        fail('ACCEPTANCE_ITEM_NOT_FOUND', '找不到驗收項目檔案')
       ),
       toggleTask: vi.fn(async () => fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')),
       setAllTasks: vi.fn(async () => fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')),
@@ -1751,6 +3096,38 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
           tier: null,
           context: {}
         }
+      }))
+    },
+    externalValidation: {
+      pick: vi.fn((kind: 'input' | 'approval') => {
+        if (renderFns.externalValidationPick) return renderFns.externalValidationPick(kind)
+        return ok({
+          kind,
+          name: kind === 'input' ? 'validation-input.json' : 'approval.json'
+        })
+      }),
+      run: vi.fn((toleranceSec?: number) => {
+        if (renderFns.externalValidationRun) return renderFns.externalValidationRun(toleranceSec)
+        return ok(
+          sampleExternalValidationReport(
+            toleranceSec !== undefined ? { matching_tolerance_sec: toleranceSec } : {}
+          )
+        )
+      }),
+      reset: vi.fn(async () => ({ ok: true as const, data: null }))
+    },
+    deployment: {
+      recordParquet: vi.fn(async (request: DeploymentParquetRecordRequest) => ({
+        ok: true as const,
+        data: {
+          recordingId: 'PARQ-MOCK0001',
+          sha256: 'd'.repeat(64),
+          samples: request.timestamps.length,
+          rows: request.timestamps.length,
+          rowGroups: 1,
+          droppedSamples: 0,
+          compression: request.compression ?? 'zstd'
+        } satisfies DeploymentParquetRecordResult
       }))
     },
     library: {
@@ -1876,6 +3253,47 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         ok: true as const,
         data: {} as AnalysisExportResult
       })),
+      saveReport: vi.fn(async (input: AnalysisSaveReportInput) => ({
+        ok: true as const,
+        data: { saved: true, path: `/tmp/${input.suggestedName}`, canceled: false, sizeBytes: 100 } as AnalysisSaveReportResult
+      })),
+      runFoundationTool: vi.fn(async (request: AnalysisFoundationRequest) => {
+        if (renderFns.eegAnalysisRunFoundationTool) {
+          return renderFns.eegAnalysisRunFoundationTool(request)
+        }
+        return {
+          ok: true as const,
+          data: {
+            tool_version: 'b1b2-workbench-tools-1',
+            operation: request.operation,
+            research_only: true as const,
+            disclaimer: 'B1/B2 工具僅供研究與分析流程檢視，非臨床診斷。',
+            sfreq: 256,
+            channel_count: 4,
+            result:
+              request.operation === 'quality'
+                ? {
+                    summary: { bad_count: 0, good_count: 4 },
+                    bad_channels: [],
+                    good_channels: ['Fz', 'Cz', 'Pz', 'Oz']
+                  }
+                : request.operation === 'montage'
+                  ? {
+                      montage: 'standard_1005',
+                      available_channels: ['Fz', 'Cz', 'Pz', 'Oz'],
+                      missing_channels: [],
+                      positions_2d: {
+                        Fz: [0, 0.4],
+                        Cz: [0, 0],
+                        Pz: [0, -0.4],
+                        Oz: [0, -0.75]
+                      },
+                      coordinate_sha256: 'c'.repeat(64)
+                    }
+                  : {}
+          } satisfies AnalysisFoundationToolResult
+        }
+      }),
       onJobEvent: vi.fn((callback: (event: AnalysisJobEvent) => void) => jobEventEmitter.subscribe(callback))
     },
     clipboard: {

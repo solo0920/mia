@@ -1,0 +1,12 @@
+# Minimal Python runtime bundled with packaged MIA Workstation for local EEG
+# viewer, analysis foundation, advanced EEG tools and streaming inference.
+# Remote PyTorch training/evaluation still runs on the configured backend.
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+mne>=1.6
+numpy>=1.24
+scipy>=1.11
+h5py>=3.10
+onnxruntime>=1.18
+pyarrow>=15

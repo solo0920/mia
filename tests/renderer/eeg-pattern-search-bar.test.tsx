@@ -387,7 +387,7 @@ describe('EegPatternSearchBar shared UI', () => {
     await waitFor(() => expect(bar).toHaveAttribute('data-state', 'error'))
     expect(
       within(bar).getByText(
-        '檔案超過搜尋上限（256 MiB），目前版本無法搜尋；長檔分段搜尋將於後續版本提供。'
+        '檔案超過可分段搜尋的記憶體上限，請確認檔案格式或通道數後重試。'
       )
     ).toBeInTheDocument()
     expect(within(bar).getByText('所需快照 300 MiB，可用上限 256 MiB')).toBeInTheDocument()
@@ -778,6 +778,82 @@ describe('EEG pattern result summary and candidate list', () => {
     })
   })
 
+  it('loads more candidates in pages, updates truncation and cycles within the returned list', async () => {
+    const { controller, fns } = installSetup()
+    const meta = eegMetaFor('/data/a.edf', 'f1')
+    registerActive(meta)
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) => {
+      const topN = request.topN ?? 50
+      const returned = topN >= 100 ? 70 : 50
+      const base = barResult(request, meta.dataFingerprint!)
+      return ok({
+        ...base,
+        parameters: { ...base.parameters, topN },
+        results: base.results.map((group) =>
+          group.kind === 'spike_sharp'
+            ? {
+                ...group,
+                totalCount: 143,
+                returnedCount: returned,
+                truncated: returned < 143,
+                candidates: Array.from({ length: returned }, (_, index) =>
+                  samplePatternCandidate('spike_sharp', {
+                    id: `spike_sharp-${index + 1}`,
+                    onsetSec: index + 1,
+                    peakTimeSec: index + 1.1
+                  })
+                )
+              }
+            : group
+        )
+      })
+    }
+
+    render(<EegPatternSearchBar expectedPath={meta.path} />)
+    const bar = screen.getByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'spike_sharp'))
+    await waitFor(() => expect(bar).toHaveAttribute('data-state', 'completed'))
+    let results = within(bar).getByTestId('eeg-pattern-results')
+    expect(within(results).getByTestId('eeg-pattern-truncated')).toHaveTextContent(
+      '顯示前 50／共 143 筆'
+    )
+    fireEvent.click(within(results).getByRole('button', { name: '下一個' }))
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-2'
+    })
+
+    fireEvent.click(within(results).getByRole('button', { name: '載入更多候選' }))
+    await waitFor(() => expect(controller.api.eeg.detectPatterns).toHaveBeenCalledTimes(2))
+    expect(controller.api.eeg.detectPatterns).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topN: 100 })
+    )
+    await waitFor(() =>
+      expect(bar).toHaveAttribute('data-state', 'completed')
+    )
+    results = await within(bar).findByTestId('eeg-pattern-results')
+    expect(within(results).getByTestId('eeg-pattern-truncated')).toHaveTextContent(
+      '顯示前 70／共 143 筆'
+    )
+    expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+      '棘波／尖波 · 2/70'
+    )
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-2'
+    })
+    expect(results.querySelectorAll('.eeg-pattern-candidate-row')).toHaveLength(70)
+
+    fireEvent.click(within(results).getByRole('button', { name: '下一個' }))
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-3'
+    })
+    expect(within(results).getByTestId('eeg-pattern-results-title')).toHaveTextContent(
+      '棘波／尖波 · 3/70'
+    )
+  })
+
   it('shows an explicit zero-result message, disabled navigation and result quality warnings', async () => {
     const { controller, fns } = installSetup()
     const meta = eegMetaFor('/data/a.edf', 'f1')
@@ -846,6 +922,79 @@ describe('EEG pattern result summary and candidate list', () => {
     )
     expect(viewTabs.map((tab) => tab.textContent?.trim())).toEqual(['波形檢視', '分析工作台'])
     expect(bar.querySelectorAll('[role="tab"]')).toHaveLength(0)
+  })
+
+  it('requires explicit confirmation before writing derived annotations or JSON export', async () => {
+    const { controller, fns } = installSetup()
+    const meta = eegMetaFor('/data/a.edf', 'f1')
+    registerActive(meta)
+    const initialAnnotations = meta.annotations.map((annotation) => ({ ...annotation }))
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) =>
+      ok(barResult(request, meta.dataFingerprint!))
+
+    render(<EegPatternSearchBar expectedPath={meta.path} />)
+    const bar = screen.getByTestId('eeg-pattern-search-bar')
+    fireEvent.click(buttonFor(bar, 'spike_sharp'))
+    await waitFor(() => expect(bar).toHaveAttribute('data-state', 'completed'))
+    const results = within(bar).getByTestId('eeg-pattern-results')
+
+    // Cancelling either confirmation must not write anything.
+    fireEvent.click(within(results).getByRole('button', { name: '匯出 JSON' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('匯出搜尋結果 JSON？')
+    expect(dialog).toHaveTextContent('不會修改原始檔案')
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(controller.api.eeg.savePatternArtifact).not.toHaveBeenCalled()
+
+    fireEvent.click(within(results).getByRole('button', { name: '轉為 Annotation' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('轉為衍生 Annotation？')
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(controller.api.eeg.savePatternArtifact).not.toHaveBeenCalled()
+
+    // Confirming derived annotations writes through the dedicated artifact API.
+    fireEvent.click(within(results).getByRole('button', { name: '轉為 Annotation' }))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認轉為 Annotation' }))
+    await waitFor(() => expect(controller.api.eeg.savePatternArtifact).toHaveBeenCalledTimes(1))
+    expect(controller.api.eeg.savePatternArtifact).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'annotations',
+        fileId: 'f1',
+        sourcePath: '/data/a.edf',
+        result: expect.objectContaining({ fileId: 'f1' })
+      })
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(bar).getByTestId('eeg-pattern-artifact-notice')).toHaveTextContent(
+      '已儲存衍生 Annotation（原始檔案未修改）'
+    )
+
+    // Confirming JSON export writes the full result through the same API.
+    fireEvent.click(within(results).getByRole('button', { name: '匯出 JSON' }))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認匯出 JSON' }))
+    await waitFor(() => expect(controller.api.eeg.savePatternArtifact).toHaveBeenCalledTimes(2))
+    expect(controller.api.eeg.savePatternArtifact).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'export',
+        fileId: 'f1',
+        sourcePath: '/data/a.edf'
+      })
+    )
+    await waitFor(() =>
+      expect(within(bar).getByTestId('eeg-pattern-artifact-notice')).toHaveTextContent(
+        '已匯出 JSON（原始檔案未修改）'
+      )
+    )
+
+    // Original annotations and store metadata stay untouched.
+    expect(meta.annotations).toEqual(initialAnnotations)
+    expect(
+      useEegStore.getState().files.find((file) => file.fileId === 'f1')?.annotations
+    ).toEqual(initialAnnotations)
   })
 
   it('keeps search results out of original annotations, file metadata and amplitude', async () => {

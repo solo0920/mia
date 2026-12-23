@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import type {
   OpenSpecAcceptanceChange,
-  OpenSpecAcceptanceOverview,
-  OpenSpecDocument
+  OpenSpecAcceptanceItemContent,
+  OpenSpecAcceptanceOverview
 } from '../../../shared/types'
 import { getMia } from '../lib/mia'
 
@@ -11,18 +11,26 @@ export interface AcceptanceState {
   loading: boolean
   error: string | null
   selectedChangePath: string | null
-  selectedDocPath: string | null
-  doc: OpenSpecDocument | null
-  docLoading: boolean
-  docError: string | null
+  selectedItemIndex: number | null
+  itemContent: OpenSpecAcceptanceItemContent | null
+  itemLoading: boolean
+  itemError: string | null
   actionBusy: boolean
   actionError: string | null
   externalUpdatedAt: string | null
   load(force?: boolean): Promise<void>
   refreshFromExternalChange(): Promise<void>
   selectChange(workspacePath: string): Promise<void>
-  selectDocument(path: string): Promise<void>
-  acceptCurrent(): Promise<{ ok: boolean; message?: string }>
+  selectAcceptanceItem(index: number | null): Promise<void>
+  setAcceptanceItem(
+    index: number,
+    accepted: boolean
+  ): Promise<{ ok: boolean; message?: string }>
+  setAcceptanceItemNote(
+    index: number,
+    note: string
+  ): Promise<{ ok: boolean; message?: string }>
+  acceptSelectedItemAndAdvance(): Promise<void>
   archiveCurrent(): Promise<{ ok: boolean; message?: string }>
   clearActionError(): void
 }
@@ -37,23 +45,26 @@ function findChange(
   return overview.changes.find((change) => change.workspacePath === key) ?? null
 }
 
-function defaultDocPath(change: OpenSpecAcceptanceChange): string | null {
-  return (
-    change.documents.find((doc) => !doc.accepted)?.path ??
-    change.documents[0]?.path ??
-    null
-  )
+function firstItemIndex(change: OpenSpecAcceptanceChange): number | null {
+  const locations = change.acceptanceTask?.locations ?? []
+  if (locations.length === 0) return null
+  const pending = locations.findIndex((item) => !item.accepted)
+  return pending >= 0 ? pending : 0
 }
+
+const EMPTY_ITEM_STATE = {
+  selectedItemIndex: null,
+  itemContent: null,
+  itemLoading: false,
+  itemError: null
+} as const
 
 export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
   overview: null,
   loading: false,
   error: null,
   selectedChangePath: null,
-  selectedDocPath: null,
-  doc: null,
-  docLoading: false,
-  docError: null,
+  ...EMPTY_ITEM_STATE,
   actionBusy: false,
   actionError: null,
   externalUpdatedAt: null,
@@ -71,37 +82,29 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
           return
         }
         const overview = res.data
+        const previousKey = get().selectedChangePath
+        const previousItemIndex = get().selectedItemIndex
         set({ overview, loading: false })
         if (!overview.workspaceFound) return
-        const currentKey = get().selectedChangePath
-        let change = findChange(overview, currentKey)
-        if (!change) change = overview.changes[0] ?? null
+        const change = findChange(overview, previousKey) ?? overview.changes[0] ?? null
         if (!change) {
           set({
             selectedChangePath: null,
-            selectedDocPath: null,
-            doc: null,
-            docLoading: false,
-            docError: null
+            ...EMPTY_ITEM_STATE
           })
           return
         }
-        const previousDocPath = get().selectedDocPath
-        const keepDoc =
-          previousDocPath && change.documents.some((doc) => doc.path === previousDocPath)
-            ? previousDocPath
-            : null
         set({ selectedChangePath: change.workspacePath })
-        const nextDoc = keepDoc ?? defaultDocPath(change)
-        if (nextDoc) {
-          await get().selectDocument(nextDoc)
+        const locations = change.acceptanceTask?.locations ?? []
+        const keepItem =
+          previousKey === change.workspacePath &&
+          previousItemIndex !== null &&
+          previousItemIndex < locations.length
+        const targetIndex = keepItem ? previousItemIndex : firstItemIndex(change)
+        if (targetIndex !== null) {
+          await get().selectAcceptanceItem(targetIndex)
         } else {
-          set({
-            selectedDocPath: null,
-            doc: null,
-            docLoading: false,
-            docError: null
-          })
+          set({ ...EMPTY_ITEM_STATE })
         }
       } catch (err) {
         set({
@@ -132,35 +135,24 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
       if (!res.ok) return
       const overview = res.data
       const previousKey = get().selectedChangePath
-      const previousDocPath = get().selectedDocPath
-      const change =
-        findChange(overview, previousKey) ?? overview.changes[0] ?? null
+      const previousItemIndex = get().selectedItemIndex
+      const change = findChange(overview, previousKey) ?? overview.changes[0] ?? null
       set({ overview })
       if (!change) {
-        set({
-          selectedChangePath: null,
-          selectedDocPath: null,
-          doc: null,
-          docError: null
-        })
-      } else if (change.workspacePath !== previousKey) {
-        set({
-          selectedChangePath: change.workspacePath,
-          selectedDocPath: null,
-          doc: null,
-          docError: null
-        })
-        const nextDoc = defaultDocPath(change)
-        if (nextDoc) await get().selectDocument(nextDoc)
-      } else if (
-        previousDocPath &&
-        change.documents.some((doc) => doc.path === previousDocPath)
-      ) {
-        await get().selectDocument(previousDocPath)
+        set({ selectedChangePath: null, ...EMPTY_ITEM_STATE })
       } else {
-        const nextDoc = defaultDocPath(change)
-        if (nextDoc) await get().selectDocument(nextDoc)
-        else set({ selectedDocPath: null, doc: null, docError: null })
+        set({ selectedChangePath: change.workspacePath })
+        const locations = change.acceptanceTask?.locations ?? []
+        const keepItem =
+          change.workspacePath === previousKey &&
+          previousItemIndex !== null &&
+          previousItemIndex < locations.length
+        const targetIndex = keepItem ? previousItemIndex : firstItemIndex(change)
+        if (targetIndex !== null) {
+          await get().selectAcceptanceItem(targetIndex)
+        } else {
+          set({ ...EMPTY_ITEM_STATE })
+        }
       }
       set({ externalUpdatedAt: new Date().toISOString() })
     } catch {
@@ -173,91 +165,151 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
     if (!change) return
     set({
       selectedChangePath: workspacePath,
-      selectedDocPath: null,
-      doc: null,
-      docError: null,
+      ...EMPTY_ITEM_STATE,
       actionError: null
     })
-    const nextDoc = defaultDocPath(change)
-    if (nextDoc) await get().selectDocument(nextDoc)
+    const targetIndex = firstItemIndex(change)
+    if (targetIndex !== null) {
+      await get().selectAcceptanceItem(targetIndex)
+    }
   },
 
-  async selectDocument(path) {
+  async selectAcceptanceItem(index) {
+    if (index === null) {
+      set({ ...EMPTY_ITEM_STATE })
+      return
+    }
+    const change = findChange(get().overview, get().selectedChangePath)
+    const locations = change?.acceptanceTask?.locations ?? []
+    const item = locations[index]
+    if (!change || !item) {
+      set({ ...EMPTY_ITEM_STATE })
+      return
+    }
     const mia = getMia()
-    if (!mia) return
-    const sameDoc = get().selectedDocPath === path && get().doc?.path === path
+    if (!mia) {
+      set({
+        selectedItemIndex: index,
+        itemContent: null,
+        itemLoading: false,
+        itemError: 'OpenSpec 服務尚未啟用'
+      })
+      return
+    }
     set({
-      selectedDocPath: path,
-      docLoading: true,
-      docError: null,
-      ...(sameDoc ? {} : { doc: null })
+      selectedItemIndex: index,
+      itemContent: null,
+      itemLoading: true,
+      itemError: null,
+      actionError: null
     })
     try {
-      const res = await mia.openspec.readDocument(path)
-      if (get().selectedDocPath !== path) return
-      if (!res.ok) {
-        set({ docLoading: false, docError: res.error.message, doc: null })
+      const res = await mia.openspec.readAcceptanceItem({
+        change: change.name,
+        path: item.path
+      })
+      if (get().selectedItemIndex !== index || get().selectedChangePath !== change.workspacePath) {
         return
       }
-      set({ doc: res.data, docLoading: false })
+      if (!res.ok) {
+        set({ itemLoading: false, itemError: res.error.message, itemContent: null })
+        return
+      }
+      set({ itemLoading: false, itemError: null, itemContent: res.data })
     } catch (err) {
-      if (get().selectedDocPath !== path) return
+      if (get().selectedItemIndex !== index || get().selectedChangePath !== change.workspacePath) {
+        return
+      }
       set({
-        docLoading: false,
-        doc: null,
-        docError: err instanceof Error ? err.message : '無法讀取文件'
+        itemLoading: false,
+        itemContent: null,
+        itemError: err instanceof Error && err.message ? err.message : '無法讀取驗收項目內容'
       })
     }
   },
 
-  async acceptCurrent() {
+  async setAcceptanceItem(index, accepted) {
     const mia = getMia()
     const change = findChange(get().overview, get().selectedChangePath)
-    const doc = get().doc
-    if (!mia || !change || !doc) {
-      return { ok: false, message: '目前沒有可驗收的文件' }
+    const locations = change?.acceptanceTask?.locations ?? []
+    const item = locations[index]
+    if (!mia || !change || !item) {
+      return { ok: false, message: '目前沒有可驗收的項目' }
     }
     if (get().actionBusy) return { ok: false, message: '目前有其他操作進行中' }
     set({ actionBusy: true, actionError: null })
     try {
-      const res = await mia.openspec.setDocumentAcceptance({
+      const res = await mia.openspec.setAcceptanceItem({
         change: change.name,
-        path: doc.path,
-        accepted: true,
-        baseHash: doc.hash
+        index,
+        path: item.path,
+        accepted
       })
       if (!res.ok) {
         set({ actionBusy: false, actionError: res.error.message })
         return { ok: false, message: res.error.message }
       }
-      const overview = res.data.overview
-      const nextChange =
-        findChange(overview, change.workspacePath) ??
-        overview.changes.find((item) => item.name === change.name) ??
-        null
-      set({ actionBusy: false, overview })
-      if (nextChange) {
-        set({ selectedChangePath: nextChange.workspacePath })
-        if (!nextChange.documents.some((item) => item.path === doc.path)) {
-          const nextDoc = defaultDocPath(nextChange)
-          if (nextDoc) await get().selectDocument(nextDoc)
-          else set({ selectedDocPath: null, doc: null, docError: null })
-        }
-      } else {
-        const first = overview.changes[0] ?? null
-        if (first) {
-          set({ selectedChangePath: first.workspacePath, selectedDocPath: null, doc: null })
-          const nextDoc = defaultDocPath(first)
-          if (nextDoc) await get().selectDocument(nextDoc)
-        } else {
-          set({ selectedChangePath: null, selectedDocPath: null, doc: null })
-        }
-      }
+      set({ actionBusy: false, overview: res.data.overview, actionError: null })
       return { ok: true }
     } catch (err) {
-      const message = err instanceof Error ? err.message : '無法更新驗收狀態'
+      const message = err instanceof Error && err.message ? err.message : '無法更新驗收項目狀態'
       set({ actionBusy: false, actionError: message })
       return { ok: false, message }
+    }
+  },
+
+  async setAcceptanceItemNote(index, note) {
+    const mia = getMia()
+    const change = findChange(get().overview, get().selectedChangePath)
+    const locations = change?.acceptanceTask?.locations ?? []
+    const item = locations[index]
+    if (!mia || !change || !item) {
+      return { ok: false, message: '目前沒有可註記的項目' }
+    }
+    if (get().actionBusy) return { ok: false, message: '目前有其他操作進行中' }
+    set({ actionBusy: true, actionError: null })
+    try {
+      const res = await mia.openspec.setAcceptanceItemNote({
+        change: change.name,
+        index,
+        path: item.path,
+        note
+      })
+      if (!res.ok) {
+        set({ actionBusy: false, actionError: res.error.message })
+        return { ok: false, message: res.error.message }
+      }
+      set({ actionBusy: false, overview: res.data.overview, actionError: null })
+      return { ok: true }
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : '無法儲存驗收註記'
+      set({ actionBusy: false, actionError: message })
+      return { ok: false, message }
+    }
+  },
+
+  async acceptSelectedItemAndAdvance() {
+    const state = get()
+    if (state.actionBusy) return
+    const change = findChange(state.overview, state.selectedChangePath)
+    const locations = change?.acceptanceTask?.locations ?? []
+    const index = state.selectedItemIndex
+    if (!change || index === null) return
+    const current = locations[index]
+    if (!current) return
+    if (!current.accepted) {
+      const result = await state.setAcceptanceItem(index, true)
+      if (!result.ok) return
+    }
+    const latest = get()
+    const latestChange = findChange(latest.overview, latest.selectedChangePath)
+    const latestLocations = latestChange?.acceptanceTask?.locations ?? []
+    for (let offset = 1; offset < latestLocations.length; offset += 1) {
+      const nextIndex = (index + offset) % latestLocations.length
+      if (!latestLocations[nextIndex]?.accepted) {
+        await latest.selectAcceptanceItem(nextIndex)
+        return
+      }
     }
   },
 
@@ -273,11 +325,15 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
         set({ actionBusy: false, actionError: res.error.message })
         return { ok: false, message: res.error.message }
       }
-      set({ actionBusy: false, selectedChangePath: null, selectedDocPath: null, doc: null })
+      set({
+        actionBusy: false,
+        selectedChangePath: null,
+        ...EMPTY_ITEM_STATE
+      })
       await get().load(true)
       return { ok: true }
     } catch (err) {
-      const message = err instanceof Error ? err.message : '歸檔失敗'
+      const message = err instanceof Error && err.message ? err.message : '歸檔失敗'
       set({ actionBusy: false, actionError: message })
       return { ok: false, message }
     }
@@ -295,10 +351,7 @@ export function resetAcceptanceStoreForTests(): void {
     loading: false,
     error: null,
     selectedChangePath: null,
-    selectedDocPath: null,
-    doc: null,
-    docLoading: false,
-    docError: null,
+    ...EMPTY_ITEM_STATE,
     actionBusy: false,
     actionError: null,
     externalUpdatedAt: null

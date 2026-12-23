@@ -24,6 +24,11 @@ export const NAV_MODULES: NavModule[] = [
     description: '驗收：逐份審閱人工驗收文件、標記驗收通過並一鍵歸檔'
   },
   {
+    id: 'acceptance-records',
+    label: '驗收記錄',
+    description: '驗收記錄：唯讀檢視已備份的驗收快照、註記與事件歷史'
+  },
+  {
     id: 'home',
     label: '首頁',
     description: '首頁：查看捷徑、EEG 引擎狀態與最近開啟項目'
@@ -145,6 +150,14 @@ function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
         <svg {...common}>
           <path d="M9 11l3 3L22 4" />
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      )
+    case 'acceptance-records':
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="4" rx="1" />
+          <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" />
+          <path d="m9 13 2 2 4-4" />
         </svg>
       )
     case 'settings':

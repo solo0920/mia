@@ -22,6 +22,8 @@ COPY backend/ai_platform /app/backend/ai_platform
 COPY backend/training /app/backend/training
 COPY backend/governance /app/backend/governance
 COPY backend/eeg_dicom /app/backend/eeg_dicom
+COPY backend/pytorch_workbench /app/backend/pytorch_workbench
+COPY backend/preprocessing_contract /app/backend/preprocessing_contract
 
 USER root
 RUN (getent passwd mia >/dev/null || useradd --create-home --uid 10001 mia) \

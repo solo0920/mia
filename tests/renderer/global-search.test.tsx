@@ -145,4 +145,18 @@ describe('global fuzzy search', () => {
     expect(useAppStore.getState().activeModule).toBe('home')
     expect(screen.queryByRole('listbox', { name: '搜尋結果' })).not.toBeInTheDocument()
   })
+
+  it('closes the dropdown when the pointer leaves the search area', async () => {
+    await renderHydrated()
+    const input = searchInput()
+    fireEvent.focus(input)
+    expect(screen.getByRole('listbox', { name: '搜尋結果' })).toBeInTheDocument()
+
+    const root = input.closest('.top-search') as HTMLElement
+    fireEvent.mouseLeave(root)
+    expect(screen.queryByRole('listbox', { name: '搜尋結果' })).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'eeg' } })
+    expect(screen.getByRole('listbox', { name: '搜尋結果' })).toBeInTheDocument()
+  })
 })

@@ -120,6 +120,14 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     action: { type: 'navigate', moduleId: 'acceptance' }
   },
   {
+    id: 'page-acceptance-records',
+    kind: 'page',
+    title: '驗收記錄',
+    subtitle: '唯讀檢視已備份的驗收快照、項目狀態、註記與事件歷史',
+    keywords: ['acceptance records', '驗收記錄', '備份', '快照', '註記', '歸檔'],
+    action: { type: 'navigate', moduleId: 'acceptance-records' }
+  },
+  {
     id: 'page-settings',
     kind: 'page',
     title: '設定',

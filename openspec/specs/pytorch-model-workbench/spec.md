@@ -297,3 +297,96 @@ PyTorch 模組 SHALL 提供「模型驗收」模式，允許對已完成的後�
 #### Scenario: 文件與 UI 明示非臨床用途
 - **WHEN** 使用者檢視驗收表單與比較報表
 - **THEN** 顯示驗收只使用保留 test 受試者、不重新 fit 前處理，且結果僅供研究／模型設計參考、非臨床診斷用途
+
+### Requirement: A0／A1 已實作狀態
+
+PreprocessingContract（A0）與 Model Trust Gate（A1）已於後續 change 實作並歸檔；介面、報告與文件 MUST 反映實際狀態：`legacy_unversioned` 維持唯讀、不回填 metadata；threshold 尚為 `provisional` 或 final holdout 未就緒時正式 Gate MUST 為 `not_executed`；不得將 `inconclusive` 當成通過或宣稱臨床診斷。
+
+#### Scenario: 狀態標示與 legacy 邊界
+- **WHEN** 使用者查閱 UI、API 或報告中的 A0／A1 狀態
+- **THEN** 顯示實際契約／ Gate 狀態與非臨床研究用途聲明；legacy 模型不得取得新契約資格或 A1 `passed`
+
+
+### Requirement: PreprocessingContract 綁定與拒絕條件
+
+PyTorch 工作台的訓練工作與模型驗收 MUST 綁定有效的 `PreprocessingContract` 與統計 artifact hash（`contract_sha256`、`stats_sha256`）；訓練完成後產生的 metadata／模型 bundle MUST 記錄契約版本、單位、有序通道、濾波器 family／phase、視窗 `n_times`、標準化 profile 與類別順序。以新契約訓練或驗收時，若模型契約與資料／前處理契約不一致、缺必要欄位、形狀或通道順序不符，MUST 以結構化錯誤拒絕（例如 `CONTRACT_MISMATCH`、`STATS_HASH_MISMATCH`、`MODEL_INPUT_MISMATCH`），不得靜默重採樣、轉單位或沿用舊統計。
+
+#### Scenario: 新訓練保存契約與統計身分
+- **WHEN** 使用新契約訓練一個 EEGNet 模型並完成
+- **THEN** job metadata 與模型 bundle 同時包含 `contract_sha256`、`stats_sha256`、完整契約版本與切分資訊；重新開啟或驗收時可驗證一致
+
+#### Scenario: 驗收契約不符
+- **WHEN** 以新契約資料或不同標準化統計對不符契約的模型執行新驗收流程
+- **THEN** 後端回傳 `CONTRACT_MISMATCH`／`STATS_HASH_MISMATCH`，不執行推論、不產生新契約驗收報告
+
+### Requirement: Legacy 模型唯讀邊界
+
+既有未含契約的 PyTorch 工作台 job／模型（例如固定 1–40 Hz、128 Hz、0.5–3.5 s、385 samples、train-only z-score 的 legacy 紀錄）MUST 標記為 `legacy_unversioned` 並保留原語意、唯讀。系統 MUST NOT 自動補造其契約／統計 hash、approval、audit、CI 或 Gate metadata，也不得將其用於新契約線上部署或 A1 PASS 宣告；新欄位只由新流程產生，legacy 紀錄不因欄位新增而自動取得新版 A1 資格或可部署性。可查詢歷史與依原 legacy 語意評估；本階段不提供遷移工具，未來另開 change 並要求重新前處理／訓練／評估。
+
+#### Scenario: Legacy 紀錄不回填且無遷移工具
+- **WHEN** 讀取既有 385 samples 模型、舊訓練工作或歷史驗收紀錄
+- **THEN** 系統顯示 `legacy_unversioned` 與原始狀態，不提供自動轉新契約工具，不補造 contract／stats hash、approval、audit、CI 或 Gate metadata，不因新增欄位取得新版 A1 資格或部署資格
+
+### Requirement: A1 Model Trust Gate 呈現與既有驗收邊界
+
+PyTorch 工作台的後端與 UI SHALL 提供 A1 Model Trust Gate 結果的查詢與顯示，包含整體與各檢查狀態（`passed`／`failed`／`inconclusive`／`not_executed`）、原因、metric／CI／threshold／threshold status、契約與模型 hash、development 與 S011+ final holdout 切分、pilot／正式標示、seeds 與環境版本。既有不可變驗收與保留 test 邊界 MUST 沿用；A1 使用 development subjects，最終驗收使用獨立 final holdout（≥10 位未參與開發），且 A1 調參後不得把同一 test 結果宣稱獨立驗收。既有驗收指標與歷史排名行為 SHALL 維持並新增契約與 Gate 狀態欄位；`failed`／`inconclusive`／`not_executed`／`provisional` 不得被 UI 隱藏或改寫為通過；報表 MUST 標示研究用途、非臨床診斷。
+
+#### Scenario: 查詢 Gate 結果
+- **WHEN** 使用者開啟已完成 A1 評估模型的 Gate 報表
+- **THEN** API 回傳整體與各檢查四態狀態、metric、CI、threshold、原因與 `contract_sha256`；UI 分別顯示通過／失敗／未定／未執行與「研究用途、非臨床診斷」聲明
+
+#### Scenario: Pilot 與正式 Final Holdout 隔離
+- **WHEN** 執行 A1 pilot 與正式評估
+- **THEN** pilot 只使用 development subjects（`eegmmidb` 為 S001–S008）；正式 A1 的 final holdout 須自 S011+ 依預先註冊規則選取至少 10 位未參與開發且取樣率一致者，與 pilot／development 分開記錄；S009–S010 不可作為唯一正式 final holdout；報告顯示 pilot／正式標示與各自 split hash
+
+#### Scenario: Legacy 模型 Gate 狀態
+- **WHEN** 對 legacy 模型查詢或嘗試建立新 A1 模型 Gate 報告
+- **THEN** 顯示缺少有效契約／`legacy_unversioned`，整體不得為 `passed`，且不回填 legacy 缺失的 metadata
+
+### Requirement: PyTorch 容器 worker 與治理 UI
+
+PyTorch 後端 SHALL 支援 opt-in Docker worker：`MIA_PYTORCH_WORKER_RUNTIME=docker` 需 `sha256:` 固定 digest，以 `--network none`、唯讀 rootfs、非 root、cap-drop ALL、no-new-privileges 與資源限制執行，只掛載 job dir 可寫與 data root 唯讀；digest 缺失／不符、Docker 不可用或逾時 MUST 拒絕或清理且不回退本機。UI SHALL 顯示 worker runtime、A1 門檻政策、模型卡與治理 audit，並提供人工門檻凍結表單。
+
+#### Scenario: Docker worker 隔離與 digest 檢查
+- **WHEN** 設定 docker runtime 與固定 digest 並提交訓練或驗收工作
+- **THEN** 後端先檢查 image digest，再以受限容器執行 worker；若 digest 缺失或不符、映像不可用或容器逾時，工作失敗並顯示可讀原因且不修改 active 模型
+
+#### Scenario: 顯示 worker runtime
+- **WHEN** 後端工作台 context 回傳 worker runtime 狀態
+- **THEN** 訓練與驗收畫面顯示 Docker 固定 digest（附 digest 前綴）或本機受限子程序，不將 opt-in Docker runtime 誤示為預設
+
+#### Scenario: 人工凍結門檻
+- **WHEN** 使用者在 UI 填寫 baseline model、evidence SHA-256、確認人與時間並明確勾選確認
+- **THEN** 主程序呼叫治理 API 凍結政策；未填完整或未勾選時按鈕停用，系統不自動確認
+
+### Requirement: PyTorch 研究實驗引擎（多 seed／k-fold／channel ablation）
+
+PyTorch 工作台後端 SHALL 提供研究實驗 API，以已完成訓練工作快照或模型來源執行多 seed、subject-wise k-fold 與 inference-time channel ablation（只遮蔽指定通道，不改原始資料）。實驗 MUST 保存 kind、seeds、config、trials、per-subject 指標、experiment SHA-256 與研究用途／非臨床聲明；報表 MUST 以受試者為單位呈現 bootstrap CI（少於 2 位明示不可用），受試者 < 5 或 seed < 5 加註小樣本警告；ablation MUST 呈現配對差異、CI 與 effect size，MUST NOT 宣稱因果或取代 A1 Gate。k-fold 切分 MUST 以受試者為單位且 train／test 不重疊。UI SHALL 在模型驗收模式提供實驗表單與摘要。
+
+#### Scenario: 多 seed 實驗
+- **WHEN** 使用者以已完成訓練工作建立 multi_seed 實驗
+- **THEN** 後端依指定 seeds 各自訓練並以保留 test 受試者評估，回傳每 trial 指標、per-subject 指標、平均與 seed 變異摘要及 experiment SHA-256
+
+#### Scenario: subject-wise k-fold 實驗
+- **WHEN** 使用者建立 k_fold 實驗並指定折數
+- **THEN** 後端將受試者分為不重疊測試折，每折僅以其他受試者訓練／驗證，回傳各折與受試者層級 CI，並拒絕不足受試者或非法折數
+
+#### Scenario: Channel ablation 實驗
+- **WHEN** 使用者建立 ablation 實驗並指定通道
+- **THEN** 後端對同一 checkpoint 執行完整與遮蔽指定通道的推論，保存實際遮蔽通道、配對差異、CI／effect size 可用性與非因果聲明；找不到指定通道時回傳 `ABLATION_CHANNEL_NOT_FOUND` 並使實驗失敗且不產生成功摘要
+
+### Requirement: 模型版本生命週期與不可變治理紀錄
+
+Model Trust governance SHALL 提供模型版本生命週期儲存與 API：以已完成且契約綁定的訓練工作與驗收報告建立 `candidate` 版本，狀態僅允許 `candidate → reviewed → promoted → retired`，每次轉換 MUST 要求非空操作者與理由並寫入新的不可變快照（舊修訂不可覆寫）與 append-only audit；`promoted` MUST 要求引用已儲存的 A1 Gate 報告且其 `overall.status=passed`，否則回 `GATE_NOT_PASSED`；legacy／未綁定契約或訓練／驗收不一致的資料 MUST 被拒絕。UI SHALL 顯示版本狀態、Gate 狀態、model card／checkpoint hash、歷史與人工轉換表單，且 MUST NOT 提供修改歷史報告的功能；所有版本與報告 MUST 標示研究用途、非臨床診斷。
+
+#### Scenario: 建立候選版本
+- **WHEN** 使用者以已完成且有契約綁定的訓練工作與驗收報告建立模型版本
+- **THEN** 系統寫入不可變 candidate 快照、可重現 lineage 與 model card，並回傳模型版本 id 與 snapshot hash
+
+#### Scenario: 人工生命週期轉換
+- **WHEN** 使用者依序填寫操作者與理由將 candidate 轉為 reviewed、reviewed 轉為 promoted、promoted 轉為 retired
+- **THEN** 每次轉換產生新修訂快照並保留先前修訂；未提供操作者／理由或跳級轉換被拒絕，promoted 未具 passed Gate 報告時被拒絕
+
+#### Scenario: 快照遭竄改
+- **WHEN** 已儲存的模型版本快照內容被修改
+- **THEN** 讀取與轉換回傳 `MODEL_VERSION_INTEGRITY_FAILED`，不採用遭竄改狀態

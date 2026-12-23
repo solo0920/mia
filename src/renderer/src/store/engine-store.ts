@@ -12,6 +12,7 @@ export const ENGINE_STATE_LABELS: Record<EngineStatus['state'], string> = {
 export const ENGINE_SOURCE_LABELS: Record<NonNullable<EngineStatus['resolvedFrom']>, string> = {
   setting: '應用程式設定',
   env: '環境變數 MIA_PYTHON',
+  bundled: '封裝內建 Python runtime',
   '.venv': '專案 .venv',
   path: '系統 PATH'
 }

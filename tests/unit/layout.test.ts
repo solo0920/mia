@@ -38,6 +38,10 @@ describe('layout helpers', () => {
     }
   })
 
+  it('defaults the side pane to open', () => {
+    expect(DEFAULT_LAYOUT.sidePaneCollapsed).toBe(false)
+  })
+
   it('gives the full freed space to main when the side pane is collapsed', () => {
     const open = mainWidthFor(1440, { ...DEFAULT_LAYOUT, sidePaneCollapsed: false })
     const collapsed = mainWidthFor(1440, { ...DEFAULT_LAYOUT, sidePaneCollapsed: true })

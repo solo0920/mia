@@ -124,7 +124,7 @@ function renderList(
       }
       const task = item.task ? tasksByLine.get(item.lineNumber) ?? null : null
       if (task) {
-        const interactive = Boolean(onToggleTask) && !taskDisabled
+        const interactive = Boolean(onToggleTask) && !taskDisabled && !task.acceptance
         children.push(
           <li
             key={`${keyPrefix}-task-${item.lineNumber}`}
@@ -137,7 +137,16 @@ function renderList(
               className="md-task-toggle"
               role="checkbox"
               aria-checked={task.checked}
-              aria-label={`${task.checked ? '取消完成' : '標記完成'}：${task.text}`}
+              aria-label={
+                task.acceptance
+                  ? `人工驗收（由驗收流程自動勾選）：${task.text}`
+                  : `${task.checked ? '取消完成' : '標記完成'}：${task.text}`
+              }
+              title={
+                task.acceptance
+                  ? '人工驗收由驗收項目／文件驗收流程自動勾選，不提供手動點選'
+                  : undefined
+              }
               disabled={!interactive}
               onClick={() => onToggleTask?.(task.line, !task.checked)}
             >

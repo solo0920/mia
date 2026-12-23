@@ -31,12 +31,20 @@
 ### 2. 評估流程與重現腳本
 
 - [ ] 建立 Phase 1D 評估流程與腳本：event-level sensitivity、precision、每小時誤報數（FP/hour）、interval overlap／duration error、subject／record 分割、按 kind／品質分組，記錄環境與參數版本；S001R04 僅列 UI／效能／偽影觀察。
+- 進度（2026-12-23）：已實作受治理的離線評估流程 `backend/eeg_patterns/external_validation.py` 與 CLI `scripts/eeg/evaluate_pattern_validation.py`（授權紀錄必填、manifest hash 比對、S001R04 拒絕、event-level 指標、FP/hour、duration error、interval overlap、品質分組、可重現 report hash），並以合成 fixture 測試；**尚未取得授權資料，因此本項維持未勾選，不產生外部驗證結論**。
 - 驗證：以小型核准 fixture 執行 smoke test 並產生可重現報告，S001R04 未被用於準確度結論。
 
 ### 3. Baseline 報告與門檻修正提案
 
 - [ ] 產出 Phase 1D baseline 報告與門檻修正提案，評估兩個 experimental pattern（`spike_wave_3hz`、`burst_suppression`）是否維持 experimental；本 change 連結與拆分結果在此追蹤；無可用資料時明確記錄 blocker 與不得宣稱的指標。
 - 驗證：報告含所有指標與版本／參數，審閱紀錄確認無臨床準確度或診斷宣稱。
+
+## Phase 3 5.10 外部驗證與治理審查紀錄
+
+- 2026-12-22 已完成 Phase 3 5.9–5.10 治理與回歸檢視（詳見 `backend/eeg_patterns/PHASE_3_5_10_EXTERNAL_VALIDATION_AND_GOVERNANCE_REVIEW.md`）：外部驗證仍因本文件「資料治理前提」所列未授權／無另指派專責負責人狀態而 **blocked**，未引用任何未授權資料，不宣稱 sensitivity、precision、FP/hour 或準確度。
+- 5.9 PyTorch ranker（`eeg-pattern-ranker` 0.1.0，seeded weights／可選 checkpoint）僅通過合成契約、heuristic 對照與強制失敗回退測試；仍屬候選／實驗性，非臨床模型，不得作為外部驗證替代。
+- 5.6 Top-N 載入更多、5.7 經確認衍生 Annotation／JSON 匯出（只寫獨立衍伸檔、`notWrittenToSource: true`）、5.8 超限大檔重疊分段與效能量測均已完成合成與回歸驗證；相關數字與版本追溯見 `docs/eeg-pattern-search.md` 及各報告。
+- 下方三項移轉任務維持未勾選，待取得書面／可追溯授權並啟動 `add-eeg-pattern-research-validation` 後執行。
 
 ## 與原 change 的界線
 

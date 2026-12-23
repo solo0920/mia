@@ -13,7 +13,7 @@ import {
   type Dirent,
   type FSWatcher
 } from 'node:fs'
-import { access, lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -24,7 +24,15 @@ import {
 import type {
   OpenSpecAcceptanceChange,
   OpenSpecAcceptanceDocument,
+  OpenSpecAcceptanceItemContent,
+  OpenSpecAcceptanceItemRequest,
+  OpenSpecAcceptanceLocation,
   OpenSpecAcceptanceOverview,
+  OpenSpecAcceptanceRecord,
+  OpenSpecAcceptanceRecordDetail,
+  OpenSpecAcceptanceRecordItem,
+  OpenSpecAcceptanceRecordSummary,
+  OpenSpecAcceptanceRecordsOverview,
   OpenSpecApplyBlocker,
   OpenSpecApplyCheckRecord,
   OpenSpecApplyCheckStatus,
@@ -39,6 +47,11 @@ import type {
   OpenSpecDocumentInfo,
   OpenSpecDocumentKind,
   OpenSpecOverview,
+  OpenSpecReadAcceptanceRecordInput,
+  OpenSpecSetAcceptanceItemInput,
+  OpenSpecSetAcceptanceItemNoteInput,
+  OpenSpecSetAcceptanceItemNoteResult,
+  OpenSpecSetAcceptanceItemResult,
   OpenSpecSetAllTasksInput,
   OpenSpecSetDocumentAcceptanceInput,
   OpenSpecSetDocumentAcceptanceResult,
@@ -51,6 +64,11 @@ import type {
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 const MAX_OVERVIEW_FILES = 400
 const MAX_APPLY_CHECKS = 20
+const MAX_ACCEPTANCE_LOCATION_FILE_BYTES = 256 * 1024
+const MAX_ACCEPTANCE_LOCATION_ENTRIES = 30
+const MAX_ACCEPTANCE_ITEM_BYTES = 512 * 1024
+const MAX_ACCEPTANCE_NOTE_LENGTH = 4000
+const MAX_ACCEPTANCE_HISTORY_RECORDS = 200
 
 export class OpenSpecError extends Error {
   readonly code: string
@@ -611,6 +629,119 @@ export function scanOpenSpecTasks(content: string): OpenSpecTask[] {
   return tasks
 }
 
+function cleanAcceptanceLocationString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.replace(/\s+/g, ' ').trim()
+  if (!trimmed || trimmed.length > maxLength) return null
+  return trimmed
+}
+
+function parseAcceptanceLocationEntries(raw: unknown): OpenSpecAcceptanceLocation[] {
+  if (!Array.isArray(raw)) return []
+  const entries: OpenSpecAcceptanceLocation[] = []
+  for (const item of raw.slice(0, MAX_ACCEPTANCE_LOCATION_ENTRIES)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const locationPath = cleanAcceptanceLocationString(record.path, 512)
+    if (!locationPath) continue
+    const entry: OpenSpecAcceptanceLocation = {
+      label: cleanAcceptanceLocationString(record.label, 200) ?? locationPath,
+      path: locationPath
+    }
+    const symbol = cleanAcceptanceLocationString(record.symbol, 256)
+    if (symbol) entry.symbol = symbol
+    const note = cleanAcceptanceLocationString(record.note, 600)
+    if (note) entry.note = note
+    if (
+      typeof record.line === 'number' &&
+      Number.isInteger(record.line) &&
+      record.line > 0 &&
+      record.line <= 1000000
+    ) {
+      entry.line = record.line
+    }
+    entries.push(entry)
+  }
+  return entries
+}
+
+async function readAcceptanceLocationsMap(
+  changeDirAbs: string
+): Promise<Record<string, OpenSpecAcceptanceLocation[]> | null> {
+  const filePath = path.join(changeDirAbs, 'acceptance-locations.json')
+  const stat = await lstat(filePath).catch(() => null)
+  if (
+    !stat ||
+    stat.isSymbolicLink() ||
+    !stat.isFile() ||
+    stat.size > MAX_ACCEPTANCE_LOCATION_FILE_BYTES
+  ) {
+    return null
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(await readFile(filePath, 'utf8'))
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const tasksMap = (parsed as Record<string, unknown>).tasks
+  if (!tasksMap || typeof tasksMap !== 'object' || Array.isArray(tasksMap)) return null
+  const result: Record<string, OpenSpecAcceptanceLocation[]> = {}
+  for (const [key, rawEntries] of Object.entries(tasksMap as Record<string, unknown>)) {
+    const entries = parseAcceptanceLocationEntries(rawEntries)
+    if (entries.length > 0) result[key] = entries
+  }
+  return Object.keys(result).length > 0 ? result : null
+}
+
+function acceptanceTaskNumber(text: string): string | null {
+  return /^(\d+(?:\.\d+)*)/.exec(text.trim())?.[1] ?? null
+}
+
+function acceptanceItemKey(
+  changePrefix: string,
+  taskKey: string,
+  index: number,
+  itemPath: string
+): string {
+  return `${changePrefix}tasks.md#acceptance-item:${taskKey}:${index}:${itemPath}`
+}
+
+function acceptanceItemFingerprint(
+  taskKey: string,
+  index: number,
+  item: OpenSpecAcceptanceLocation
+): string {
+  return sha256(
+    JSON.stringify({
+      task: taskKey,
+      index,
+      label: item.label,
+      path: item.path,
+      symbol: item.symbol ?? null,
+      line: item.line ?? null,
+      note: item.note ?? null
+    })
+  )
+}
+
+async function loadAcceptanceLocationsForTasks(
+  changeDirAbs: string,
+  tasks: OpenSpecTask[]
+): Promise<OpenSpecTask[]> {
+  if (!tasks.some((task) => task.acceptance)) return tasks
+  const locationsMap = await readAcceptanceLocationsMap(changeDirAbs)
+  if (!locationsMap) return tasks
+  return tasks.map((task) => {
+    if (!task.acceptance) return task
+    const key = /^(\d+(?:\.\d+)*)/.exec(task.text.trim())?.[1]
+    if (!key) return task
+    const locations = locationsMap[key]
+    return locations && locations.length > 0 ? { ...task, locations } : task
+  })
+}
+
 function splitLinesPreservingTrailing(content: string): { lines: string[]; trailing: boolean } {
   const trailing = /(?:\r\n|\n|\r)$/.test(content)
   const lines = content.split(/\r\n|\n|\r/)
@@ -861,6 +992,223 @@ interface AcceptanceRecord {
   acceptedAt: string
 }
 
+interface AcceptanceNoteRecord {
+  note: string
+  updatedAt: string
+}
+
+interface AcceptanceHistoryRecord extends OpenSpecAcceptanceRecord {
+  /** Workspace-relative change directory, used to scope and clean up history. */
+  changePath: string
+}
+
+function parseAcceptanceItemContent(value: unknown): OpenSpecAcceptanceItemContent | null {
+  if (!isRecord(value)) return null
+  if (
+    typeof value.path !== 'string' ||
+    typeof value.name !== 'string' ||
+    (value.kind !== 'markdown' && value.kind !== 'source' && value.kind !== 'text') ||
+    typeof value.content !== 'string' ||
+    typeof value.sizeBytes !== 'number' ||
+    !Number.isFinite(value.sizeBytes) ||
+    typeof value.lineCount !== 'number' ||
+    !Number.isFinite(value.lineCount)
+  ) {
+    return null
+  }
+  return {
+    path: value.path,
+    name: value.name,
+    kind: value.kind,
+    content: value.content,
+    sizeBytes: value.sizeBytes,
+    lineCount: value.lineCount
+  }
+}
+
+function parseAcceptanceRecordItem(value: unknown): OpenSpecAcceptanceRecordItem | null {
+  if (!isRecord(value)) return null
+  const label = typeof value.label === 'string' ? value.label.trim() : ''
+  const itemPath = typeof value.path === 'string' ? value.path.trim() : ''
+  if (!label || !itemPath) return null
+  const item: OpenSpecAcceptanceRecordItem = {
+    label,
+    path: itemPath,
+    accepted: value.accepted === true,
+    acceptedAt: typeof value.acceptedAt === 'string' ? value.acceptedAt : null
+  }
+  if (typeof value.symbol === 'string' && value.symbol.trim() !== '') item.symbol = value.symbol
+  if (typeof value.line === 'number' && Number.isInteger(value.line) && value.line > 0) {
+    item.line = value.line
+  }
+  if (typeof value.note === 'string' && value.note.trim() !== '') item.note = value.note
+  if (typeof value.acceptanceNote === 'string' && value.acceptanceNote.trim() !== '') {
+    item.acceptanceNote = value.acceptanceNote
+  }
+  if (typeof value.acceptanceNoteUpdatedAt === 'string') {
+    item.acceptanceNoteUpdatedAt = value.acceptanceNoteUpdatedAt
+  } else if (value.acceptanceNoteUpdatedAt === null) {
+    item.acceptanceNoteUpdatedAt = null
+  }
+  if (value.content !== undefined) {
+    const content = parseAcceptanceItemContent(value.content)
+    if (content) item.content = content
+  }
+  return item
+}
+
+function parseAcceptanceDocumentRecord(value: unknown): OpenSpecAcceptanceDocument | null {
+  if (!isRecord(value)) return null
+  if (
+    typeof value.path !== 'string' ||
+    typeof value.name !== 'string' ||
+    (value.kind !== 'proposal' &&
+      value.kind !== 'design' &&
+      value.kind !== 'tasks' &&
+      value.kind !== 'spec' &&
+      value.kind !== 'other') ||
+    typeof value.title !== 'string' ||
+    typeof value.hash !== 'string' ||
+    typeof value.accepted !== 'boolean'
+  ) {
+    return null
+  }
+  return {
+    path: value.path,
+    name: value.name,
+    kind: value.kind,
+    title: value.title,
+    hash: value.hash,
+    accepted: value.accepted,
+    acceptedAt: typeof value.acceptedAt === 'string' ? value.acceptedAt : null
+  }
+}
+
+function parseAcceptanceSnapshotHistoryRecord(value: unknown): OpenSpecAcceptanceRecord | null {
+  if (!isRecord(value)) return null
+  if (value.kind !== 'item' && value.kind !== 'document') return null
+  if (
+    typeof value.change !== 'string' ||
+    typeof value.path !== 'string' ||
+    typeof value.label !== 'string' ||
+    typeof value.accepted !== 'boolean' ||
+    typeof value.at !== 'string'
+  ) {
+    return null
+  }
+  const record: OpenSpecAcceptanceRecord = {
+    kind: value.kind,
+    change: value.change,
+    path: value.path,
+    label: value.label,
+    accepted: value.accepted,
+    at: value.at
+  }
+  if (typeof value.index === 'number' && Number.isInteger(value.index) && value.index >= 0) {
+    record.index = value.index
+  }
+  if (typeof value.taskKey === 'string' && value.taskKey !== '') record.taskKey = value.taskKey
+  if (typeof value.note === 'string' && value.note.trim() !== '') {
+    record.note = value.note.trim().slice(0, MAX_ACCEPTANCE_NOTE_LENGTH)
+  }
+  return record
+}
+
+function parseAcceptanceRecordDetail(value: unknown): OpenSpecAcceptanceRecordDetail | null {
+  if (!isRecord(value)) return null
+  if (
+    typeof value.change !== 'string' ||
+    value.change.trim() === '' ||
+    typeof value.workspacePath !== 'string' ||
+    typeof value.title !== 'string' ||
+    typeof value.summary !== 'string' ||
+    typeof value.updatedAt !== 'string'
+  ) {
+    return null
+  }
+  const archivedPath =
+    typeof value.archivedPath === 'string' && value.archivedPath.trim() !== ''
+      ? value.archivedPath
+      : null
+  const archivedAt = typeof value.archivedAt === 'string' ? value.archivedAt : null
+  let acceptanceTask: OpenSpecAcceptanceRecordDetail['acceptanceTask'] = null
+  if (
+    isRecord(value.acceptanceTask) &&
+    typeof value.acceptanceTask.line === 'number' &&
+    Number.isInteger(value.acceptanceTask.line) &&
+    value.acceptanceTask.line > 0 &&
+    typeof value.acceptanceTask.checked === 'boolean' &&
+    typeof value.acceptanceTask.text === 'string'
+  ) {
+    acceptanceTask = {
+      line: value.acceptanceTask.line,
+      checked: value.acceptanceTask.checked,
+      text: value.acceptanceTask.text
+    }
+  }
+  const items = Array.isArray(value.items)
+    ? value.items
+        .map(parseAcceptanceRecordItem)
+        .filter((item): item is OpenSpecAcceptanceRecordItem => item !== null)
+    : []
+  const documents = Array.isArray(value.documents)
+    ? value.documents
+        .map(parseAcceptanceDocumentRecord)
+        .filter((doc): doc is OpenSpecAcceptanceDocument => doc !== null)
+    : []
+  const history = Array.isArray(value.history)
+    ? value.history
+        .map(parseAcceptanceSnapshotHistoryRecord)
+        .filter((record): record is OpenSpecAcceptanceRecord => record !== null)
+    : []
+  const numberOrZero = (input: unknown): number =>
+    typeof input === 'number' && Number.isFinite(input) && input >= 0 ? Math.floor(input) : 0
+  const acceptedItems = numberOrZero(value.acceptedItems)
+  const totalItems = numberOrZero(value.totalItems)
+  const acceptedCount = numberOrZero(value.acceptedCount)
+  const totalDocuments = numberOrZero(value.totalDocuments)
+  const completedTasks = numberOrZero(value.completedTasks)
+  const totalTasks = numberOrZero(value.totalTasks)
+  const validateValid =
+    typeof value.validateValid === 'boolean' ? value.validateValid : null
+  const archiveBlockers = Array.isArray(value.archiveBlockers)
+    ? value.archiveBlockers.filter((entry): entry is string => typeof entry === 'string')
+    : []
+  return {
+    change: value.change,
+    workspacePath: value.workspacePath,
+    title: value.title,
+    summary: value.summary,
+    archivedPath,
+    archivedAt,
+    updatedAt: value.updatedAt,
+    acceptanceTask,
+    items,
+    documents,
+    acceptedItems,
+    totalItems,
+    allItemsAccepted: value.allItemsAccepted === true,
+    acceptedCount,
+    totalDocuments,
+    allDocumentsAccepted: value.allDocumentsAccepted === true,
+    manualAcceptancePassed: value.manualAcceptancePassed === true,
+    completedTasks,
+    totalTasks,
+    validateValid,
+    validationMessage: typeof value.validationMessage === 'string' ? value.validationMessage : '',
+    archiveReady: value.archiveReady === true,
+    archiveBlocked: value.archiveBlocked === true,
+    archiveBlockers,
+    history
+  }
+}
+
+function cloneAcceptanceRecordDetail(
+  detail: OpenSpecAcceptanceRecordDetail
+): OpenSpecAcceptanceRecordDetail {
+  return JSON.parse(JSON.stringify(detail)) as OpenSpecAcceptanceRecordDetail
+}
+
 interface CurrentTaskCheck {
   status: OpenSpecApplyCheckStatus
   message: string
@@ -879,6 +1227,12 @@ export class OpenspecService {
   private readonly applyStatePath: string | null
   private acceptanceLoaded = false
   private acceptanceByWorkspace = new Map<string, Map<string, AcceptanceRecord>>()
+  private acceptanceNotesByWorkspace = new Map<string, Map<string, AcceptanceNoteRecord>>()
+  private acceptanceHistoryByWorkspace = new Map<string, AcceptanceHistoryRecord[]>()
+  private acceptanceBackupsByWorkspace = new Map<
+    string,
+    Map<string, OpenSpecAcceptanceRecordDetail>
+  >()
 
   private locks = new Map<string, Promise<void>>()
   private applyState: OpenSpecApplyState = {
@@ -1139,23 +1493,115 @@ export class OpenspecService {
     try {
       const raw = JSON.parse(readFileSync(this.acceptancePath, 'utf8')) as unknown
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
-      const workspaces = (raw as Record<string, unknown>).workspaces
-      if (!workspaces || typeof workspaces !== 'object' || Array.isArray(workspaces)) return
-      for (const [rootKey, docs] of Object.entries(workspaces as Record<string, unknown>)) {
-        if (!docs || typeof docs !== 'object' || Array.isArray(docs)) continue
-        const map = new Map<string, AcceptanceRecord>()
-        for (const [docPath, value] of Object.entries(docs as Record<string, unknown>)) {
-          if (!value || typeof value !== 'object' || Array.isArray(value)) continue
-          const record = value as Record<string, unknown>
-          if (typeof record.hash === 'string' && typeof record.acceptedAt === 'string') {
-            map.set(docPath, { hash: record.hash, acceptedAt: record.acceptedAt })
+      const parsed = raw as Record<string, unknown>
+      const workspaces = parsed.workspaces
+      if (workspaces && typeof workspaces === 'object' && !Array.isArray(workspaces)) {
+        for (const [rootKey, docs] of Object.entries(workspaces as Record<string, unknown>)) {
+          if (!docs || typeof docs !== 'object' || Array.isArray(docs)) continue
+          const map = new Map<string, AcceptanceRecord>()
+          for (const [docPath, value] of Object.entries(docs as Record<string, unknown>)) {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+            const record = value as Record<string, unknown>
+            if (typeof record.hash === 'string' && typeof record.acceptedAt === 'string') {
+              map.set(docPath, { hash: record.hash, acceptedAt: record.acceptedAt })
+            }
+          }
+          if (map.size > 0) this.acceptanceByWorkspace.set(rootKey, map)
+        }
+      }
+      const notesByRoot = parsed.itemNotes
+      if (notesByRoot && typeof notesByRoot === 'object' && !Array.isArray(notesByRoot)) {
+        for (const [rootKey, rawNotes] of Object.entries(notesByRoot as Record<string, unknown>)) {
+          if (!rawNotes || typeof rawNotes !== 'object' || Array.isArray(rawNotes)) continue
+          const notes = new Map<string, AcceptanceNoteRecord>()
+          for (const [itemKey, value] of Object.entries(rawNotes as Record<string, unknown>)) {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+            const record = value as Record<string, unknown>
+            if (
+              typeof record.note === 'string' &&
+              record.note.trim() !== '' &&
+              typeof record.updatedAt === 'string'
+            ) {
+              notes.set(itemKey, { note: record.note.trim(), updatedAt: record.updatedAt })
+            }
+          }
+          if (notes.size > 0) this.acceptanceNotesByWorkspace.set(rootKey, notes)
+        }
+      }
+      const historyByRoot = parsed.history
+      if (historyByRoot && typeof historyByRoot === 'object' && !Array.isArray(historyByRoot)) {
+        for (const [rootKey, rawHistory] of Object.entries(historyByRoot as Record<string, unknown>)) {
+          if (!Array.isArray(rawHistory)) continue
+          const history: AcceptanceHistoryRecord[] = []
+          for (const value of rawHistory) {
+            const record = this.parseAcceptanceHistoryRecord(value)
+            if (record) history.push(record)
+          }
+          if (history.length > 0) {
+            this.acceptanceHistoryByWorkspace.set(
+              rootKey,
+              history.slice(-MAX_ACCEPTANCE_HISTORY_RECORDS)
+            )
           }
         }
-        if (map.size > 0) this.acceptanceByWorkspace.set(rootKey, map)
+      }
+      const backupsByRoot = parsed.acceptanceBackups
+      if (backupsByRoot && typeof backupsByRoot === 'object' && !Array.isArray(backupsByRoot)) {
+        for (const [rootKey, rawBackups] of Object.entries(
+          backupsByRoot as Record<string, unknown>
+        )) {
+          if (!rawBackups || typeof rawBackups !== 'object' || Array.isArray(rawBackups)) continue
+          const backups = new Map<string, OpenSpecAcceptanceRecordDetail>()
+          for (const [changePath, rawDetail] of Object.entries(
+            rawBackups as Record<string, unknown>
+          )) {
+            const detail = parseAcceptanceRecordDetail(rawDetail)
+            if (detail) backups.set(changePath, detail)
+          }
+          if (backups.size > 0) this.acceptanceBackupsByWorkspace.set(rootKey, backups)
+        }
       }
     } catch {
       /* ignore corrupt acceptance state; documents simply appear unaccepted */
     }
+  }
+
+  private parseAcceptanceHistoryRecord(value: unknown): AcceptanceHistoryRecord | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    const record = value as Record<string, unknown>
+    if (
+      record.kind !== 'item' &&
+      record.kind !== 'document'
+    ) {
+      return null
+    }
+    if (
+      typeof record.changePath !== 'string' ||
+      typeof record.change !== 'string' ||
+      typeof record.path !== 'string' ||
+      typeof record.label !== 'string' ||
+      typeof record.accepted !== 'boolean' ||
+      typeof record.at !== 'string'
+    ) {
+      return null
+    }
+    const parsed: AcceptanceHistoryRecord = {
+      changePath: record.changePath,
+      kind: record.kind,
+      change: record.change,
+      path: record.path,
+      label: record.label,
+      accepted: record.accepted,
+      at: record.at
+    }
+    if (typeof record.index === 'number' && Number.isInteger(record.index) && record.index >= 0) {
+      parsed.index = record.index
+    }
+    if (typeof record.taskKey === 'string' && record.taskKey !== '') parsed.taskKey = record.taskKey
+    if (typeof record.note === 'string' && record.note.trim() !== '') {
+      parsed.note = record.note.trim().slice(0, MAX_ACCEPTANCE_NOTE_LENGTH)
+    }
+    return parsed
   }
 
   private acceptanceForWorkspace(): Map<string, AcceptanceRecord> {
@@ -1167,6 +1613,55 @@ export class OpenspecService {
       this.acceptanceByWorkspace.set(key, map)
     }
     return map
+  }
+
+  private acceptanceNotesForWorkspace(): Map<string, AcceptanceNoteRecord> {
+    this.loadAcceptanceStore()
+    const key = acceptanceStoreKey(this.root)
+    let map = this.acceptanceNotesByWorkspace.get(key)
+    if (!map) {
+      map = new Map<string, AcceptanceNoteRecord>()
+      this.acceptanceNotesByWorkspace.set(key, map)
+    }
+    return map
+  }
+
+  private acceptanceHistoryForWorkspace(): AcceptanceHistoryRecord[] {
+    this.loadAcceptanceStore()
+    const key = acceptanceStoreKey(this.root)
+    let history = this.acceptanceHistoryByWorkspace.get(key)
+    if (!history) {
+      history = []
+      this.acceptanceHistoryByWorkspace.set(key, history)
+    }
+    return history
+  }
+
+  private acceptanceBackupsForWorkspace(): Map<string, OpenSpecAcceptanceRecordDetail> {
+    this.loadAcceptanceStore()
+    const key = acceptanceStoreKey(this.root)
+    let backups = this.acceptanceBackupsByWorkspace.get(key)
+    if (!backups) {
+      backups = new Map<string, OpenSpecAcceptanceRecordDetail>()
+      this.acceptanceBackupsByWorkspace.set(key, backups)
+    }
+    return backups
+  }
+
+  private appendAcceptanceHistory(
+    record: Omit<AcceptanceHistoryRecord, 'at'> & { at?: string }
+  ): void {
+    const history = this.acceptanceHistoryForWorkspace()
+    const entry: AcceptanceHistoryRecord = {
+      ...record,
+      at: record.at ?? new Date().toISOString()
+    }
+    if (entry.note) entry.note = entry.note.trim().slice(0, MAX_ACCEPTANCE_NOTE_LENGTH)
+    else delete entry.note
+    history.push(entry)
+    if (history.length > MAX_ACCEPTANCE_HISTORY_RECORDS) {
+      history.splice(0, history.length - MAX_ACCEPTANCE_HISTORY_RECORDS)
+    }
   }
 
   private async saveAcceptanceStore(): Promise<void> {
@@ -1184,11 +1679,49 @@ export class OpenspecService {
       }
       workspaces[rootKey] = docs
     }
-    const payload = { version: 1, workspaces }
+    const itemNotes: Record<string, Record<string, AcceptanceNoteRecord>> = {}
+    for (const [rootKey, map] of [...this.acceptanceNotesByWorkspace.entries()].sort(([a], [b]) =>
+      a.localeCompare(b)
+    )) {
+      if (map.size === 0) continue
+      const notes: Record<string, AcceptanceNoteRecord> = {}
+      for (const [itemKey, record] of [...map.entries()].sort(([a], [b]) =>
+        a.localeCompare(b)
+      )) {
+        notes[itemKey] = record
+      }
+      itemNotes[rootKey] = notes
+    }
+    const history: Record<string, AcceptanceHistoryRecord[]> = {}
+    for (const [rootKey, records] of [...this.acceptanceHistoryByWorkspace.entries()].sort(
+      ([a], [b]) => a.localeCompare(b)
+    )) {
+      if (records.length === 0) continue
+      history[rootKey] = records
+    }
+    const acceptanceBackups: Record<string, Record<string, OpenSpecAcceptanceRecordDetail>> = {}
+    for (const [rootKey, map] of [...this.acceptanceBackupsByWorkspace.entries()].sort(
+      ([a], [b]) => a.localeCompare(b)
+    )) {
+      if (map.size === 0) continue
+      const backups: Record<string, OpenSpecAcceptanceRecordDetail> = {}
+      for (const [changePath, detail] of [...map.entries()].sort(([a], [b]) =>
+        a.localeCompare(b)
+      )) {
+        backups[changePath] = detail
+      }
+      acceptanceBackups[rootKey] = backups
+    }
+    const payload = { version: 3, workspaces, itemNotes, history, acceptanceBackups }
     await mkdir(path.dirname(this.acceptancePath), { recursive: true })
     const tmp = `${this.acceptancePath}.mia-tmp-${process.pid}-${Date.now()}`
-    await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
-    await rename(tmp, this.acceptancePath)
+    try {
+      await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
+      await rename(tmp, this.acceptancePath)
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {})
+      throw error
+    }
   }
 
   setApplyStateListener(listener: ((state: OpenSpecApplyState) => void) | null): void {
@@ -1563,6 +2096,13 @@ export class OpenspecService {
     const name = path.posix.basename(normalized)
     const kind = docKindFromName(name, normalized)
     const hash = sha256(content)
+    const tasks =
+      kind === 'tasks'
+        ? await loadAcceptanceLocationsForTasks(
+            path.dirname(candidate),
+            scanOpenSpecTasks(content)
+          )
+        : []
     return {
       path: normalized,
       name,
@@ -1570,7 +2110,90 @@ export class OpenspecService {
       title: docTitle({ name, path: normalized, kind }),
       content,
       hash,
-      tasks: kind === 'tasks' ? scanOpenSpecTasks(content) : []
+      tasks
+    }
+  }
+
+  async readAcceptanceItem(input: OpenSpecAcceptanceItemRequest): Promise<OpenSpecAcceptanceItemContent> {
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      typeof input.change !== 'string' ||
+      typeof input.path !== 'string'
+    ) {
+      throw new OpenSpecError('無效的驗收項目參數', 'VALIDATION_ERROR')
+    }
+    validateChangeName(input.change)
+    const requested = input.path.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+    if (
+      requested === '' ||
+      requested.length > 512 ||
+      requested.startsWith('/') ||
+      requested.split('/').includes('..') ||
+      requested.includes('\u0000')
+    ) {
+      throw new OpenSpecError('無效的驗收項目檔案路徑', 'INVALID_PATH')
+    }
+    const { rootReal, dir } = await this.changeDir(input.change)
+    const locationsMap = await readAcceptanceLocationsMap(dir)
+    const allowedPaths: string[] = []
+    for (const entries of Object.values(locationsMap ?? {})) {
+      for (const entry of entries) {
+        const normalizedEntryPath = entry.path.replace(/\\/g, '/').replace(/^\.\//, '')
+        if (!allowedPaths.includes(normalizedEntryPath)) allowedPaths.push(normalizedEntryPath)
+      }
+    }
+    if (!allowedPaths.includes(requested)) {
+      throw new OpenSpecError('此檔案不在驗收項目位置清單中', 'ACCEPTANCE_ITEM_NOT_FOUND')
+    }
+    const candidate = path.join(rootReal, ...requested.split('/'))
+    const stat = await lstat(candidate).catch(() => null)
+    if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+      throw new OpenSpecError(`找不到驗收項目檔案：${requested}`, 'ACCEPTANCE_ITEM_NOT_FOUND')
+    }
+    const resolved = await realpath(candidate).catch(() => null)
+    if (!resolved || (resolved !== rootReal && !resolved.startsWith(`${rootReal}${path.sep}`))) {
+      throw new OpenSpecError('驗收項目檔案路徑超出工作區', 'INVALID_PATH')
+    }
+    if (stat.size > MAX_ACCEPTANCE_ITEM_BYTES) {
+      throw new OpenSpecError('驗收項目檔案過大，無法顯示', 'ACCEPTANCE_ITEM_TOO_LARGE')
+    }
+    const content = await readFile(resolved, 'utf8')
+    if (content.includes('\u0000')) {
+      throw new OpenSpecError('驗收項目檔案不是文字檔', 'ACCEPTANCE_ITEM_BINARY')
+    }
+    const extension = path.extname(resolved).toLowerCase()
+    const kind: OpenSpecAcceptanceItemContent['kind'] =
+      extension === '.md' || extension === '.markdown'
+        ? 'markdown'
+        : [
+            '.py',
+            '.ts',
+            '.tsx',
+            '.js',
+            '.jsx',
+            '.json',
+            '.jsonc',
+            '.css',
+            '.yml',
+            '.yaml',
+            '.toml',
+            '.html',
+            '.sh',
+            '.xml',
+            '.txt'
+          ].includes(extension)
+          ? 'source'
+          : 'text'
+    const normalizedContent = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    const lineCount = normalizedContent === '' ? 0 : normalizedContent.split('\n').length
+    return {
+      path: requested,
+      name: path.posix.basename(requested),
+      kind,
+      content,
+      sizeBytes: stat.size,
+      lineCount
     }
   }
 
@@ -1582,7 +2205,12 @@ export class OpenspecService {
     const tasksContent = await readFile(path.join(changeDirAbs, 'tasks.md'), 'utf8').catch(
       () => null
     )
-    const parsedTasks = tasksContent ? scanOpenSpecTasks(tasksContent) : []
+    const parsedTasks = tasksContent
+      ? await loadAcceptanceLocationsForTasks(
+          changeDirAbs,
+          scanOpenSpecTasks(tasksContent)
+        )
+      : []
     const acceptanceTask = parsedTasks.find((task) => task.acceptance) ?? null
     if (!acceptanceTask) return null
 
@@ -1611,9 +2239,54 @@ export class OpenspecService {
     const totalDocuments = documents.length
     const acceptedCount = documents.filter((doc) => doc.accepted).length
     const allDocumentsAccepted = totalDocuments > 0 && acceptedCount === totalDocuments
-    const manualAcceptancePassed = allDocumentsAccepted && acceptanceTask.checked
+    const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+    const changePrefix = `${summary.workspacePath}/`
+    const rawLocations = acceptanceTask.locations ?? []
+    const notes = this.acceptanceNotesForWorkspace()
+    const locations = rawLocations.map((location, index) => {
+      const itemPath = location.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      const key =
+        taskKey !== null
+          ? acceptanceItemKey(changePrefix, taskKey, index, itemPath)
+          : null
+      const record = key ? acceptance.get(key) : undefined
+      const fingerprint =
+        taskKey !== null ? acceptanceItemFingerprint(taskKey, index, location) : ''
+      const accepted = Boolean(record && record.hash === fingerprint)
+      const noteRecord = key ? notes.get(key) : undefined
+      return {
+        ...location,
+        accepted,
+        acceptedAt: accepted && record ? record.acceptedAt : null,
+        ...(noteRecord
+          ? {
+              acceptanceNote: noteRecord.note,
+              acceptanceNoteUpdatedAt: noteRecord.updatedAt
+            }
+          : {})
+      }
+    })
+    const history = this.acceptanceHistoryForWorkspace()
+      .filter((record) => record.changePath === summary.workspacePath)
+      .slice()
+      .reverse()
+    const totalItems = locations.length
+    const acceptedItems = locations.filter((location) => location.accepted).length
+    const allItemsAccepted = totalItems > 0 && acceptedItems === totalItems
+    const manualAcceptancePassed =
+      totalItems > 0
+        ? allItemsAccepted && acceptanceTask.checked
+        : allDocumentsAccepted && acceptanceTask.checked
     const archiveBlockers = [...summary.archiveBlockers]
-    if (!allDocumentsAccepted) {
+    if (totalItems > 0) {
+      if (!allItemsAccepted) {
+        archiveBlockers.unshift(
+          `尚有 ${totalItems - acceptedItems}/${totalItems} 項驗收項目未通過`
+        )
+      } else if (!acceptanceTask.checked) {
+        archiveBlockers.unshift('人工驗收任務尚未勾選')
+      }
+    } else if (!allDocumentsAccepted) {
       archiveBlockers.unshift(
         `尚有 ${totalDocuments - acceptedCount}/${totalDocuments} 份驗收文件未通過`
       )
@@ -1636,11 +2309,16 @@ export class OpenspecService {
       acceptedCount,
       totalDocuments,
       allDocumentsAccepted,
+      acceptedItems,
+      totalItems,
+      allItemsAccepted,
       acceptanceTask: {
         line: acceptanceTask.line,
         checked: acceptanceTask.checked,
-        text: acceptanceTask.text
+        text: acceptanceTask.text,
+        ...(locations.length > 0 ? { locations } : {})
       },
+      history,
       manualAcceptancePassed,
       completedTasks: summary.completedTasks,
       totalTasks: summary.totalTasks,
@@ -1680,6 +2358,353 @@ export class OpenspecService {
     }
   }
 
+  private async rebuildAcceptanceBackup(
+    change: string,
+    entry?: OpenSpecAcceptanceChange | null
+  ): Promise<OpenSpecAcceptanceRecordDetail | null> {
+    let target = entry
+    if (target === undefined) {
+      const overview = await this.acceptanceOverview()
+      target = overview.changes.find((item) => item.name === change) ?? null
+    }
+    if (!target) return null
+
+    const backups = this.acceptanceBackupsForWorkspace()
+    const previous = backups.get(target.workspacePath) ?? null
+    const previousContentByPath = new Map<string, OpenSpecAcceptanceItemContent>()
+    for (const item of previous?.items ?? []) {
+      if (!item.content) continue
+      const normalized = item.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      if (normalized && !previousContentByPath.has(normalized)) {
+        previousContentByPath.set(normalized, item.content)
+      }
+    }
+
+    const items: OpenSpecAcceptanceRecordItem[] = []
+    for (const location of target.acceptanceTask?.locations ?? []) {
+      const normalizedPath = location.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      const item: OpenSpecAcceptanceRecordItem = { ...location }
+      if (item.content !== undefined) delete item.content
+      if (item.accepted && normalizedPath) {
+        const cached = previousContentByPath.get(normalizedPath)
+        if (cached) {
+          item.content = cached
+        } else {
+          try {
+            item.content = await this.readAcceptanceItem({
+              change: target.name,
+              path: normalizedPath
+            })
+          } catch {
+            /* individual content failures must not block the snapshot */
+          }
+        }
+      }
+      items.push(item)
+    }
+
+    const history: OpenSpecAcceptanceRecord[] = (target.history ?? []).map((record) => {
+      const clean: OpenSpecAcceptanceRecord = {
+        kind: record.kind,
+        change: record.change,
+        path: record.path,
+        label: record.label,
+        accepted: record.accepted,
+        at: record.at
+      }
+      if (record.index !== undefined) clean.index = record.index
+      if (record.taskKey !== undefined) clean.taskKey = record.taskKey
+      if (record.note !== undefined) clean.note = record.note
+      return clean
+    })
+
+    const detail: OpenSpecAcceptanceRecordDetail = {
+      change: target.name,
+      workspacePath: target.workspacePath,
+      title: target.title,
+      summary: target.summary,
+      archivedPath: previous?.archivedPath ?? null,
+      archivedAt: previous?.archivedAt ?? null,
+      updatedAt: new Date().toISOString(),
+      acceptanceTask: target.acceptanceTask
+        ? {
+            line: target.acceptanceTask.line,
+            checked: target.acceptanceTask.checked,
+            text: target.acceptanceTask.text
+          }
+        : null,
+      items,
+      documents: target.documents.map((doc) => ({ ...doc })),
+      acceptedItems: target.acceptedItems,
+      totalItems: target.totalItems,
+      allItemsAccepted: target.allItemsAccepted,
+      acceptedCount: target.acceptedCount,
+      totalDocuments: target.totalDocuments,
+      allDocumentsAccepted: target.allDocumentsAccepted,
+      manualAcceptancePassed: target.manualAcceptancePassed,
+      completedTasks: target.completedTasks,
+      totalTasks: target.totalTasks,
+      validateValid: target.validateValid,
+      validationMessage: target.validationMessage,
+      archiveReady: target.archiveReady,
+      archiveBlocked: target.archiveBlocked,
+      archiveBlockers: [...target.archiveBlockers],
+      history
+    }
+    backups.set(target.workspacePath, detail)
+    return detail
+  }
+
+  async acceptanceRecords(): Promise<OpenSpecAcceptanceRecordsOverview> {
+    const generatedAt = new Date().toISOString()
+    const rootReal = this.root ? await realpath(this.root).catch(() => null) : null
+    if (!rootReal) {
+      return {
+        workspaceRoot: this.root,
+        workspaceFound: false,
+        records: [],
+        generatedAt
+      }
+    }
+    const records: OpenSpecAcceptanceRecordSummary[] = [
+      ...this.acceptanceBackupsForWorkspace().values()
+    ]
+      .map((detail) => ({
+        change: detail.change,
+        workspacePath: detail.workspacePath,
+        title: detail.title,
+        summary: detail.summary,
+        archivedPath: detail.archivedPath,
+        archivedAt: detail.archivedAt,
+        updatedAt: detail.updatedAt,
+        acceptedItems: detail.acceptedItems,
+        totalItems: detail.totalItems,
+        allItemsAccepted: detail.allItemsAccepted,
+        acceptedCount: detail.acceptedCount,
+        totalDocuments: detail.totalDocuments,
+        allDocumentsAccepted: detail.allDocumentsAccepted,
+        manualAcceptancePassed: detail.manualAcceptancePassed,
+        completedTasks: detail.completedTasks,
+        totalTasks: detail.totalTasks,
+        recordCount:
+          detail.items.length > 0 ? detail.items.length : detail.documents.length
+      }))
+      .sort(
+        (a, b) =>
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          a.change.localeCompare(b.change, 'en', { numeric: true, sensitivity: 'base' })
+      )
+    return {
+      workspaceRoot: rootReal,
+      workspaceFound: true,
+      records,
+      generatedAt
+    }
+  }
+
+  async readAcceptanceRecord(
+    input: OpenSpecReadAcceptanceRecordInput
+  ): Promise<OpenSpecAcceptanceRecordDetail> {
+    if (!isRecord(input)) {
+      throw new OpenSpecError('無效的驗收記錄查詢參數', 'VALIDATION_ERROR')
+    }
+    validateChangeName(input.change)
+    const backup = this.acceptanceBackupsForWorkspace().get(
+      `openspec/changes/${input.change}`
+    )
+    if (!backup) {
+      throw new OpenSpecError(`找不到驗收記錄：${input.change}`, 'ACCEPTANCE_RECORD_NOT_FOUND')
+    }
+    return cloneAcceptanceRecordDetail(backup)
+  }
+
+  private async updateAcceptanceTaskCheckbox(
+    change: string,
+    acceptance: Map<string, AcceptanceRecord>,
+    line: number,
+    checked: boolean
+  ): Promise<OpenSpecAcceptanceOverview> {
+    const file = await this.readTasksFile(change)
+    const next = replaceTaskCheckbox(file.content, line, checked)
+    await this.writeTasksFile(file.tasksPath, next)
+    // Checking/unchecking [使用者驗收] updates tasks.md itself; keep an
+    // existing acceptance record for tasks.md aligned with its new hash.
+    const tasksKey = `openspec/changes/${change}/tasks.md`
+    const existingTasks = acceptance.get(tasksKey)
+    if (existingTasks) {
+      acceptance.set(tasksKey, {
+        hash: sha256(next),
+        acceptedAt: existingTasks.acceptedAt
+      })
+    }
+    return await this.acceptanceOverview()
+  }
+
+  async setAcceptanceItem(
+    input: OpenSpecSetAcceptanceItemInput
+  ): Promise<OpenSpecSetAcceptanceItemResult> {
+    validateChangeName(input.change)
+    if (typeof input.path !== 'string' || input.path.trim() === '' || input.path.length > 512) {
+      throw new OpenSpecError('缺少或無效的驗收項目路徑', 'INVALID_PATH')
+    }
+    if (typeof input.index !== 'number' || !Number.isInteger(input.index) || input.index < 0) {
+      throw new OpenSpecError('無效的驗收項目索引', 'VALIDATION_ERROR')
+    }
+    if (typeof input.accepted !== 'boolean') {
+      throw new OpenSpecError('無效的驗收項目參數', 'VALIDATION_ERROR')
+    }
+    const normalizedPath = input.path.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+    return await this.withChangeLock(input.change, async () => {
+      const { dir, workspacePath } = await this.changeDir(input.change)
+      const file = await this.readTasksFile(input.change)
+      const tasks = scanOpenSpecTasks(file.content)
+      const acceptanceTask = tasks.find((task) => task.acceptance) ?? null
+      if (!acceptanceTask) {
+        throw new OpenSpecError('此 change 沒有 [使用者驗收] 任務', 'TASKS_NOT_FOUND')
+      }
+      const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+      const locationsMap = await readAcceptanceLocationsMap(dir)
+      const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
+      if (!taskKey || locations.length === 0) {
+        throw new OpenSpecError('此 change 沒有驗收項目位置對照', 'ACCEPTANCE_ITEMS_NOT_FOUND')
+      }
+      if (input.index >= locations.length) {
+        throw new OpenSpecError('無效的驗收項目索引', 'INVALID_ACCEPTANCE_ITEM')
+      }
+      const item = locations[input.index]
+      if (!item || item.path.replace(/\\/g, '/').replace(/^\.\//, '') !== normalizedPath) {
+        throw new OpenSpecError('驗收項目路徑與位置對照不符', 'ACCEPTANCE_ITEM_MISMATCH')
+      }
+      const acceptance = this.acceptanceForWorkspace()
+      const key = acceptanceItemKey(
+        `${workspacePath}/`,
+        taskKey,
+        input.index,
+        normalizedPath
+      )
+      const at = new Date().toISOString()
+      const note = this.acceptanceNotesForWorkspace().get(key)?.note
+      if (input.accepted) {
+        acceptance.set(key, {
+          hash: acceptanceItemFingerprint(taskKey, input.index, item),
+          acceptedAt: at
+        })
+      } else {
+        acceptance.delete(key)
+      }
+      this.appendAcceptanceHistory({
+        changePath: workspacePath,
+        change: input.change,
+        kind: 'item',
+        path: normalizedPath,
+        label: item.label || normalizedPath,
+        accepted: input.accepted,
+        at,
+        index: input.index,
+        taskKey,
+        ...(note ? { note } : {})
+      })
+
+      let overview = await this.acceptanceOverview()
+      let entry = overview.changes.find((change) => change.name === input.change) ?? null
+      if (entry?.acceptanceTask) {
+        const shouldCheck =
+          input.accepted && entry.allItemsAccepted && !entry.acceptanceTask.checked
+        const shouldUncheck =
+          !input.accepted && !entry.allItemsAccepted && entry.acceptanceTask.checked
+        if (shouldCheck || shouldUncheck) {
+          overview = await this.updateAcceptanceTaskCheckbox(
+            input.change,
+            acceptance,
+            entry.acceptanceTask.line,
+            shouldCheck
+          )
+          entry = overview.changes.find((change) => change.name === input.change) ?? null
+        }
+      }
+      if (entry) await this.rebuildAcceptanceBackup(input.change, entry)
+      await this.saveAcceptanceStore()
+      return {
+        overview,
+        change: input.change,
+        index: input.index,
+        path: normalizedPath,
+        accepted: input.accepted,
+        acceptedItems: entry?.acceptedItems ?? 0,
+        totalItems: entry?.totalItems ?? locations.length,
+        allItemsAccepted: entry?.allItemsAccepted ?? false,
+        manualAcceptancePassed: entry?.manualAcceptancePassed ?? false,
+        archiveReady: entry?.archiveReady ?? false
+      }
+    })
+  }
+
+  async setAcceptanceItemNote(
+    input: OpenSpecSetAcceptanceItemNoteInput
+  ): Promise<OpenSpecSetAcceptanceItemNoteResult> {
+    validateChangeName(input.change)
+    if (typeof input.path !== 'string' || input.path.trim() === '' || input.path.length > 512) {
+      throw new OpenSpecError('缺少或無效的驗收項目路徑', 'INVALID_PATH')
+    }
+    if (typeof input.index !== 'number' || !Number.isInteger(input.index) || input.index < 0) {
+      throw new OpenSpecError('無效的驗收項目索引', 'VALIDATION_ERROR')
+    }
+    if (typeof input.note !== 'string' || input.note.length > MAX_ACCEPTANCE_NOTE_LENGTH) {
+      throw new OpenSpecError('無效的驗收註記', 'VALIDATION_ERROR')
+    }
+    if (input.note.includes('\u0000')) {
+      throw new OpenSpecError('無效的驗收註記', 'VALIDATION_ERROR')
+    }
+    const normalizedPath = input.path.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+    const note = input.note.trim()
+    return await this.withChangeLock(input.change, async () => {
+      const { dir, workspacePath } = await this.changeDir(input.change)
+      const file = await this.readTasksFile(input.change)
+      const tasks = scanOpenSpecTasks(file.content)
+      const acceptanceTask = tasks.find((task) => task.acceptance) ?? null
+      if (!acceptanceTask) {
+        throw new OpenSpecError('此 change 沒有 [使用者驗收] 任務', 'TASKS_NOT_FOUND')
+      }
+      const taskKey = acceptanceTaskNumber(acceptanceTask.text)
+      const locationsMap = await readAcceptanceLocationsMap(dir)
+      const locations = taskKey ? locationsMap?.[taskKey] ?? [] : []
+      if (!taskKey || locations.length === 0) {
+        throw new OpenSpecError('此 change 沒有驗收項目位置對照', 'ACCEPTANCE_ITEMS_NOT_FOUND')
+      }
+      if (input.index >= locations.length) {
+        throw new OpenSpecError('無效的驗收項目索引', 'INVALID_ACCEPTANCE_ITEM')
+      }
+      const item = locations[input.index]
+      if (!item || item.path.replace(/\\/g, '/').replace(/^\.\//, '') !== normalizedPath) {
+        throw new OpenSpecError('驗收項目路徑與位置對照不符', 'ACCEPTANCE_ITEM_MISMATCH')
+      }
+      const notes = this.acceptanceNotesForWorkspace()
+      const key = acceptanceItemKey(
+        `${workspacePath}/`,
+        taskKey,
+        input.index,
+        normalizedPath
+      )
+      const updatedAt = new Date().toISOString()
+      if (note === '') {
+        notes.delete(key)
+      } else {
+        notes.set(key, { note, updatedAt })
+      }
+      const overview = await this.acceptanceOverview()
+      const entry = overview.changes.find((change) => change.name === input.change) ?? null
+      if (entry) await this.rebuildAcceptanceBackup(input.change, entry)
+      await this.saveAcceptanceStore()
+      return {
+        overview,
+        change: input.change,
+        index: input.index,
+        path: normalizedPath,
+        note
+      }
+    })
+  }
+
   async setDocumentAcceptance(
     input: OpenSpecSetDocumentAcceptanceInput
   ): Promise<OpenSpecSetDocumentAcceptanceResult> {
@@ -1707,39 +2732,41 @@ export class OpenspecService {
         throw new OpenSpecError('文件已變更，請重新載入後再驗收', 'DOC_CHANGED')
       }
       const acceptance = this.acceptanceForWorkspace()
+      const at = new Date().toISOString()
       if (input.accepted) {
-        acceptance.set(normalized, { hash: document.hash, acceptedAt: new Date().toISOString() })
+        acceptance.set(normalized, { hash: document.hash, acceptedAt: at })
       } else {
         acceptance.delete(normalized)
       }
-      await this.saveAcceptanceStore()
+      this.appendAcceptanceHistory({
+        changePath: `openspec/changes/${input.change}`,
+        change: input.change,
+        kind: 'document',
+        path: normalized,
+        label: document.title || document.name,
+        accepted: input.accepted,
+        at
+      })
 
       let overview = await this.acceptanceOverview()
       let entry = overview.changes.find((change) => change.name === input.change) ?? null
-      if (entry?.acceptanceTask) {
+      if (entry?.acceptanceTask && entry.totalItems === 0) {
         const shouldCheck =
           input.accepted && entry.allDocumentsAccepted && !entry.acceptanceTask.checked
         const shouldUncheck =
           !input.accepted && !entry.allDocumentsAccepted && entry.acceptanceTask.checked
         if (shouldCheck || shouldUncheck) {
-          const file = await this.readTasksFile(input.change)
-          const next = replaceTaskCheckbox(file.content, entry.acceptanceTask.line, shouldCheck)
-          await this.writeTasksFile(file.tasksPath, next)
-          // Checking/unchecking [使用者驗收] updates tasks.md itself; keep an
-          // existing acceptance record for tasks.md aligned with its new hash.
-          const tasksKey = `openspec/changes/${input.change}/tasks.md`
-          const existingTasks = acceptance.get(tasksKey)
-          if (existingTasks) {
-            acceptance.set(tasksKey, {
-              hash: sha256(next),
-              acceptedAt: existingTasks.acceptedAt
-            })
-            await this.saveAcceptanceStore()
-          }
-          overview = await this.acceptanceOverview()
+          overview = await this.updateAcceptanceTaskCheckbox(
+            input.change,
+            acceptance,
+            entry.acceptanceTask.line,
+            shouldCheck
+          )
           entry = overview.changes.find((change) => change.name === input.change) ?? null
         }
       }
+      if (entry) await this.rebuildAcceptanceBackup(input.change, entry)
+      await this.saveAcceptanceStore()
       return {
         overview,
         change: input.change,
@@ -1780,6 +2807,13 @@ export class OpenspecService {
       const file = await this.readTasksFile(input.change)
       if (file.hash !== input.baseHash) {
         throw new OpenSpecError('tasks.md 已變更，請重新載入後再試', 'TASKS_CHANGED')
+      }
+      const target = scanOpenSpecTasks(file.content).find((task) => task.line === input.line)
+      if (target?.acceptance) {
+        throw new OpenSpecError(
+          '人工驗收任務由驗收項目／文件驗收流程自動勾選，不支援手動點選',
+          'ACCEPTANCE_TASK_MANAGED'
+        )
       }
       const next = replaceTaskCheckbox(file.content, input.line, input.checked)
       await this.writeTasksFile(file.tasksPath, next)
@@ -2355,6 +3389,12 @@ export class OpenspecService {
           'PREREQUISITE_INCOMPLETE'
         )
       }
+      const finalOverview = await this.acceptanceOverview()
+      const finalEntry =
+        finalOverview.changes.find((item) => item.name === change) ?? null
+      if (finalEntry) await this.rebuildAcceptanceBackup(change, finalEntry)
+      await this.saveAcceptanceStore()
+
       try {
         await runOpenspec(rootReal, ['archive', change, '--yes', '--json'])
       } catch (error) {
@@ -2374,12 +3414,41 @@ export class OpenspecService {
         .map((item) => item.name)
         .sort()
         .reverse()[0]
+      const archivedPath = match ? `openspec/changes/archive/${match}` : null
+      const archivedAt = new Date().toISOString()
+      const changePath = `openspec/changes/${change}`
+      const backups = this.acceptanceBackupsForWorkspace()
+      const latestBackup = backups.get(changePath)
+      let backupUpdated = false
+      if (latestBackup) {
+        backups.set(changePath, {
+          ...latestBackup,
+          archivedPath,
+          archivedAt,
+          updatedAt: archivedAt
+        })
+        backupUpdated = true
+      }
       const acceptance = this.acceptanceForWorkspace()
-      let changed = false
-      const prefix = `openspec/changes/${change}/`
+      const notes = this.acceptanceNotesForWorkspace()
+      const history = this.acceptanceHistoryForWorkspace()
+      let changed = backupUpdated
+      const prefix = `${changePath}/`
       for (const key of [...acceptance.keys()]) {
         if (key.startsWith(prefix)) {
           acceptance.delete(key)
+          changed = true
+        }
+      }
+      for (const key of [...notes.keys()]) {
+        if (key.startsWith(prefix)) {
+          notes.delete(key)
+          changed = true
+        }
+      }
+      for (let i = history.length - 1; i >= 0; i -= 1) {
+        if (history[i].changePath === changePath) {
+          history.splice(i, 1)
           changed = true
         }
       }
@@ -2387,7 +3456,7 @@ export class OpenspecService {
       return {
         ok: true,
         change,
-        archivedPath: match ? `openspec/changes/archive/${match}` : null
+        archivedPath
       }
     })
   }

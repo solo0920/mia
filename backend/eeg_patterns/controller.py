@@ -12,7 +12,6 @@ from typing import Any, Callable
 from .contracts import (
     DEFAULT_TOP_N,
     MAX_BLOCK_CHANNELS,
-    MAX_SNAPSHOT_BYTES,
     PATTERN_PROTOCOL_VERSION,
     PATTERN_RESPONSE_MAX_BYTES,
     PatternError,
@@ -21,11 +20,13 @@ from .contracts import (
     ensure_snapshot_fits,
     error_payload,
     estimate_loaded_cache_bytes,
+    max_snapshot_bytes,
     memory_estimate,
     pattern_parameters,
     pattern_parameters_hash,
+    plan_segmentation,
 )
-from . import profiles
+from . import profiles, pytorch_ranker
 from .snapshot import ext_of_path, maxrss_bytes
 from .worker import worker_entry
 
@@ -349,6 +350,22 @@ def _parse_int(value: Any, name: str, minimum: int, maximum: int, default: int) 
     return parsed
 
 
+def _loaded_sfreq(loaded: Any) -> float:
+    meta = getattr(loaded, "meta", None)
+    if isinstance(meta, dict):
+        value = meta.get("sfreq")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value)
+    info = getattr(getattr(loaded, "raw", None), "info", None)
+    try:
+        value = info.get("sfreq") if isinstance(info, dict) else getattr(info, "sfreq", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value)
+    except Exception:
+        pass
+    return 0.0
+
+
 def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
     search_id = params.get("searchId")
     if not isinstance(search_id, str) or search_id.strip() == "" or len(search_id) > 128:
@@ -363,6 +380,7 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
     try:
         profile = profiles.normalize_profile(params.get("profile"))
         sensitivity = profiles.normalize_sensitivity(params.get("sensitivity"))
+        engine = pytorch_ranker.normalize_engine(params.get("engine"))
     except ValueError as exc:
         raise PatternError("BAD_REQUEST", str(exc)) from exc
     loaded = (
@@ -374,10 +392,18 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         service.verify_loaded_fresh(loaded)
     n_channels = len(loaded.meta.get("channels", [])) or len(getattr(loaded.raw, "ch_names", []))
     n_times = int(getattr(loaded.raw, "n_times", 0))
-    fit = ensure_snapshot_fits(
+    snapshot_limit = max_snapshot_bytes()
+    segmentation = plan_segmentation(
         n_channels,
         n_times,
-        MAX_SNAPSHOT_BYTES,
+        _loaded_sfreq(loaded),
+        max_snapshot_bytes_value=snapshot_limit,
+    )
+    segment_samples = min(n_times, int(segmentation["segmentSamples"]))
+    fit = ensure_snapshot_fits(
+        n_channels,
+        segment_samples,
+        snapshot_limit,
         requested_block_channels=block_requested,
     )
     loaded_cache_bytes = estimate_loaded_cache_bytes(service.cache.values())
@@ -393,6 +419,8 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         "transientBudgetBytes": fit["transientBudgetBytes"],
         "profile": profile,
         "sensitivity": sensitivity,
+        "engine": engine,
+        "segmentation": segmentation,
     }
     parameters = pattern_parameters(spec_base)
     fingerprint = dict(getattr(loaded, "fingerprint", {}) or {})
@@ -408,10 +436,12 @@ def _build_job_spec(service: Any, params: dict[str, Any]) -> dict[str, Any]:
         "topN": top_n,
         "profile": profile,
         "sensitivity": sensitivity,
+        "engine": engine,
+        "segmentation": segmentation,
         "blockChannels": fit["blockChannels"],
         "blockChannelsRequested": fit["blockChannelsRequested"],
         "snapshotBytes": fit["snapshotBytes"],
-        "maxSnapshotBytes": MAX_SNAPSHOT_BYTES,
+        "maxSnapshotBytes": snapshot_limit,
         "estimatedTransientBytes": fit["estimatedTransientBytes"],
         "transientBudgetBytes": fit["transientBudgetBytes"],
         "loadedCacheEstimateBytes": loaded_cache_bytes,

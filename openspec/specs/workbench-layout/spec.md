@@ -20,7 +20,7 @@
 
 ### Requirement: 左側導覽列
 
-`nav` SHALL 顯示各模組按鈕（OpenSpec、驗收、首頁、DICOM、PACS、資料下載、資料庫、EEG、PyTorch、設定；帳號與設定固定於底部），每個按鈕具備可存取名稱與圖示，並以 `aria-current` 標示目前模組。啟動時 OpenSpec SHALL 為目前模組；點擊或鍵盤啟用按鈕 SHALL 切換模組。
+`nav` SHALL 顯示各模組按鈕（OpenSpec、驗收、驗收記錄、首頁、DICOM、PACS、資料下載、資料庫、EEG、PyTorch、設定；帳號與設定固定於底部），每個按鈕具備可存取名稱與圖示，並以 `aria-current` 標示目前模組。啟動時 OpenSpec SHALL 為目前模組；點擊或鍵盤啟用按鈕 SHALL 切換模組。
 
 #### Scenario: 點擊切換模組
 - **WHEN** 使用者點擊 nav 中的「EEG」或「PyTorch」按鈕
@@ -56,7 +56,7 @@
 
 ### Requirement: 模組面板
 
-`aside` SHALL 依目前模組顯示對應的次要內容與可辨識標題（首頁：無或捷徑摘要；DICOM：Study/Series 樹狀清單；PACS：伺服器選擇與查詢表單；EEG：檔案與通道清單；PyTorch：各模型製作記錄；設定：設定分類）。沒有內容時 SHALL 顯示空狀態提示。`aside` 寬度 SHALL 可拖曳調整（200–420px）並在重新載入後保留。
+`aside` SHALL 依目前模組顯示對應的次要內容與可辨識標題（首頁：無或捷徑摘要；DICOM：Study/Series 樹狀清單；PACS：伺服器選擇與查詢表單；EEG：檔案與通道清單；PyTorch：各模型製作記錄；驗收：change 選擇器與驗收項目清單；驗收記錄：已備份 change 與驗收項目清單；設定：設定分類）。沒有內容時 SHALL 顯示空狀態提示。`aside` 寬度 SHALL 可拖曳調整（200–420px）並在重新載入後保留。
 
 #### Scenario: 模組面板內容連動
 - **WHEN** 使用者依序切換 DICOM、EEG、PyTorch、設定模組
@@ -84,7 +84,7 @@
 
 ### Requirement: 右側可收合面板
 
-`side pane` SHALL 顯示與 main 內容相關的互補資訊（例如 DICOM 中繼資料、EEG 錄製資訊與頻譜、PACS 狀態、PyTorch 模型概要）。使用者 SHALL 能透過位於視窗最上方右側（參考 VS Code 標題列版面配置）的小型圖示切換按鈕或快速鍵（Windows/Linux `Ctrl+B`、macOS `Cmd+B`）收合與展開；切換按鈕 SHALL 為圖示按鈕、具可存取名稱與 `aria-controls` 指向 side pane，並以 `aria-expanded` 反映狀態，且在面板收合時仍保持可見可操作。展開寬度 SHALL 可拖曳調整（240–480px）並記憶；收合狀態與寬度 SHALL 在重新載入後保留。
+`side pane` SHALL 顯示與 main 內容相關的互補資訊（例如 DICOM 中繼資料、EEG 錄製資訊與頻譜、PACS 狀態、PyTorch 模型概要）。`side pane` SHALL 在每次應用程式啟動時預設展開（即使舊設定曾記錄收合），收合狀態僅於當次工作階段有效。使用者 SHALL 能透過位於視窗最上方右側（參考 VS Code 標題列版面配置）的小型圖示切換按鈕或快速鍵（Windows/Linux `Ctrl+B`、macOS `Cmd+B`）收合與展開；切換按鈕 SHALL 為圖示按鈕、具可存取名稱與 `aria-controls` 指向 side pane，並以 `aria-expanded` 反映狀態，且在面板收合時仍保持可見可操作。展開寬度 SHALL 可拖曳調整（240–480px）並記憶。
 
 #### Scenario: 以右上角切換按鈕收合
 - **WHEN** 使用者點擊視窗右上角的 side pane 切換按鈕且面板目前展開
@@ -98,9 +98,9 @@
 - **WHEN** 使用者在工作台按下 Ctrl+B（macOS 為 Cmd+B）
 - **THEN** side pane 在收合與展開之間切換
 
-#### Scenario: 狀態跨重新載入保留
+#### Scenario: 重新載入後預設展開並保留寬度
 - **WHEN** 使用者收合 side pane 並重新載入應用程式
-- **THEN** side pane 維持收合；再次展開時恢復先前記住的寬度
+- **THEN** side pane 依預設展開，且寬度恢復為先前記住的寬度
 
 #### Scenario: 拖曳寬度限制
 - **WHEN** 使用者拖曳 side pane 左側分隔線超出允許範圍

@@ -117,6 +117,13 @@ Renderer MUST 只套用目前 `session_id` 與 `stream_id` 的事件，丟棄 se
 - **WHEN** 停止後再次開始建立新工作階段
 - **THEN** 舊工作階段的波形與計數已清除，新工作階段從 sequence 0 與新 session_id／stream_id 建立新的有界緩衝
 
+### Requirement: DSP 因果預覽與 Parquet 摘要
+即時串流面板 SHALL 在有 chunks 時提供 DSP 因果預覽，由主程序對最近緩衝執行 stateful pipeline 並顯示 ready、shape、probs、total samples 與缺口 reset；並可將最近視窗寫入後端 Parquet 顯示 recording id、樣本數與 SHA-256。操作 MUST 標示研究用途／模擬資料、錯誤以可讀訊息顯示，且不得改寫原始檔或影響既有串流波形。
+
+#### Scenario: 對最近緩衝執行 DSP 與 Parquet
+- **WHEN** 已收到串流 chunks 後使用者點擊 DSP 預覽或寫入 Parquet
+- **THEN** 面板顯示 DSP 封包摘要與 Parquet 結果，無 chunks 時控制停用，失敗時顯示錯誤且保留既有波形
+
 ### Requirement: 既有離線 EEG 檢視器不退化
 即時串流面板 MUST 為既有 EEG 模組的附加功能，不得改變既有離線 EEG 檔案開啟、檔案切換、波形畫布、時間軸、通道顯示控制、事件標記、PSD、中繼資料面板或 EEG 引擎狀態的行為。進出即時面板或停止串流 MUST NOT 卸載、覆寫或清空已載入的離線 EEG 檔案；既有 `eeg-viewer` 驗收案例 MUST 全數維持通過。
 

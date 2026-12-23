@@ -1,0 +1,3 @@
+# Optional hardware streaming dependencies (not installed in the default backend image)
+# LSL source adapter (requires liblsl available to pylsl)
+pylsl>=1.16

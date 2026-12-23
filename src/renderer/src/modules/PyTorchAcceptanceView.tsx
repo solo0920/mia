@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PyTorchEvaluationReport } from '../../../shared/types'
 import { formatDateTime } from '../lib/mia'
 import {
@@ -13,10 +13,192 @@ import {
 import { useAppStore } from '../store/app-store'
 import { usePyTorchStore } from '../store/pytorch-store'
 import { useHoverTooltip } from '../components/HoverTooltip'
+import { PyTorchExperimentsPanel } from './PyTorchExperimentsPanel'
+import { PyTorchLifecyclePanel } from './PyTorchLifecyclePanel'
+import { PyTorchRuntimePanel } from './PyTorchRuntimePanel'
 
 function metricPercent(report: PyTorchEvaluationReport, name: string): string {
   const metric = report.metrics.find((item) => item.name === name)
   return formatScore(typeof metric?.value === 'number' ? metric.value : undefined)
+}
+
+function metricValue(report: PyTorchEvaluationReport, name: string): number | null {
+  const metric = report.metrics.find((item) => item.name === name)
+  return typeof metric?.value === 'number' ? metric.value : null
+}
+
+function CalibrationChart({
+  calibration
+}: {
+  calibration: NonNullable<PyTorchEvaluationReport['calibration']>
+}): React.JSX.Element {
+  const width = 320
+  const height = 180
+  const padLeft = 38
+  const padRight = 12
+  const padTop = 14
+  const padBottom = 30
+  const plotWidth = width - padLeft - padRight
+  const plotHeight = height - padTop - padBottom
+  const bins = calibration.bins.filter((bin) => bin.count > 0)
+  const point = (confidence: number | null, accuracy: number | null): { x: number; y: number } | null => {
+    if (typeof confidence !== 'number' || typeof accuracy !== 'number') return null
+    return {
+      x: padLeft + Math.max(0, Math.min(1, confidence)) * plotWidth,
+      y: padTop + (1 - Math.max(0, Math.min(1, accuracy))) * plotHeight
+    }
+  }
+  const accuracyPoints = bins
+    .map((bin) => point(bin.confidence, bin.accuracy))
+    .filter((item): item is { x: number; y: number } => item !== null)
+  const accuracyPath = accuracyPoints
+    .map((item, index) => `${index === 0 ? 'M' : 'L'}${item.x.toFixed(1)},${item.y.toFixed(1)}`)
+    .join(' ')
+  const maxCount = Math.max(1, ...bins.map((bin) => bin.count))
+  return (
+    <div className="pytorch-calibration-chart">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`校準可靠度圖（ECE ${calibration.ece.toFixed(4)}）`}
+        data-testid="pytorch-calibration-chart"
+      >
+        <rect x="0" y="0" width={width} height={height} fill="#0b1117" rx="4" />
+        <line x1={padLeft} y1={padTop + plotHeight} x2={padLeft + plotWidth} y2={padTop} stroke="#3a4b5c" strokeDasharray="4 3" strokeWidth="1" />
+        <line x1={padLeft} y1={padTop + plotHeight} x2={padLeft + plotWidth} y2={padTop + plotHeight} stroke="#3a4b5c" strokeWidth="1" />
+        <line x1={padLeft} y1={padTop} x2={padLeft} y2={padTop + plotHeight} stroke="#3a4b5c" strokeWidth="1" />
+        {accuracyPath ? <path d={accuracyPath} fill="none" stroke="#6cc7ff" strokeWidth="1.5" /> : null}
+        {bins.map((bin) => {
+          const observed = point(bin.confidence, bin.accuracy)
+          const confidencePoint = point(bin.confidence, bin.confidence)
+          if (!observed || !confidencePoint) return null
+          const radius = 2.5 + 3.5 * (bin.count / maxCount)
+          return (
+            <g key={bin.bin}>
+              <line
+                x1={confidencePoint.x}
+                y1={padTop + plotHeight}
+                x2={confidencePoint.x}
+                y2={confidencePoint.y}
+                stroke="#38506a"
+                strokeWidth="6"
+                opacity="0.45"
+              />
+              <circle cx={observed.x} cy={observed.y} r={radius} fill="#ffcf6e" stroke="#0b1117" strokeWidth="1" />
+              <title>
+                bin {bin.bin + 1} · n={bin.count} · confidence {bin.confidence?.toFixed(3)} · accuracy{' '}
+                {bin.accuracy?.toFixed(3)}
+              </title>
+            </g>
+          )
+        })}
+        <text x={padLeft} y={height - 12} fill="#8aa0b5" fontSize="9">
+          0
+        </text>
+        <text x={padLeft + plotWidth} y={height - 12} fill="#8aa0b5" fontSize="9" textAnchor="end">
+          1.0 confidence
+        </text>
+        <text x="4" y={padTop + 8} fill="#8aa0b5" fontSize="9">
+          1.0
+        </text>
+        <text x={padLeft + plotWidth - 4} y={padTop + 10} fill="#8aa0b5" fontSize="9" textAnchor="end">
+          ECE {calibration.ece.toFixed(4)} · Brier {calibration.brierScore.toFixed(4)}
+        </text>
+      </svg>
+      <p className="muted small">
+        可靠度圖：{bins.length} 個非空 bin · {calibration.sampleCount} 樣本 · 虛線為完美校準；僅供研究模型設計參考。
+      </p>
+    </div>
+  )
+}
+
+function TopomapCanvas({ values }: { values: number[][] }): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const rows = values.length
+  const cols = rows > 0 ? values[0]?.length ?? 0 : 0
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || rows < 1 || cols < 1) return
+    canvas.width = cols * 8
+    canvas.height = rows * 8
+    let ctx: CanvasRenderingContext2D | null = null
+    try {
+      ctx = canvas.getContext?.('2d') ?? null
+    } catch {
+      ctx = null
+    }
+    if (!ctx) return
+    const flat = values.flat()
+    const maxAbs = Math.max(...flat.map((v) => Math.abs(v)), 1e-9)
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const ratio = values[r]![c]! / maxAbs
+        const intensity = Math.round(Math.min(1, Math.abs(ratio)) * 220)
+        ctx.fillStyle = ratio >= 0 ? `rgb(${intensity},${Math.round(intensity * 0.3)},${Math.round(intensity * 0.3)})` : `rgb(${Math.round(intensity * 0.3)},${Math.round(intensity * 0.3)},${intensity})`
+        ctx.fillRect(c * 8, r * 8, 8, 8)
+      }
+    }
+  }, [rows, cols, values])
+  return (
+    <canvas
+      ref={ref}
+      className="pytorch-topomap-canvas"
+      role="img"
+      aria-label="Topomap 負載圖"
+      data-testid="a2-topomap-canvas"
+    />
+  )
+}
+
+const GATE_STATUS_LABELS: Record<string, string> = {
+  passed: '通過 (passed)',
+  failed: '未通過 (failed)',
+  inconclusive: '未定 (inconclusive)',
+  not_executed: '未執行 (not_executed)'
+}
+
+function gateStatusLabel(status: string): string {
+  return GATE_STATUS_LABELS[status] ?? status
+}
+
+function formatGateNumber(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  return value.toFixed(4)
+}
+
+function GateCheckRow({ check }: { check: Record<string, unknown> }): React.JSX.Element {
+  const checkId = typeof check.check_id === 'string' ? check.check_id : 'unknown'
+  const status = typeof check.status === 'string' ? check.status : 'not_executed'
+  const reason = typeof check.reason === 'string' && check.reason !== '' ? check.reason : '—'
+  const metrics = check.metrics && typeof check.metrics === 'object' ? (check.metrics as Record<string, unknown>) : null
+  const ci = check.ci && typeof check.ci === 'object' ? (check.ci as Record<string, unknown>) : null
+  return (
+    <li className="pytorch-gate-check" data-status={status}>
+      <div className="pytorch-gate-check-head">
+        <strong>{checkId}</strong>
+        <span className={`pytorch-badge gate-status-${status}`}>{gateStatusLabel(status)}</span>
+        <span className="muted small">原因：{reason}</span>
+      </div>
+      {metrics ? (
+        <div className="muted small">
+          metric：
+          {Object.entries(metrics)
+            .map(([key, value]) =>
+              `${key}=${typeof value === 'number' ? formatGateNumber(value) : String(value)}`
+            )
+            .join(' · ')}
+        </div>
+      ) : null}
+      {ci ? (
+        <div className="muted small">
+          CI：{formatGateNumber(ci.low)}–{formatGateNumber(ci.high)}（point {formatGateNumber(ci.point)}）
+        </div>
+      ) : null}
+      {typeof check.threshold_status === 'string' ? (
+        <div className="muted small">check threshold status：{check.threshold_status}</div>
+      ) : null}
+    </li>
+  )
 }
 
 export function PyTorchAcceptanceView(): React.JSX.Element {
@@ -33,6 +215,22 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
   const ensureWorkbench = usePyTorchStore((s) => s.ensureWorkbench)
   const loadWorkbench = usePyTorchStore((s) => s.loadWorkbench)
   const evaluateModel = usePyTorchStore((s) => s.evaluateModel)
+  const interpretabilityReport = usePyTorchStore((s) => s.interpretabilityReport)
+  const interpretabilityLoading = usePyTorchStore((s) => s.interpretabilityLoading)
+  const interpretabilityError = usePyTorchStore((s) => s.interpretabilityError)
+  const runInterpretability = usePyTorchStore((s) => s.runInterpretability)
+  const trustPolicy = usePyTorchStore((s) => s.trustPolicy)
+  const trustPolicyLoading = usePyTorchStore((s) => s.trustPolicyLoading)
+  const trustPolicyError = usePyTorchStore((s) => s.trustPolicyError)
+  const trustPolicySaving = usePyTorchStore((s) => s.trustPolicySaving)
+  const trustPolicySaveError = usePyTorchStore((s) => s.trustPolicySaveError)
+  const modelCards = usePyTorchStore((s) => s.modelCards)
+  const modelCardsError = usePyTorchStore((s) => s.modelCardsError)
+  const trustAudit = usePyTorchStore((s) => s.trustAudit)
+  const trustAuditError = usePyTorchStore((s) => s.trustAuditError)
+  const loadModelTrustGovernance = usePyTorchStore((s) => s.loadModelTrustGovernance)
+  const confirmModelTrustPolicy = usePyTorchStore((s) => s.confirmModelTrustPolicy)
+  const loadModelLifecycle = usePyTorchStore((s) => s.loadModelLifecycle)
   const setMode = usePyTorchStore((s) => s.setMode)
 
   const [selectedJobId, setSelectedJobId] = useState('')
@@ -41,6 +239,12 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
   const [notes, setNotes] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [trustBaselineModelId, setTrustBaselineModelId] = useState('')
+  const [trustEvidenceSha, setTrustEvidenceSha] = useState('')
+  const [trustConfirmedBy, setTrustConfirmedBy] = useState('')
+  const [trustConfirmedAt, setTrustConfirmedAt] = useState('')
+  const [trustAcknowledged, setTrustAcknowledged] = useState(false)
+  const [trustSaved, setTrustSaved] = useState(false)
   const modelLabelTip = useHoverTooltip('已完成的訓練工作')
   const datasetLabelTip = useHoverTooltip('後端資料根目錄')
   const maxEpochsLabelTip = useHoverTooltip('選填')
@@ -52,12 +256,20 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
   const comparison = workbench?.comparison ?? null
   const completedReports = comparison?.evaluations ?? []
   const failedEvaluations = (workbench?.evaluations ?? []).filter((item) => item.status === 'failed')
+  const gateReports = workbench?.gateReports ?? []
+  const gateReportsError = workbench?.gateReportsError ?? null
 
   useEffect(() => {
     if (activeModule !== 'pytorch' || mode !== 'acceptance') return
     void ensureWorkbench(Boolean(workbench))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModule, mode])
+
+  useEffect(() => {
+    if (activeModule !== 'pytorch' || mode !== 'acceptance') return
+    void loadModelTrustGovernance(true)
+    void loadModelLifecycle(true)
+  }, [activeModule, mode, loadModelTrustGovernance, loadModelLifecycle])
 
   const activeJobs = useMemo(() => jobs.filter(isActiveTrainingJob), [jobs])
   useEffect(() => {
@@ -169,6 +381,22 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
           <span className="muted small">
             使用保留的 test 受試者、訓練時 frozen preprocessing state 與 checkpoint 重新推論；非臨床診斷用途。
           </span>
+          {workbench?.workerRuntime ? (
+            <span
+              className="pytorch-worker-runtime muted small"
+              aria-label="後端 worker runtime"
+              title={
+                workbench.workerRuntime === 'docker' && workbench.workerImageDigest
+                  ? `Docker worker 固定 digest：${workbench.workerImageDigest}`
+                  : undefined
+              }
+            >
+              後端 worker：
+              {workbench.workerRuntime === 'docker'
+                ? `Docker 固定 digest${workbench.workerImageDigest ? `（${shortSha(workbench.workerImageDigest)}）` : '（未設定）'}`
+                : '本機受限子程序'}
+            </span>
+          ) : null}
         </div>
         <div className="pytorch-code-actions">
           <button
@@ -187,6 +415,376 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
           {workbenchError}
         </div>
       ) : null}
+
+      <section className="settings-section pytorch-gate-panel" aria-label="A1 Model Trust Gate 報告">
+        <div className="pytorch-section-head">
+          <h4>A1 Model Trust Gate</h4>
+          <span className="muted small">研究用途、非臨床診斷；四態分別顯示，不隱藏未通過／未定／未執行。</span>
+        </div>
+        {gateReportsError ? (
+          <div className="error-box" role="alert">
+            {gateReportsError}
+          </div>
+        ) : null}
+        {gateReports.length === 0 ? (
+          <p className="muted small">尚無 A1 Gate 報告；正式 Gate 在門檻 confirmed 與 S011+ final holdout 上線前維持 not_executed。</p>
+        ) : (
+          <div className="pytorch-gate-reports">
+            {gateReports.map((report) => {
+              const scopeLabel = report.report_scope === 'pilot' ? 'pilot（非正式）' : '正式'
+              const thresholdLabel =
+                report.threshold_status === 'confirmed' ? '門檻 confirmed（已凍結）' : '門檻 provisional（未確認）'
+              const finalHoldout = report.final_holdout && typeof report.final_holdout === 'object'
+                ? (report.final_holdout as Record<string, unknown>)
+                : null
+              const selectedSubjects = Array.isArray(finalHoldout?.selected_subjects)
+                ? (finalHoldout?.selected_subjects as string[])
+                : []
+              return (
+                <article
+                  key={report.report_id}
+                  className="pytorch-gate-report"
+                  aria-label={`A1 Gate 報告 ${report.report_id}`}
+                  data-report-scope={report.report_scope}
+                  data-threshold-status={report.threshold_status}
+                >
+                  <div className="pytorch-gate-report-head">
+                    <h5 className="mono">{report.report_id}</h5>
+                    <span className={`pytorch-badge gate-status-${report.overall.status}`}>
+                      {gateStatusLabel(report.overall.status)}
+                    </span>
+                    <span className="pytorch-badge version">{scopeLabel}</span>
+                    <span className="pytorch-badge api">{thresholdLabel}</span>
+                    {report.overall.reason ? (
+                      <span className="muted small">原因：{report.overall.reason}</span>
+                    ) : null}
+                  </div>
+                  <p className="muted small">
+                    {report.disclaimer || '研究用途、非臨床診斷'} · threshold policy {report.threshold_policy_version} ·
+                    contract <span className="mono">{shortSha(report.contract_sha256 ?? null)}</span> · report{' '}
+                    <span className="mono">{shortSha(report.report_sha256)}</span>
+                  </p>
+                  {finalHoldout?.holdout_name ? (
+                    <p className="muted small">
+                      Final holdout：{String(finalHoldout.holdout_name)} · 受試者 {selectedSubjects.length} 位
+                      {finalHoldout.split_hash ? (
+                        <>
+                          {' '}
+                          · split <span className="mono">{shortSha(String(finalHoldout.split_hash))}</span>
+                        </>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  <ul className="pytorch-gate-check-list">
+                    {report.checks.map((check) => (
+                      <GateCheckRow key={check.check_id} check={check} />
+                    ))}
+                  </ul>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="settings-section pytorch-trust-governance" aria-label="A1 門檻政策與模型卡">
+        <div className="pytorch-section-head">
+          <h4>A1 門檻政策與模型卡</h4>
+          <span className="muted small">
+            研究治理流程；正式門檻凍結需由人工確認，不由 AI 或 UI 自動送出。
+          </span>
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={trustPolicyLoading}
+            onClick={() => void loadModelTrustGovernance(false)}
+          >
+            {trustPolicyLoading ? '載入中…' : '重新整理治理狀態'}
+          </button>
+        </div>
+        {trustPolicyError ? (
+          <div className="error-box" role="alert">
+            {trustPolicyError}
+          </div>
+        ) : null}
+        {trustPolicy ? (
+          <article
+            className="pytorch-trust-policy"
+            aria-label="A1 門檻政策"
+            data-threshold-status={trustPolicy.threshold_status}
+          >
+            <div className="pytorch-gate-report-head">
+              <h5 className="mono">{trustPolicy.threshold_policy_version}</h5>
+              <span
+                className={`pytorch-badge gate-status-${
+                  trustPolicy.threshold_status === 'confirmed' ? 'passed' : 'not_executed'
+                }`}
+              >
+                {trustPolicy.threshold_status === 'confirmed'
+                  ? '門檻 confirmed（已凍結）'
+                  : '門檻 provisional（未確認）'}
+              </span>
+              <span className="muted small">procedure {trustPolicy.procedure_version}</span>
+            </div>
+            <p className="muted small">
+              正式 Gate：
+              {trustPolicy.threshold_status === 'confirmed'
+                ? '門檻已凍結，可執行正式驗收'
+                : 'not_executed（thresholds_not_confirmed；pilot 數值僅供 observation）'}
+              {' · '}policy hash <span className="mono">{shortSha(trustPolicy.threshold_policy_sha256)}</span>
+            </p>
+            {trustPolicy.confirmation ? (
+              <dl className="summary-list">
+                <dt>baseline model</dt>
+                <dd>{trustPolicy.confirmation.baseline_model_id}</dd>
+                <dt>baseline evidence SHA-256</dt>
+                <dd className="mono small break-all">{trustPolicy.confirmation.baseline_evidence_sha256}</dd>
+                <dt>confirmed by</dt>
+                <dd>{trustPolicy.confirmation.confirmed_by}</dd>
+                <dt>confirmed at</dt>
+                <dd>{trustPolicy.confirmation.confirmed_at}</dd>
+              </dl>
+            ) : (
+              <div className="pytorch-trust-confirm-form">
+                <p className="muted small">
+                  門檻仍為 provisional。正式凍結前需由人工填寫基準模型、baseline evidence SHA-256、確認人與確認時間，並明確勾選確認；此動作會產生不可變的 confirmed policy。
+                </p>
+                <label className="field">
+                  <span>基準模型 id</span>
+                  <input
+                    type="text"
+                    aria-label="基準模型 id"
+                    value={trustBaselineModelId}
+                    onChange={(event) => setTrustBaselineModelId(event.target.value)}
+                    disabled={trustPolicySaving}
+                  />
+                </label>
+                <label className="field">
+                  <span>baseline evidence SHA-256</span>
+                  <input
+                    type="text"
+                    aria-label="baseline evidence SHA-256"
+                    className="mono"
+                    value={trustEvidenceSha}
+                    onChange={(event) => setTrustEvidenceSha(event.target.value)}
+                    disabled={trustPolicySaving}
+                  />
+                </label>
+                <label className="field">
+                  <span>確認人</span>
+                  <input
+                    type="text"
+                    aria-label="門檻確認人"
+                    value={trustConfirmedBy}
+                    onChange={(event) => setTrustConfirmedBy(event.target.value)}
+                    disabled={trustPolicySaving}
+                  />
+                </label>
+                <label className="field">
+                  <span>確認時間（ISO 時間）</span>
+                  <input
+                    type="text"
+                    aria-label="門檻確認時間"
+                    className="mono"
+                    placeholder="2026-12-23T00:00:00Z"
+                    value={trustConfirmedAt}
+                    onChange={(event) => setTrustConfirmedAt(event.target.value)}
+                    disabled={trustPolicySaving}
+                  />
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    aria-label="確認凍結 provisional 門檻"
+                    checked={trustAcknowledged}
+                    onChange={(event) => setTrustAcknowledged(event.target.checked)}
+                    disabled={trustPolicySaving}
+                  />
+                  <span>我確認依程序凍結此 provisional 門檻，且不會事後調整門檻。</span>
+                </label>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small"
+                    disabled={
+                      trustPolicySaving ||
+                      !trustAcknowledged ||
+                      trustBaselineModelId.trim() === '' ||
+                      trustConfirmedBy.trim() === '' ||
+                      !/^[a-f0-9]{64}$/.test(trustEvidenceSha.trim().toLowerCase()) ||
+                      Number.isNaN(Date.parse(trustConfirmedAt.trim()))
+                    }
+                    onClick={() => {
+                      void confirmModelTrustPolicy({
+                        baselineModelId: trustBaselineModelId.trim(),
+                        baselineEvidenceSha256: trustEvidenceSha.trim().toLowerCase(),
+                        confirmedBy: trustConfirmedBy.trim(),
+                        confirmedAt: trustConfirmedAt.trim()
+                      }).then((saved) => {
+                        if (!saved) return
+                        setTrustSaved(true)
+                        setTrustAcknowledged(false)
+                        setTrustEvidenceSha('')
+                        setTrustConfirmedBy('')
+                        setTrustConfirmedAt('')
+                      })
+                    }}
+                  >
+                    {trustPolicySaving ? '確認中…' : '人工確認並凍結門檻'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {trustPolicySaveError ? (
+              <div className="error-box" role="alert">
+                {trustPolicySaveError}
+              </div>
+            ) : null}
+            {trustSaved ? (
+              <p className="muted small" role="status">
+                門檻政策已由人工確認並凍結。
+              </p>
+            ) : null}
+          </article>
+        ) : null}
+
+        <div className="pytorch-trust-cards">
+          <h5>模型卡（{modelCards.length}）</h5>
+          {modelCardsError ? (
+            <div className="error-box" role="alert">
+              {modelCardsError}
+            </div>
+          ) : null}
+          {modelCards.length === 0 ? (
+            <p className="muted small">尚無模型卡紀錄。</p>
+          ) : (
+            <ul className="pytorch-gate-check-list">
+              {modelCards.map((card) => (
+                <li key={`${card.model_id}:${card.version}`} className="small">
+                  <strong className="mono">{card.model_id}</strong> v{card.version} · Gate{' '}
+                  {typeof card.a1_gate?.status === 'string' ? card.a1_gate.status : 'not_executed'}
+                  {card.created_at ? ` · ${formatDateTime(card.created_at)}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="pytorch-trust-audit">
+          <h5>近期治理 audit（最近 {trustAudit.length} 筆）</h5>
+          {trustAuditError ? (
+            <div className="error-box" role="alert">
+              {trustAuditError}
+            </div>
+          ) : null}
+          {trustAudit.length === 0 ? (
+            <p className="muted small">尚無治理 audit 紀錄。</p>
+          ) : (
+            <ul className="pytorch-gate-check-list">
+              {trustAudit.map((event, index) => (
+                <li key={`${event.timestamp ?? 'event'}-${index}`} className="small">
+                  <span className="mono">{String(event.event ?? 'event')}</span>
+                  {event.timestamp ? ` · ${formatDateTime(String(event.timestamp))}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <PyTorchExperimentsPanel workbench={workbench} selectedJob={selectedJob} />
+
+      <PyTorchLifecyclePanel
+        workbench={workbench}
+        selectedJob={selectedJob}
+        selectedReport={detailReport}
+      />
+
+      <section className="settings-section pytorch-interpretability-panel" aria-label="A2 可解釋性分析">
+        <div className="pytorch-section-head">
+          <h4>A2 可解釋性（空間濾波器／Haufe 活化模式）</h4>
+          <span className="muted small">研究／模型設計參考，非臨床診斷；單一圖形不代表因果或臨床定位。</span>
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!selectedJob || interpretabilityLoading}
+            onClick={() => {
+              if (selectedJob) void runInterpretability(selectedJob.id)
+            }}
+          >
+            {interpretabilityLoading ? '正在產生可解釋性報告…' : '產生可解釋性報告'}
+          </button>
+          {interpretabilityReport ? (
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => {
+                try {
+                  const blob = new Blob([JSON.stringify(interpretabilityReport, null, 2)], {
+                    type: 'application/json'
+                  })
+                  const url = URL.createObjectURL(blob)
+                  const anchor = document.createElement('a')
+                  anchor.href = url
+                  anchor.download = `interpretability-${String(interpretabilityReport.job_id ?? 'report')}.json`
+                  anchor.click()
+                  URL.revokeObjectURL(url)
+                } catch {
+                  /* export is best-effort in restricted environments */
+                }
+              }}
+            >
+              匯出 JSON
+            </button>
+          ) : null}
+        </div>
+        {interpretabilityError ? (
+          <div className="error-box" role="alert">
+            {interpretabilityError}
+          </div>
+        ) : null}
+        {interpretabilityReport ? (
+          <article
+            className="pytorch-interpretability-report"
+            aria-label="A2 可解釋性報告"
+          >
+            <p className="muted small">
+              {interpretabilityReport.research_disclaimer} · model{' '}
+              {interpretabilityReport.model.model_id} v{interpretabilityReport.model.version} · report{' '}
+              <span className="mono">{shortSha(interpretabilityReport.report_sha256)}</span>
+            </p>
+            {interpretabilityReport.topomap ? (
+              <div>
+                <strong>Topomap 空間濾波器峰值</strong>
+                <ul>
+                  {(interpretabilityReport.topomap.filters ?? []).map((filter) => (
+                    <li key={filter.index}>
+                      filter {filter.index}：峰值 {filter.peak_channel}（{formatGateNumber(filter.peak_value)}）
+                      {filter.values && filter.values.length > 0 ? (
+                        <TopomapCanvas values={filter.values} />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {interpretabilityReport.haufe ? (
+              <p className="muted small">
+                Haufe 活化模式：{interpretabilityReport.haufe.patterns.length} 個模式 · hash{' '}
+                <span className="mono">{shortSha(interpretabilityReport.haufe.pattern_sha256)}</span>
+              </p>
+            ) : null}
+          </article>
+        ) : (
+          <p className="muted small">尚未產生可解釋性報告；需有已完成且可載入空間濾波器的訓練工作。</p>
+        )}
+      </section>
+
+      <PyTorchRuntimePanel workbench={workbench} selectedJob={selectedJob} />
 
       <section className="settings-section pytorch-acceptance-form" aria-label="執行模型驗收">
         <h4>執行模型驗收</h4>
@@ -406,7 +1004,35 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
               <strong>{formatScore(detailReport.cohenKappa)}</strong>
               <span className="muted small">{metricPercent(detailReport, 'cohen_kappa')}</span>
             </div>
+            {metricValue(detailReport, 'auroc_macro') !== null ? (
+              <div className="pytorch-metric-card">
+                <span className="muted small">AUROC (macro)</span>
+                <strong>{formatScore(metricValue(detailReport, 'auroc_macro') ?? undefined)}</strong>
+                <span className="muted small">One-vs-rest</span>
+              </div>
+            ) : null}
+            {metricValue(detailReport, 'auprc_macro') !== null ? (
+              <div className="pytorch-metric-card">
+                <span className="muted small">AUPRC (macro)</span>
+                <strong>{formatScore(metricValue(detailReport, 'auprc_macro') ?? undefined)}</strong>
+                <span className="muted small">Average precision</span>
+              </div>
+            ) : null}
+            {metricValue(detailReport, 'ece') !== null ? (
+              <div className="pytorch-metric-card">
+                <span className="muted small">ECE</span>
+                <strong>{formatScore(metricValue(detailReport, 'ece') ?? undefined)}</strong>
+                <span className="muted small">10-bin calibration</span>
+              </div>
+            ) : null}
           </div>
+
+          {detailReport.calibration ? (
+            <div className="pytorch-calibration-block">
+              <h5>校準可靠度圖（reliability diagram）</h5>
+              <CalibrationChart calibration={detailReport.calibration} />
+            </div>
+          ) : null}
 
           <div className="pytorch-report-grid">
             <div>
@@ -433,6 +1059,30 @@ export function PyTorchAcceptanceView(): React.JSX.Element {
                   ))}
                 </tbody>
               </table>
+              {detailReport.confusionMatrixNormalized ? (
+                <table className="pytorch-table" aria-label="列正規化混淆矩陣">
+                  <thead>
+                    <tr>
+                      <th scope="col">實際＼預測（列比例）</th>
+                      {detailReport.confusionMatrixNormalized.labels.map((label) => (
+                        <th key={label} scope="col">
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detailReport.confusionMatrixNormalized.matrix.map((row, rowIndex) => (
+                      <tr key={`norm-${detailReport.confusionMatrixNormalized?.labels[rowIndex] ?? rowIndex}`}>
+                        <th scope="row">{detailReport.confusionMatrixNormalized?.labels[rowIndex] ?? rowIndex}</th>
+                        {row.map((value, colIndex) => (
+                          <td key={colIndex}>{(value * 100).toFixed(1)}%</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
             </div>
             <div>
               <h5>各類別指標</h5>

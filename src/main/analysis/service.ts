@@ -1,20 +1,25 @@
-import { existsSync, statSync, copyFileSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { existsSync, mkdirSync, statSync, copyFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, resolve as resolvePathForSave } from 'node:path'
 import { resolve as resolvePath } from 'node:path'
 import {
   sanitizeAnalysisMessage,
+  validateAnalysisFoundationRequest,
   validateAnalysisPreviewRequest,
   validateAnalysisPreviewResult,
   isAnalysisRecord,
   isSafeAnalysisSegment,
   type AnalysisExportResult,
+  type AnalysisFoundationToolResult,
   type AnalysisLoadedResult,
   type AnalysisPreviewRequest,
   type AnalysisPreviewResult,
   type AnalysisRunDetail,
   type AnalysisRunSummary,
   type AnalysisRuntimeStatus,
-  type AnalysisSourceInfo
+  type AnalysisSourceInfo,
+  type AnalysisSaveReportInput,
+  type AnalysisSaveReportResult,
+  type ExternalValidationReport
 } from '../../shared/analysis'
 import { AnalysisJobManager, AnalysisServiceError, type AnalysisJobManagerOptions, validateWorkerMessage } from './job-manager'
 import type { WorkerProcessHandle, WorkerExitInfo } from './worker-executor'
@@ -259,6 +264,313 @@ export class AnalysisService {
     })
   }
 
+  async runFoundation(rawRequest: unknown): Promise<AnalysisFoundationToolResult> {
+    if (this.disposed) {
+      throw new AnalysisServiceError('ANALYSIS_DISPOSED', '分析服務已關閉')
+    }
+    const validation = validateAnalysisFoundationRequest(rawRequest)
+    if (!validation.ok) {
+      throw new AnalysisServiceError(
+        'VALIDATION_ERROR',
+        validation.errors.map((error) => error.message).join('；') || 'B1/B2 工具請求無效'
+      )
+    }
+    const request = validation.value
+    if (!existsSync(request.sourcePath) || !statSync(request.sourcePath).isFile()) {
+      throw new AnalysisServiceError('INPUT_NOT_FOUND', '找不到來源檔案')
+    }
+    const runtime = await this.getRuntimeStatus()
+    if (!runtime.available || !runtime.pythonPath) {
+      throw new AnalysisServiceError(
+        runtime.code ?? 'RUNTIME_UNAVAILABLE',
+        `${runtime.message ?? '分析執行環境不可用'}${runtime.guidance ? ` ${runtime.guidance}` : ''}`
+      )
+    }
+    if (this.disposed) {
+      throw new AnalysisServiceError('ANALYSIS_DISPOSED', '分析服務已關閉')
+    }
+    const operationId = `foundation-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    const workerRequest: Record<string, unknown> = {
+      protocol_version: 1,
+      kind: 'foundation',
+      operation_id: operationId,
+      input_path: request.sourcePath,
+      operation: request.operation,
+      params: request.params,
+      app_version: this.options.appVersion,
+      workspace_root: this.options.workspaceRoot,
+      data_root: this.options.dataRoot
+    }
+    return new Promise<AnalysisFoundationToolResult>((resolveTool, rejectTool) => {
+      const active: ActivePreview = {
+        operationId,
+        handle: null,
+        reject: rejectTool,
+        settled: false,
+        timer: null
+      }
+      const finish = (fn: () => void): void => {
+        if (active.settled) return
+        active.settled = true
+        if (active.timer) clearTimeout(active.timer)
+        active.timer = null
+        fn()
+      }
+      this.activePreviews.set(operationId, active)
+      void Promise.resolve()
+        .then(() =>
+          this.manager.executor.spawn({
+            pythonPath: runtime.pythonPath as string,
+            projectRoot: this.manager.projectRoot,
+            env: this.options.env,
+            request: workerRequest
+          })
+        )
+        .then((handle) => {
+          active.handle = handle
+          let resultReceived = false
+          handle.onMessage((rawMessage) => {
+            const validated = validateWorkerMessage(rawMessage)
+            if (!validated.ok) {
+              finish(() =>
+                rejectTool(new AnalysisServiceError(validated.error.code, validated.error.message))
+              )
+              void this.manager.executor
+                .terminate(handle, { graceMs: this.manager.terminateGraceMs })
+                .catch(() => {})
+              return
+            }
+            const message = validated.message
+            if (message.type === 'progress') return
+            if (message.type === 'error') {
+              finish(() => rejectTool(new AnalysisServiceError(message.error.code, message.error.message)))
+              return
+            }
+            if (message.type === 'result') {
+              if (message.kind !== 'foundation' || !isAnalysisRecord(message.result)) {
+                finish(() =>
+                  rejectTool(new AnalysisServiceError('WORKER_PROTOCOL_ERROR', 'B1/B2 工具回應格式無效'))
+                )
+                return
+              }
+              const result = message.result
+              if (
+                typeof result.tool_version !== 'string' ||
+                typeof result.operation !== 'string' ||
+                result.operation !== request.operation ||
+                result.research_only !== true ||
+                typeof result.disclaimer !== 'string' ||
+                typeof result.sfreq !== 'number' ||
+                typeof result.channel_count !== 'number' ||
+                !isAnalysisRecord(result.result)
+              ) {
+                finish(() =>
+                  rejectTool(new AnalysisServiceError('WORKER_PROTOCOL_ERROR', 'B1/B2 工具結果欄位不完整'))
+                )
+                return
+              }
+              resultReceived = true
+              finish(() => resolveTool(result as unknown as AnalysisFoundationToolResult))
+              return
+            }
+          })
+          handle.onExit((info: WorkerExitInfo) => {
+            if (!resultReceived && !active.settled) {
+              finish(() =>
+                rejectTool(
+                  new AnalysisServiceError(
+                    'WORKER_FAILED',
+                    `B1/B2 工具 worker 未回傳結果即結束（exit ${info.code ?? 'null'}）`
+                  )
+                )
+              )
+            }
+            this.activePreviews.delete(operationId)
+          })
+          active.timer = setTimeout(() => {
+            if (active.settled) return
+            finish(() => rejectTool(new AnalysisServiceError('TIMEOUT', 'B1/B2 工具執行逾時')))
+            void this.manager.executor
+              .terminate(handle, { graceMs: this.manager.terminateGraceMs })
+              .catch(() => {})
+          }, Math.min(this.previewTimeoutMs, 120_000))
+          active.timer.unref?.()
+        })
+        .catch((err) => {
+          const normalized = err instanceof AnalysisServiceError ? err : null
+          if (normalized) {
+            finish(() => rejectTool(normalized))
+          } else {
+            const message = sanitizeAnalysisMessage(err instanceof Error ? err.message : String(err))
+            finish(() => rejectTool(new AnalysisServiceError('RUNTIME_UNAVAILABLE', message)))
+          }
+          this.activePreviews.delete(operationId)
+        })
+    })
+  }
+
+  async runExternalValidation(
+    inputPath: unknown,
+    approvalPath: unknown,
+    toleranceSec: unknown = 0.5
+  ): Promise<ExternalValidationReport> {
+    if (this.disposed) {
+      throw new AnalysisServiceError('ANALYSIS_DISPOSED', '分析服務已關閉')
+    }
+    const validatePath = (value: unknown, field: string): string => {
+      if (
+        typeof value !== 'string' ||
+        value.trim() === '' ||
+        value.length > 4096 ||
+        value.includes('\0')
+      ) {
+        throw new AnalysisServiceError('VALIDATION_ERROR', `${field} 路徑無效`)
+      }
+      if (!existsSync(value) || !statSync(value).isFile()) {
+        throw new AnalysisServiceError('INPUT_NOT_FOUND', `找不到 ${field} 檔案`)
+      }
+      return value
+    }
+    const input = validatePath(inputPath, '外部驗證輸入')
+    const approval = validatePath(approvalPath, '授權紀錄')
+    if (
+      typeof toleranceSec !== 'number' ||
+      !Number.isFinite(toleranceSec) ||
+      toleranceSec < 0.01 ||
+      toleranceSec > 60
+    ) {
+      throw new AnalysisServiceError('VALIDATION_ERROR', 'toleranceSec 必須介於 0.01–60')
+    }
+    const runtime = await this.getRuntimeStatus()
+    if (!runtime.available || !runtime.pythonPath) {
+      throw new AnalysisServiceError(
+        runtime.code ?? 'RUNTIME_UNAVAILABLE',
+        `${runtime.message ?? '分析執行環境不可用'}${runtime.guidance ? ` ${runtime.guidance}` : ''}`
+      )
+    }
+    if (this.disposed) {
+      throw new AnalysisServiceError('ANALYSIS_DISPOSED', '分析服務已關閉')
+    }
+    const operationId = `extval-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    const workerRequest: Record<string, unknown> = {
+      protocol_version: 1,
+      kind: 'external_validation',
+      operation_id: operationId,
+      input_path: input,
+      approval_path: approval,
+      tolerance_sec: toleranceSec,
+      app_version: this.options.appVersion,
+      workspace_root: this.options.workspaceRoot,
+      data_root: this.options.dataRoot
+    }
+    return new Promise<ExternalValidationReport>((resolveReport, rejectReport) => {
+      const active: ActivePreview = {
+        operationId,
+        handle: null,
+        reject: rejectReport,
+        settled: false,
+        timer: null
+      }
+      const finish = (fn: () => void): void => {
+        if (active.settled) return
+        active.settled = true
+        if (active.timer) clearTimeout(active.timer)
+        active.timer = null
+        fn()
+      }
+      this.activePreviews.set(operationId, active)
+      void Promise.resolve()
+        .then(() =>
+          this.manager.executor.spawn({
+            pythonPath: runtime.pythonPath as string,
+            projectRoot: this.manager.projectRoot,
+            env: this.options.env,
+            request: workerRequest
+          })
+        )
+        .then((handle) => {
+          active.handle = handle
+          let resultReceived = false
+          handle.onMessage((rawMessage) => {
+            const validated = validateWorkerMessage(rawMessage)
+            if (!validated.ok) {
+              finish(() =>
+                rejectReport(new AnalysisServiceError(validated.error.code, validated.error.message))
+              )
+              void this.manager.executor
+                .terminate(handle, { graceMs: this.manager.terminateGraceMs })
+                .catch(() => {})
+              return
+            }
+            const message = validated.message
+            if (message.type === 'progress') return
+            if (message.type === 'error') {
+              finish(() => rejectReport(new AnalysisServiceError(message.error.code, message.error.message)))
+              return
+            }
+            if (message.type === 'result') {
+              if (message.kind !== 'external_validation' || !isAnalysisRecord(message.result)) {
+                finish(() =>
+                  rejectReport(new AnalysisServiceError('WORKER_PROTOCOL_ERROR', '外部驗證回應格式無效'))
+                )
+                return
+              }
+              const report = message.result
+              if (
+                typeof report.method_version !== 'string' ||
+                typeof report.report_sha256 !== 'string' ||
+                typeof report.input_sha256 !== 'string' ||
+                typeof report.total_hours !== 'number' ||
+                !isAnalysisRecord(report.authorization) ||
+                !isAnalysisRecord(report.by_kind) ||
+                !isAnalysisRecord(report.dataset) ||
+                typeof report.disclaimer !== 'string'
+              ) {
+                finish(() =>
+                  rejectReport(new AnalysisServiceError('WORKER_PROTOCOL_ERROR', '外部驗證報告欄位不完整'))
+                )
+                return
+              }
+              resultReceived = true
+              finish(() => resolveReport(report as unknown as ExternalValidationReport))
+              return
+            }
+          })
+          handle.onExit((info: WorkerExitInfo) => {
+            if (!resultReceived && !active.settled) {
+              finish(() =>
+                rejectReport(
+                  new AnalysisServiceError(
+                    'WORKER_FAILED',
+                    `外部驗證 worker 未回傳結果即結束（exit ${info.code ?? 'null'}）`
+                  )
+                )
+              )
+            }
+            this.activePreviews.delete(operationId)
+          })
+          active.timer = setTimeout(() => {
+            if (active.settled) return
+            finish(() => rejectReport(new AnalysisServiceError('TIMEOUT', '外部驗證執行逾時')))
+            void this.manager.executor
+              .terminate(handle, { graceMs: this.manager.terminateGraceMs })
+              .catch(() => {})
+          }, Math.min(this.previewTimeoutMs, 120_000))
+          active.timer.unref?.()
+        })
+        .catch((err) => {
+          const normalized = err instanceof AnalysisServiceError ? err : null
+          if (normalized) {
+            finish(() => rejectReport(normalized))
+          } else {
+            const message = sanitizeAnalysisMessage(err instanceof Error ? err.message : String(err))
+            finish(() => rejectReport(new AnalysisServiceError('RUNTIME_UNAVAILABLE', message)))
+          }
+          this.activePreviews.delete(operationId)
+        })
+    })
+  }
+
   async startJob(rawRequest: unknown): ReturnType<AnalysisJobManager['startJob']> {
     return this.manager.startJob(rawRequest)
   }
@@ -346,6 +658,77 @@ export class AnalysisService {
       throw new AnalysisServiceError('EXPORT_FAILED', '匯出檔案失敗')
     }
     return { runId, kind, path: target, canceled: false }
+  }
+
+  async saveReport(rawInput: unknown): Promise<AnalysisSaveReportResult> {
+    if (this.disposed) throw new AnalysisServiceError('ANALYSIS_DISPOSED', '分析服務已關閉')
+    if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+      throw new AnalysisServiceError('VALIDATION_ERROR', '匯出報告參數必須是物件')
+    }
+    const input = rawInput as Partial<AnalysisSaveReportInput>
+    const suggestedRaw = typeof input.suggestedName === 'string' ? input.suggestedName.trim() : ''
+    if (suggestedRaw === '' || suggestedRaw.length > 200 || suggestedRaw.includes('/') || suggestedRaw.includes('\\') || suggestedRaw.includes('..')) {
+      throw new AnalysisServiceError('VALIDATION_ERROR', 'suggestedName 無效')
+    }
+    if (input.mimeType !== undefined && (typeof input.mimeType !== 'string' || input.mimeType.length > 128)) {
+      throw new AnalysisServiceError('VALIDATION_ERROR', 'mimeType 無效')
+    }
+    let bytes: Buffer
+    try {
+      if (typeof input.contentText === 'string') {
+        if (typeof input.contentBase64 === 'string') {
+          throw new AnalysisServiceError('VALIDATION_ERROR', 'contentText 與 contentBase64 不可同時提供')
+        }
+        bytes = Buffer.from(input.contentText, 'utf8')
+      } else if (typeof input.contentBase64 === 'string') {
+        if (input.contentBase64.trim() === '' || !/^[A-Za-z0-9+/=\s]+$/.test(input.contentBase64)) {
+          throw new AnalysisServiceError('VALIDATION_ERROR', 'contentBase64 無效')
+        }
+        bytes = Buffer.from(input.contentBase64.replace(/\s+/g, ''), 'base64')
+      } else {
+        throw new AnalysisServiceError('VALIDATION_ERROR', '需要 contentText 或 contentBase64')
+      }
+    } catch (err) {
+      if (err instanceof AnalysisServiceError) throw err
+      throw new AnalysisServiceError('VALIDATION_ERROR', '匯出內容無效')
+    }
+    if (bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
+      throw new AnalysisServiceError('VALIDATION_ERROR', '匯出內容大小必須介於 1 byte–20 MiB')
+    }
+    if (!this.showSaveDialog) {
+      throw new AnalysisServiceError('EXPORT_FAILED', '目前環境不支援另存對話框')
+    }
+    const extension = extname(suggestedRaw).replace('.', '')
+    const dialogResult = await this.showSaveDialog({
+      title: '匯出 EEG 研究報告／衍生檔',
+      defaultPath: suggestedRaw,
+      filters: extension
+        ? [{ name: `${extension.toUpperCase()} 檔案`, extensions: [extension] }]
+        : undefined
+    })
+    if (!dialogResult || dialogResult.canceled || !dialogResult.filePath) {
+      return { saved: false, path: '', canceled: true, sizeBytes: 0 }
+    }
+    const target = resolvePathForSave(dialogResult.filePath)
+    try {
+      mkdirSync(dirname(target), { recursive: true })
+      const tmp = `${target}.${process.pid}.${Date.now()}.tmp`
+      writeFileSync(tmp, bytes, { mode: 0o600 })
+      const { renameSync, unlinkSync } = require('node:fs') as typeof import('node:fs')
+      try {
+        renameSync(tmp, target)
+      } catch (err) {
+        try {
+          unlinkSync(tmp)
+        } catch {
+          /* ignore */
+        }
+        throw err
+      }
+    } catch {
+      throw new AnalysisServiceError('EXPORT_FAILED', '匯出檔案寫入失敗')
+    }
+    return { saved: true, path: target, canceled: false, sizeBytes: bytes.length }
   }
 
   async dispose(): Promise<void> {

@@ -263,7 +263,8 @@ async function start(): Promise<void> {
     projectRoot: eegPaths.projectRoot,
     venvRoots: eegPaths.venvRoots,
     scriptPath: eegPaths.scriptPath,
-    env: process.env
+    env: process.env,
+    dataRoot
   })
   eeg.onStatusChanged((status) => sendToRenderer(IPC.eegStatusChanged, status))
   eeg.onPatternEvent((event) => {
@@ -538,7 +539,23 @@ async function start(): Promise<void> {
         ...(defaultPath ? { defaultPath } : {}),
         properties: ['openFile'],
         filters: [
-          { name: 'EEG 資料', extensions: ['edf', 'bdf', 'vhdr', 'set', 'fif'] },
+          { name: 'EEG 資料', extensions: ['edf', 'bdf', 'vhdr', 'set', 'fif', 'snirf'] },
+          { name: '所有檔案', extensions: ['*'] }
+        ]
+      }
+      const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+      return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null)
+    },
+    pickValidationFile: async (kind) => {
+      const parent = dialogParent()
+      const locations = getLocations()
+      const defaultPath = existsSync(locations.dataRoot) ? locations.dataRoot : locations.workspaceRoot
+      const options: Electron.OpenDialogOptions = {
+        title: kind === 'input' ? '選擇外部驗證評估輸入 JSON' : '選擇外部驗證授權紀錄 JSON',
+        ...(existsSync(defaultPath) ? { defaultPath } : {}),
+        properties: ['openFile'],
+        filters: [
+          { name: 'JSON', extensions: ['json'] },
           { name: '所有檔案', extensions: ['*'] }
         ]
       }

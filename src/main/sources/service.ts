@@ -21,6 +21,7 @@ import type {
   SourceHealthCheckResult,
   SourceHealthChecker
 } from './types'
+import { SourceCredentialResolver } from './credentials'
 
 const SCHEMA_VERSION = 1
 const HEALTH_TIMEOUT_MS = 5000
@@ -135,6 +136,9 @@ async function defaultHealthChecker(
 
 export interface SourceRegistryOptions {
   healthChecker?: SourceHealthChecker
+  credentialResolver?: SourceCredentialResolver
+  env?: NodeJS.ProcessEnv
+  allowCredentialedDownloads?: boolean
 }
 
 export class SourceRegistryService {
@@ -143,16 +147,34 @@ export class SourceRegistryService {
   readonly registryPath: string
   private readonly db: DatabaseSync
   private readonly healthChecker?: SourceHealthChecker
+  private readonly credentials: SourceCredentialResolver
+  private readonly allowCredentialedDownloads: boolean
 
   constructor(workspaceRoot: string, dataRoot: string, options: SourceRegistryOptions = {}) {
     this.workspaceRoot = path.resolve(workspaceRoot)
     this.dataRoot = path.resolve(dataRoot)
+    const env = options.env ?? process.env
+    this.credentials = options.credentialResolver ?? new SourceCredentialResolver(env)
+    this.allowCredentialedDownloads =
+      options.allowCredentialedDownloads ?? env['MIA_ALLOW_CREDENTIALED_DOWNLOADS'] === '1'
     const registryDir = path.join(this.dataRoot, 'registry')
     mkdirSync(registryDir, { recursive: true })
     this.registryPath = path.join(registryDir, 'registry.sqlite3')
     this.healthChecker = options.healthChecker
     this.db = new DatabaseSync(this.registryPath)
     this.initSchema()
+  }
+
+  private effectiveEnabled(descriptor: SourceDescriptor): boolean {
+    if (descriptor.enabled) return true
+    if (descriptor.accessMode !== 'credentialed') return false
+    if (!this.allowCredentialedDownloads) return false
+    if (!descriptor.capabilities.subsetDownload) return false
+    return this.credentials.isConfigured(descriptor.credentialRef)
+  }
+
+  private credentialConfigured(descriptor: Pick<SourceDescriptor, 'credentialRef'>): boolean {
+    return this.credentials.isConfigured(descriptor.credentialRef)
   }
 
   private initSchema(): void {
@@ -409,16 +431,11 @@ export class SourceRegistryService {
           ? (row.health as SourceRegistryEntry['health'])
           : 'unknown'
       const terms = this.termsFor(descriptor)
-      if (descriptor.enabled && descriptor.accessMode === 'public') {
-        // Public descriptors are informational until the future download change.
-      }
-      if (!descriptor.enabled && descriptor.accessMode !== 'public') {
-        // informational only
-      }
-      if (descriptor.enabled && terms.reviewStatus === 'overdue') {
+      const effectiveEnabled = this.effectiveEnabled(descriptor)
+      if (effectiveEnabled && terms.reviewStatus === 'overdue') {
         warnings.push(`${descriptor.name} 的條款查核已逾期，需重新人工確認。`)
       }
-      if (descriptor.enabled && health === 'unavailable') {
+      if (effectiveEnabled && health === 'unavailable') {
         warnings.push(`${descriptor.name} 目前不可用：${row?.health_message ?? row?.last_error ?? '未知'}`)
       }
       sources.push({
@@ -433,10 +450,12 @@ export class SourceRegistryService {
         protocol: descriptor.protocol,
         apiVersion: descriptor.apiVersion,
         accessMode: descriptor.accessMode,
-        enabled: descriptor.enabled,
-        disabledReason: descriptor.disabledReason,
+        enabled: effectiveEnabled,
+        disabledReason: effectiveEnabled ? null : descriptor.disabledReason,
         credentialRef: row?.credential_ref ?? descriptor.credentialRef,
-        credentialConfigured: Boolean(row?.credential_ref),
+        credentialConfigured: this.credentialConfigured({
+          credentialRef: row?.credential_ref ?? descriptor.credentialRef
+        }),
         capabilities: { ...descriptor.capabilities } as SourceCapabilities,
         policy: { ...descriptor.policy } as SourcePolicyConfig,
         health,
@@ -480,8 +499,12 @@ export class SourceRegistryService {
     if (!source.enabled) {
       return { sourceKey: key, operation, allowed: false, reasons: ['SOURCE_DISABLED'] }
     }
-    if (source.accessMode === 'credentialed' && options.credentialAvailable !== true) {
-      return { sourceKey: key, operation, allowed: false, reasons: ['CREDENTIAL_REQUIRED'] }
+    if (source.accessMode === 'credentialed') {
+      const available =
+        options.credentialAvailable ?? this.credentialConfigured({ credentialRef: source.credentialRef })
+      if (available !== true) {
+        return { sourceKey: key, operation, allowed: false, reasons: ['CREDENTIAL_REQUIRED'] }
+      }
     }
     if (source.accessMode === 'controlled') {
       return { sourceKey: key, operation, allowed: false, reasons: ['CONTROLLED_ACCESS_REQUIRED'] }
@@ -507,6 +530,17 @@ export class SourceRegistryService {
     return { sourceKey: key, operation, allowed: true, reasons: [] }
   }
 
+  /** Authorization header for a credentialed descriptor, same-origin only. */
+  authorizationHeadersForUrl(key: string, targetUrl: string): Record<string, string> {
+    const source = this.overview().sources.find((item) => item.key === key)
+    if (!source || source.accessMode !== 'credentialed' || !source.enabled) return {}
+    return this.credentials.authorizationHeadersForUrl(
+      source.credentialRef,
+      targetUrl,
+      source.baseUrl
+    )
+  }
+
   async checkHealth(targetKey?: string): Promise<SourceRegistryOverview> {
     const descriptors = DESCRIPTORS.filter(
       (descriptor) => targetKey === undefined || sourceKey(descriptor) === targetKey
@@ -515,7 +549,7 @@ export class SourceRegistryService {
       throw new Error(`找不到來源：${targetKey}`)
     }
     for (const descriptor of descriptors) {
-      if (!descriptor.enabled) continue
+      if (!this.effectiveEnabled(descriptor)) continue
       const checker =
         this.healthChecker ??
         ((item: SourceDescriptor) => defaultHealthChecker(this.workspaceRoot, item))

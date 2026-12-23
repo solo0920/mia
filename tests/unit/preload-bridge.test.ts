@@ -72,6 +72,7 @@ describe('createMiaBridge', () => {
       eegStream: ['getStatus', 'start', 'pause', 'resume', 'stop', 'setSpeed', 'onChunk', 'onStatus'],
       backend: ['saveConfig', 'testConnection', 'analyzeEeg'],
       datasets: ['list', 'verify'],
+      externalValidation: ['pick', 'run', 'reset'],
       library: ['catalog', 'refresh', 'readText', 'inspectQuality', 'qualityReport'],
       sources: ['overview', 'refresh', 'checkHealth'],
       downloads: ['catalog', 'createJob', 'listJobs', 'getJob', 'cancelJob', 'resumeJob'],
@@ -79,7 +80,10 @@ describe('createMiaBridge', () => {
       openspec: [
         'overview',
         'acceptanceOverview',
+        'acceptanceRecords',
+        'readAcceptanceRecord',
         'readDocument',
+        'readAcceptanceItem',
         'toggleTask',
         'setAllTasks',
         'preflightApply',
@@ -89,6 +93,7 @@ describe('createMiaBridge', () => {
         'onApplyStateChanged',
         'archive',
         'setDocumentAcceptance',
+        'setAcceptanceItem',
         'onChanged'
       ],
       clipboard: ['writeText']
@@ -197,6 +202,14 @@ describe('createMiaBridge', () => {
     expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamSetSpeed, args: [2] })
     await api.openspec.acceptanceOverview()
     expect(calls[calls.length - 1]).toEqual({ channel: IPC.openspecAcceptanceOverview, args: [] })
+    await api.openspec.acceptanceRecords()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.openspecAcceptanceRecords, args: [] })
+    const recordInput = { change: 'add-demo' }
+    await api.openspec.readAcceptanceRecord(recordInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecReadAcceptanceRecord,
+      args: [recordInput]
+    })
     await api.openspec.preflightApply('add-demo')
     expect(calls[calls.length - 1]).toEqual({
       channel: IPC.openspecPreflightApply,
@@ -212,6 +225,37 @@ describe('createMiaBridge', () => {
     expect(calls[calls.length - 1]).toEqual({
       channel: IPC.openspecSetDocumentAcceptance,
       args: [acceptanceInput]
+    })
+    const itemInput = {
+      change: 'add-demo',
+      path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx'
+    }
+    await api.openspec.readAcceptanceItem(itemInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecReadAcceptanceItem,
+      args: [itemInput]
+    })
+    const setItemInput = {
+      change: 'add-demo',
+      index: 0,
+      path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+      accepted: true
+    }
+    await api.openspec.setAcceptanceItem(setItemInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecSetAcceptanceItem,
+      args: [setItemInput]
+    })
+    const setItemNoteInput = {
+      change: 'add-demo',
+      index: 0,
+      path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+      note: '檢查註記'
+    }
+    await api.openspec.setAcceptanceItemNote(setItemNoteInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecSetAcceptanceItemNote,
+      args: [setItemNoteInput]
     })
   })
 
@@ -279,7 +323,13 @@ describe('createMiaBridge', () => {
     const api = createMiaBridge(deps)
     expect(Object.isFrozen(api.eegStream)).toBe(true)
     expect(Object.keys(api.eegStream).sort()).toEqual([
+      'dspChunk',
+      'dspCreate',
+      'dspDelete',
       'getStatus',
+      'inferenceChunk',
+      'inferenceCreateFromJob',
+      'inferenceDelete',
       'onChunk',
       'onStatus',
       'pause',
@@ -304,6 +354,9 @@ describe('createMiaBridge', () => {
     }
     expect(INVOKE_CHANNELS).toContain(IPC.eegStreamStart)
     expect(INVOKE_CHANNELS).toContain(IPC.eegStreamSetSpeed)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamDspCreate)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamDspChunk)
+    expect(INVOKE_CHANNELS).toContain(IPC.eegStreamDspDelete)
     expect(EVENT_CHANNELS).toContain(IPC.eegStreamChunk)
     expect(EVENT_CHANNELS).toContain(IPC.eegStreamStatus)
   })
@@ -419,6 +472,8 @@ describe('createMiaBridge', () => {
       'onJobEvent',
       'preview',
       'retryJob',
+      'runFoundationTool',
+      'saveReport',
       'startJob'
     ])
     const methodNames = Object.keys(api.eegAnalysis).join(' ')
@@ -446,7 +501,8 @@ describe('createMiaBridge', () => {
       IPC.eegAnalysisListRuns,
       IPC.eegAnalysisGetRun,
       IPC.eegAnalysisLoadResult,
-      IPC.eegAnalysisExportResult
+      IPC.eegAnalysisExportResult,
+      IPC.eegAnalysisRunFoundationTool
     ]) {
       expect(INVOKE_CHANNELS).toContain(channel)
       expect(isAllowedInvokeChannel(channel)).toBe(true)
@@ -472,6 +528,15 @@ describe('createMiaBridge', () => {
     expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisLoadResult, args: ['run-1'] })
     await api.eegAnalysis.exportResult('run-1', 'fif')
     expect(calls.at(-1)).toEqual({ channel: IPC.eegAnalysisExportResult, args: ['run-1', 'fif'] })
+    await api.eegAnalysis.runFoundationTool({
+      sourcePath: '/tmp/source.edf',
+      operation: 'quality',
+      params: {}
+    })
+    expect(calls.at(-1)).toEqual({
+      channel: IPC.eegAnalysisRunFoundationTool,
+      args: [{ sourcePath: '/tmp/source.edf', operation: 'quality', params: {} }]
+    })
     const received: unknown[] = []
     const off = api.eegAnalysis.onJobEvent((event) => received.push(event))
     expect(on).toHaveBeenCalledWith(IPC.eegAnalysisJobEvent, expect.any(Function))

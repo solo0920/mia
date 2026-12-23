@@ -23,6 +23,8 @@ if str(ROOT) not in sys.path:
 from backend.eeg_patterns.contracts import (  # noqa: E402
     AVAILABLE_MEMORY_ENV,
     DEFAULT_TOP_N,
+    MAX_SNAPSHOT_BYTES,
+    MAX_SNAPSHOT_BYTES_ENV,
     PATTERN_KINDS,
     PATTERN_RESPONSE_MAX_BYTES,
     PatternError,
@@ -305,21 +307,91 @@ def test_memory_estimate_admission_and_loaded_cache_estimate() -> None:
     assert admission_check(estimate, available_bytes=estimate["estimatedRequiredBytes"] + 1)["checked"] is True
 
 
-def test_build_job_spec_rejects_too_large_snapshot() -> None:
+def test_build_job_spec_plans_overlapping_segments_for_large_file() -> None:
     fake_loaded = SimpleNamespace(
         file_id="f1",
         path="/tmp/huge.edf",
         scales=[1e6] * 64,
-        meta={"channels": [{"name": f"ch{i}"} for i in range(64)]},
+        meta={"sfreq": 128.0, "channels": [{"name": f"ch{i}"} for i in range(64)]},
         raw=SimpleNamespace(ch_names=[f"ch{i}" for i in range(64)], n_times=1_100_000),
     )
     fake_service = SimpleNamespace(
         _get_loaded=lambda file_id: fake_loaded,
         cache={"f1": fake_loaded},
     )
-    with pytest.raises(PatternError) as exc_info:
-        _build_job_spec(fake_service, {"searchId": "too-large", "fileId": "f1"})
-    assert exc_info.value.code == "PATTERN_INPUT_TOO_LARGE"
+    spec = _build_job_spec(fake_service, {"searchId": "large-segmented", "fileId": "f1"})
+    segmentation = spec["segmentation"]
+    assert segmentation["mode"] == "overlapping-segments"
+    assert segmentation["fullSnapshotBytes"] > MAX_SNAPSHOT_BYTES
+    assert segmentation["maxSnapshotBytes"] == MAX_SNAPSHOT_BYTES
+    assert spec["snapshotBytes"] <= MAX_SNAPSHOT_BYTES
+    assert segmentation["segmentSamples"] * 64 * 4 <= MAX_SNAPSHOT_BYTES
+    assert segmentation["overlapSamples"] == 256
+    assert segmentation["segmentCount"] >= 2
+    assert spec["parameters"]["segmentation"] == segmentation
+    assert spec["parametersHash"] == pattern_parameters_hash(spec["parameters"])
+
+
+def test_large_file_uses_overlapping_segments_and_keeps_boundary_event(tmp_path: Path) -> None:
+    import mne
+    import numpy as np
+
+    sfreq = 160.0
+    n_times = int(10 * sfreq)
+    channels = ["C3", "C4", "Cz", "Pz"]
+    rng = np.random.default_rng(11)
+    data = np.zeros((4, n_times), dtype=np.float64)
+    kernel = np.ones(7) / 7.0
+    for index in range(4):
+        data[index] = np.convolve(rng.normal(0, 1, n_times), kernel, mode="same") * 4.0
+    # Put a spike right on the 4-second segment boundary (overlap must keep it).
+    start = int(round(4.0 * sfreq))
+    width = max(4, int(round(0.04 * sfreq)))
+    up = max(2, width // 2)
+    down = width - up
+    pulse = np.concatenate(
+        [np.linspace(0, 100.0, up, endpoint=False), np.linspace(100.0, 0.0, down)]
+    )
+    data[0, start : start + width] += pulse
+    data[1, start : start + width] += pulse * 0.95
+    info = mne.create_info(channels, sfreq, ch_types="eeg")
+    raw = mne.io.RawArray(data * 1e-6, info, verbose="ERROR")
+    fif_path = tmp_path / "large_segmented.fif"
+    raw.save(str(fif_path), overwrite=True, verbose="ERROR")
+
+    # 4 channels * 640 samples * 4 bytes = 4s segments at 160 Hz with 2s overlap.
+    max_bytes = 4 * 640 * 4
+    client, meta = _start_client_and_load(
+        fif_path, env={MAX_SNAPSHOT_BYTES_ENV: str(max_bytes)}
+    )
+    try:
+        response = client.request(
+            "detect_patterns",
+            {"searchId": "segmented-1", "fileId": meta["fileId"], "topN": 50},
+            timeout=30.0,
+        )
+        assert response.get("ok") is True, response
+        result = response["result"]
+        snapshot = result["snapshot"]
+        assert snapshot["segmented"] is True
+        assert snapshot["bytes"] <= max_bytes
+        assert snapshot["segmentSamples"] == 640
+        assert snapshot["overlapSamples"] == 320
+        assert snapshot["overlapSeconds"] == 2.0
+        assert snapshot["segmentCount"] >= 2
+        assert snapshot["processedSegments"] == snapshot["segmentCount"]
+        segmentation = result["parameters"]["segmentation"]
+        assert segmentation["mode"] == "overlapping-segments"
+        assert segmentation["maxSnapshotBytes"] == max_bytes
+        groups = {group["kind"]: group for group in result["results"]}
+        spike_candidates = groups["spike_sharp"]["candidates"]
+        assert any(
+            abs(candidate["onsetSec"] - 4.0) <= 0.25
+            and ("C3" in candidate["channels"] or "C4" in candidate["channels"])
+            for candidate in spike_candidates
+        ), spike_candidates
+    finally:
+        client.close()
 
 
 def test_sidecar_memory_admission_insufficient_rejects_before_spawn() -> None:

@@ -1,7 +1,7 @@
 import { accessSync, constants, statSync } from 'node:fs'
 import path from 'node:path'
 
-export type PythonSource = 'setting' | 'env' | '.venv' | 'path'
+export type PythonSource = 'setting' | 'env' | 'bundled' | '.venv' | 'path'
 
 export interface SkippedPythonCandidate {
   source: PythonSource
@@ -20,6 +20,8 @@ export interface ResolvePythonOptions {
   env: Record<string, string | undefined>
   /** Project root that may contain a `.venv` directory. */
   projectRoot: string
+  /** Optional explicit bundled Python interpreter path (packaged resources). */
+  bundledPythonPath?: string | null
   /**
    * Additional workspace roots to search for `.venv` before falling back to
    * PATH. Used by the packaged app to reuse the workspace's dev venv.
@@ -116,6 +118,19 @@ export function resolvePython(options: ResolvePythonOptions): PythonResolution {
   if (envPath !== '') {
     const hit = tryCandidate('env', envPath, 'MIA_PYTHON 指定的解譯器')
     if (hit) return { ok: true, ...hit, skipped }
+  }
+
+  // 2.5 Bundled standalone Python shipped inside packaged resources (no local Python dependency).
+  const bundledCandidate =
+    options.bundledPythonPath?.trim() ||
+    options.env['MIA_BUNDLED_PYTHON']?.trim() ||
+    (platform === 'win32'
+      ? path.win32.join(options.projectRoot, 'python', 'python.exe')
+      : path.posix.join(options.projectRoot, 'python', 'bin', 'python3'))
+  if (bundledCandidate !== '' && !seen.has(normalize(bundledCandidate)) && isExecutable(bundledCandidate)) {
+    seen.add(normalize(bundledCandidate))
+    candidates.push(bundledCandidate)
+    return { ok: true, path: bundledCandidate, source: 'bundled', skipped }
   }
 
   // 3. Project .venv (and additional workspace roots in packaged mode)

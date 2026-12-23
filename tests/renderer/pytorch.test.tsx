@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/src/App'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { usePyTorchStore } from '../../src/renderer/src/store/pytorch-store'
+import {
+  BUILTIN_TRAINING_PRESET_LABEL,
+  loadTrainingPresets
+} from '../../src/renderer/src/lib/pytorch-workbench'
 import type { PyTorchModelOverview } from '../../src/shared/types'
 import {
   createMockMia,
@@ -530,8 +534,23 @@ describe('PyTorch model workbench', () => {
     expect(history).toHaveTextContent('0 筆 · 0 筆完成')
     expect(history).toHaveTextContent('尚無後端訓練工作')
 
+    // Hyperparameters accept both slider and number input and stay in sync.
+    const epochsSlider = within(main).getByLabelText('訓練 epochs 滑桿') as HTMLInputElement
+    expect(epochsSlider.type).toBe('range')
+    expect(epochsSlider).toHaveValue('30')
+    expect(within(main).getByLabelText('訓練 epochs')).toHaveValue(30)
+    fireEvent.change(epochsSlider, { target: { value: '5' } })
+    expect(within(main).getByLabelText('訓練 epochs')).toHaveValue(5)
+    const epochsField = epochsSlider.closest('.pytorch-config-field') as HTMLElement
+    expect(within(epochsField).getByText('5')).toHaveClass('pytorch-config-value')
     fireEvent.change(within(main).getByLabelText('訓練 epochs'), { target: { value: '3' } })
+    expect(epochsSlider).toHaveValue('3')
+    expect(within(epochsField).getByText('3')).toHaveClass('pytorch-config-value')
+    expect(within(main).getByLabelText('Batch size')).toHaveValue(32)
+    expect(within(main).getByLabelText('Dropout')).toHaveValue(0.5)
+    expect(within(main).getByLabelText('Dropout 滑桿')).toHaveValue('0.5')
     fireEvent.change(within(main).getByLabelText('Dropout'), { target: { value: '0.1' } })
+    expect(within(main).getByLabelText('Dropout 滑桿')).toHaveValue('0.1')
     fireEvent.change(within(main).getByLabelText('訓練備註'), { target: { value: 'dropout 實驗' } })
     fireEvent.click(within(main).getByRole('button', { name: '交付後端訓練' }))
     await waitFor(() => expect(mia.api.pytorch.submitTraining).toHaveBeenCalledTimes(1))
@@ -566,6 +585,85 @@ describe('PyTorch model workbench', () => {
     )
     await waitFor(() => expect(within(sidePane).getByRole('heading', { name: '模型概要' })).toBeInTheDocument())
     expect(within(sidePane).queryByRole('region', { name: '後端訓練歷史' })).not.toBeInTheDocument()
+  })
+
+  it('saves hyperparameter presets and restores them from a dialog', async () => {
+    const mia = createMockMia({ pytorchWorkbenchContext: sampleWorkbenchContext() })
+    await openPyTorch(mia)
+    const main = screen.getByRole('main')
+    fireEvent.click(within(main).getByRole('tab', { name: '後端訓練' }))
+    await waitFor(() => expect(within(main).getByRole('heading', { name: '交付後端執行訓練' })).toBeInTheDocument())
+    await waitFor(() => expect(mia.api.pytorch.workbenchContext).toHaveBeenCalled())
+    const trainingForm = within(main).getByRole('form', { name: '後端訓練設定' })
+
+    fireEvent.click(within(main).getByRole('button', { name: '儲存設定值' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('訓練 epochs')).toHaveValue(30)
+
+    // Saving requires a name and does not mutate the main form until saved.
+    fireEvent.click(within(dialog).getByRole('button', { name: '儲存' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('請輸入設定名稱')
+    fireEvent.change(within(dialog).getByLabelText('設定名稱'), { target: { value: '快速基準' } })
+    fireEvent.change(within(dialog).getByLabelText('訓練 epochs 滑桿'), { target: { value: '12' } })
+    expect(within(dialog).getByLabelText('訓練 epochs')).toHaveValue(12)
+    fireEvent.change(within(dialog).getByLabelText('Dropout'), { target: { value: '0.35' } })
+    expect(within(trainingForm).getByLabelText('訓練 epochs')).toHaveValue(30)
+    fireEvent.click(within(dialog).getByRole('button', { name: '儲存' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(usePyTorchStore.getState().trainingPresets).toHaveLength(1)
+    expect(usePyTorchStore.getState().trainingPresets[0]!.name).toBe('快速基準')
+    expect(loadTrainingPresets()).toMatchObject([
+      { name: '快速基準', values: { epochs: 12, dropout: 0.35 } }
+    ])
+
+    fireEvent.click(within(main).getByRole('button', { name: '回復設定值' }))
+    dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: '回復設定值' })).toBeInTheDocument()
+    const presetButton = within(dialog).getByRole('button', { name: '快速基準' })
+    const builtinButton = within(dialog).getByRole('button', { name: BUILTIN_TRAINING_PRESET_LABEL })
+    expect(presetButton).toHaveAttribute('aria-pressed', 'true')
+    expect(builtinButton).toHaveAttribute('aria-pressed', 'false')
+    expect(within(dialog).getByLabelText('訓練 epochs')).toHaveValue(12)
+    expect(within(dialog).getByLabelText('Dropout')).toHaveValue(0.35)
+    expect(within(dialog).getByLabelText('Dropout 滑桿')).toHaveValue('0.35')
+
+    // The built-in EEG 1D CNN preset loads the industry defaults.
+    fireEvent.click(builtinButton)
+    expect(builtinButton).toHaveAttribute('aria-pressed', 'true')
+    expect(presetButton).toHaveAttribute('aria-pressed', 'false')
+    expect(within(dialog).getByLabelText('訓練 epochs')).toHaveValue(30)
+    expect(within(dialog).getByLabelText('Batch size')).toHaveValue(32)
+    expect(within(dialog).getByLabelText('Dropout')).toHaveValue(0.5)
+
+    fireEvent.click(presetButton)
+    fireEvent.change(within(dialog).getByLabelText('訓練 epochs'), { target: { value: '20' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '套用' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(trainingForm).getByLabelText('訓練 epochs')).toHaveValue(20)
+    expect(within(trainingForm).getByLabelText('Dropout')).toHaveValue(0.35)
+
+    // Cancelling a restore keeps the current main values.
+    fireEvent.click(within(main).getByRole('button', { name: '回復設定值' }))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('訓練 epochs'), { target: { value: '30' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(trainingForm).getByLabelText('訓練 epochs')).toHaveValue(20)
+
+    // Applying the built-in preset restores the default values on the main form.
+    fireEvent.change(within(trainingForm).getByLabelText('訓練 epochs'), { target: { value: '40' } })
+    fireEvent.change(within(trainingForm).getByLabelText('Dropout'), { target: { value: '0.15' } })
+    fireEvent.click(within(main).getByRole('button', { name: '回復設定值' }))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: BUILTIN_TRAINING_PRESET_LABEL }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '套用' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(trainingForm).getByLabelText('訓練 epochs')).toHaveValue(30)
+    expect(within(trainingForm).getByLabelText('Batch size')).toHaveValue(32)
+    expect(within(trainingForm).getByLabelText('Dropout')).toHaveValue(0.5)
+
+    // Saved presets are persisted in local storage for the next app launch.
+    expect(loadTrainingPresets().map((preset) => preset.name)).toEqual(['快速基準'])
   })
 
   it('guides unconfigured backends from training mode to backend settings', async () => {

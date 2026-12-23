@@ -15,6 +15,9 @@ export function PyTorchTrainingHistoryPane(): React.JSX.Element {
   const setMode = usePyTorchStore((s) => s.setMode)
   const jobs = workbench?.jobs ?? []
   const completedCount = jobs.filter((job) => job.status === 'completed').length
+  const resumingJobId = usePyTorchStore((s) => s.resumingJobId)
+  const resumeError = usePyTorchStore((s) => s.resumeError)
+  const resumeTraining = usePyTorchStore((s) => s.resumeTraining)
 
   return (
     <div className="side-pane-body pytorch-side-pane pytorch-training-history-pane">
@@ -41,6 +44,11 @@ export function PyTorchTrainingHistoryPane(): React.JSX.Element {
         {workbenchError ? (
           <div className="error-box" role="alert">
             {workbenchError}
+          </div>
+        ) : null}
+        {resumeError ? (
+          <div className="error-box" role="alert">
+            {resumeError}
           </div>
         ) : null}
 
@@ -97,14 +105,39 @@ export function PyTorchTrainingHistoryPane(): React.JSX.Element {
                 {job.checkpointSha256 ? (
                   <div className="muted small mono break-all">checkpoint {shortSha(job.checkpointSha256)}…</div>
                 ) : null}
-                {job.status === 'completed' ? (
+                {job.resumedFromJobId ? (
+                  <div className="muted small">自 {job.resumedFromJobId} checkpoint 續訓</div>
+                ) : null}
+                {job.effectiveTrainingOptions ? (
+                  <div className="muted small">
+                    生效選項：scheduler {String(job.effectiveTrainingOptions.lrScheduler ?? 'none')} · early stop{' '}
+                    {String(job.effectiveTrainingOptions.earlyStoppingPatience ?? 0)} · class weight{' '}
+                    {String(job.effectiveTrainingOptions.classWeight ?? 'none')} · AMP{' '}
+                    {job.effectiveTrainingOptions.ampEffective ? 'on' : 'off'}
+                    {job.effectiveTrainingOptions.ampReason ? `（${String(job.effectiveTrainingOptions.ampReason)}）` : ''} · grad accum{' '}
+                    {String(job.effectiveTrainingOptions.gradientAccumulationSteps ?? 1)} · clip{' '}
+                    {String(job.effectiveTrainingOptions.gradientClipNorm ?? 0)} · compile{' '}
+                    {job.effectiveTrainingOptions.torchCompileEffective ? 'on' : 'off'}
+                  </div>
+                ) : null}
+                {job.status === 'completed' || job.status === 'failed' ? (
                   <div className="form-actions">
+                    {job.status === 'completed' ? (
+                      <button
+                        type="button"
+                        className="btn btn-small btn-primary"
+                        onClick={() => setMode('acceptance')}
+                      >
+                        前往模型驗收
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      className="btn btn-small btn-primary"
-                      onClick={() => setMode('acceptance')}
+                      className="btn btn-small"
+                      disabled={resumingJobId !== null}
+                      onClick={() => void resumeTraining(job.id)}
                     >
-                      前往模型驗收
+                      {resumingJobId === job.id ? '續訓中…' : '從 checkpoint 續訓'}
                     </button>
                   </div>
                 ) : null}

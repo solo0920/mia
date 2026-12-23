@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "tasks": {
+    "2.1": [
+      {
+        "label": "Montage 電極座標解析（partial missing）",
+        "path": "backend/interpretability/geometry.py",
+        "symbol": "resolve_montage_positions_partial",
+        "note": "缺電極座標時仍回傳可用 positions_2d，並列出 missing channels。"
+      },
+      {
+        "label": "Montage foundation operation（Python）",
+        "path": "backend/eeg_analysis/tools.py",
+        "symbol": "montage",
+        "note": "worker montage 工具回傳座標摘要；worker 驗證在 backend/eeg_analysis/worker.py。"
+      },
+      {
+        "label": "Montage 按鈕與 2D 電極摘要",
+        "path": "src/renderer/src/modules/EegAnalysisWorkbench.tsx",
+        "symbol": "Montage 電極座標",
+        "note": "EEG 分析工作台 B1/B2 研究工具按鈕，顯示 SVG 摘要與缺少座標通道。"
+      },
+      {
+        "label": "品質壞通道人工確認→內插步驟",
+        "path": "src/renderer/src/modules/EegAnalysisWorkbench.tsx",
+        "symbol": "addInterpolateBadsStep",
+        "note": "通道品質壞通道需逐項勾選確認，才會啟用並建立 interpolate_bads step。"
+      },
+      {
+        "label": "Channel Reference 設定與 Recipe V2 builder",
+        "path": "src/renderer/src/store/eeg-analysis-store.ts",
+        "symbol": "Channel Reference / buildRecipeFromDraft",
+        "note": "參考通道設定轉為 Channel Reference operator params，不改原始檔。"
+      },
+      {
+        "label": "Shared types／validator",
+        "path": "src/shared/analysis.ts",
+        "symbol": "montage / ANALYSIS_FOUNDATION_OPERATIONS",
+        "note": "montage operation 型別與 foundation response 驗證。"
+      },
+      {
+        "label": "人工確認流程測試",
+        "path": "tests/renderer/eeg-analysis.test.tsx",
+        "symbol": "manual confirmation",
+        "note": "驗證未勾選前停用、勾選後才產生 interpolate_bads step。"
+      },
+      {
+        "label": "Montage／foundation 後端測試",
+        "path": "backend/tests/test_foundation_tools.py",
+        "symbol": "resolve_montage_positions_partial",
+        "note": "驗證 montage partial missing 與 foundation tool 回傳。"
+      },
+      {
+        "label": "規格與操作說明",
+        "path": "openspec/specs/eeg-analysis-workbench/spec.md",
+        "note": "B1/B2 唯讀研究工具與人工確認邊界；另見 README.md 已知限制。"
+      }
+    ]
+  }
+}

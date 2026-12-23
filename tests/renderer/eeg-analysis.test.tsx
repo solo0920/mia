@@ -520,6 +520,128 @@ describe('EegAnalysisWorkbench recipe, preview and disclaimer UI', () => {
     expect(screen.queryByText(/已套用邊界限制/)).toBeNull()
   })
 
+  it('adds an interpolate_bads Recipe V2 step and runs B1/B2 foundation tools from the workbench', async () => {
+    const { controller } = setup()
+    await renderWorkbench()
+    await waitFor(() => expect(useEegAnalysisStore.getState().source?.sha256).toBe(SOURCE_SHA))
+    fireEvent.click(screen.getByRole('button', { name: '新增壞通道內插' }))
+    fireEvent.change(screen.getByLabelText('步驟 1 壞通道內插通道'), { target: { value: 'Fz, Cz' } })
+    fireEvent.change(screen.getByLabelText('步驟 1 內插方法'), { target: { value: 'nearest_mean' } })
+    const built = buildRecipeFromDraft(
+      useEegAnalysisStore.getState().source!,
+      useEegAnalysisStore.getState().recipeDraft
+    )
+    expect(built.ok).toBe(true)
+    if (built.ok) {
+      expect(built.value.operator_catalog_version).toBe('eeg-analysis-foundation-2')
+      expect(built.value.steps[0]).toMatchObject({
+        op: 'interpolate_bads',
+        op_version: '1',
+        params: { channels: ['Fz', 'Cz'], method: 'nearest_mean' }
+      })
+    }
+
+    const tools = screen.getByRole('region', { name: 'B1/B2 研究工具' })
+    fireEvent.click(within(tools).getByRole('button', { name: '通道品質報告' }))
+    await waitFor(() =>
+      expect(controller.api.eegAnalysis.runFoundationTool).toHaveBeenCalledWith({
+        sourcePath: '/data/original.edf',
+        operation: 'quality',
+        params: {}
+      })
+    )
+    const result = await within(tools).findByLabelText('B1/B2 工具結果')
+    expect(result).toHaveTextContent('b1b2-workbench-tools-1')
+    expect(result).toHaveTextContent('自動品質檢查：bad 0／good 4')
+    expect(result).toHaveTextContent('非臨床診斷')
+
+    fireEvent.click(within(tools).getByRole('button', { name: 'ICA 元件檢視' }))
+    await waitFor(() =>
+      expect(controller.api.eegAnalysis.runFoundationTool).toHaveBeenCalledWith({
+        sourcePath: '/data/original.edf',
+        operation: 'ica',
+        params: { maxSeconds: 30 }
+      })
+    )
+
+    fireEvent.click(within(tools).getByRole('button', { name: 'Montage 電極座標' }))
+    await waitFor(() =>
+      expect(controller.api.eegAnalysis.runFoundationTool).toHaveBeenCalledWith({
+        sourcePath: '/data/original.edf',
+        operation: 'montage',
+        params: { montage: 'standard_1005' }
+      })
+    )
+    const montage = await within(tools).findByLabelText('Montage 電極座標摘要')
+    expect(montage).toHaveTextContent('standard_1005')
+    expect(montage).toHaveTextContent('可用 4 通道')
+    expect(within(montage).getByRole('img', { name: '電極座標 2D 分布' })).toBeInTheDocument()
+
+    fireEvent.click(within(tools).getByRole('button', { name: '通道品質報告' }))
+    await waitFor(() => expect(within(tools).getByLabelText('通道品質與人工壞通道確認')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '新增 Channel Reference' }))
+    fireEvent.change(screen.getByLabelText('步驟 2 參考通道'), { target: { value: 'Cz, Pz' } })
+    const refBuilt = buildRecipeFromDraft(
+      useEegAnalysisStore.getState().source!,
+      useEegAnalysisStore.getState().recipeDraft
+    )
+    expect(refBuilt.ok).toBe(true)
+    if (refBuilt.ok) {
+      expect(refBuilt.value.steps.at(-1)).toMatchObject({
+        op: 'reference',
+        params: { type: 'channels', channels: ['Cz', 'Pz'] }
+      })
+    }
+  })
+
+  it('requires manual confirmation before quality suggestions become an interpolate_bads step', async () => {
+    const { controller } = setup()
+    await renderWorkbench()
+    await waitFor(() => expect(useEegAnalysisStore.getState().source?.sha256).toBe(SOURCE_SHA))
+    vi.mocked(controller.api.eegAnalysis.runFoundationTool).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        tool_version: 'b1b2-workbench-tools-1',
+        operation: 'quality',
+        research_only: true,
+        disclaimer: 'B1/B2 工具僅供研究與分析流程檢視，非臨床診斷。',
+        sfreq: 256,
+        channel_count: 4,
+        result: {
+          summary: { bad_count: 2, good_count: 2 },
+          bad_channels: [
+            { name: 'Fz', reasons: ['high_variance'] },
+            { name: 'Cz', reasons: ['line_noise'] }
+          ]
+        }
+      }
+    })
+    const tools = screen.getByRole('region', { name: 'B1/B2 研究工具' })
+    fireEvent.click(within(tools).getByRole('button', { name: '通道品質報告' }))
+    const checkbox = await within(tools).findByLabelText('人工確認壞通道 Fz')
+    expect(checkbox).not.toBeChecked()
+    const addButton = within(tools).getByRole('button', { name: '以人工確認壞通道新增內插步驟' })
+    expect(addButton).toBeDisabled()
+    fireEvent.click(checkbox)
+    expect(addButton).toBeEnabled()
+    fireEvent.click(addButton)
+    const state = useEegAnalysisStore.getState()
+    expect(state.recipeDraft.steps.at(-1)).toMatchObject({
+      op: 'interpolate_bads',
+      badChannels: 'Fz',
+      interpolationMethod: 'regression'
+    })
+    const built = buildRecipeFromDraft(state.source!, state.recipeDraft)
+    expect(built.ok).toBe(true)
+    if (built.ok) {
+      expect(built.value.operator_catalog_version).toBe('eeg-analysis-foundation-2')
+      expect(built.value.steps.at(-1)).toMatchObject({
+        op: 'interpolate_bads',
+        params: { channels: ['Fz'], method: 'regression' }
+      })
+    }
+  })
+
   it('shows runtime unavailable error and guidance with disabled analysis controls', async () => {
     setup({
       runtime: sampleRuntime({

@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import numpy as np
 
@@ -43,8 +43,19 @@ def _subject_for(relative: Path) -> str:
     return parent if parent not in {"", "."} else relative.stem
 
 
-def compute_split(subjects: list[str]) -> dict[str, list[str]]:
+def compute_split(subjects: list[str], golden_holdout: list[str] | None = None) -> dict[str, list[str]]:
     ordered = sorted(dict.fromkeys(subjects))
+    if golden_holdout is not None:
+        locked = set(golden_holdout)
+        test = sorted(subject for subject in ordered if subject in locked)
+        remaining = [subject for subject in ordered if subject not in locked]
+        if not test:
+            return {"train": list(ordered), "validation": [], "test": []}
+        if not remaining:
+            return {"train": [], "validation": [], "test": test}
+        validation = remaining[-1:] if len(remaining) > 1 else list(remaining)
+        train = remaining[:-1] if len(remaining) > 1 else list(remaining)
+        return {"train": train, "validation": validation, "test": test}
     if len(ordered) < 2:
         return {"train": list(ordered), "validation": [], "test": []}
     test_count = max(1, int(round(len(ordered) * 0.2)))
@@ -57,6 +68,61 @@ def compute_split(subjects: list[str]) -> dict[str, list[str]]:
     if not train:
         train = list(remaining)
     return {"train": train, "validation": validation, "test": test}
+
+
+def build_split_plan(
+    subjects: list[str],
+    *,
+    protocol: str = "subject_holdout",
+    golden_holdout: list[str] | None = None,
+) -> dict[str, Any]:
+    """Plan leakage-checked splits (subject holdout, grouped subject, or LOSO folds)."""
+    if protocol not in {"subject_holdout", "grouped_subject", "loso"}:
+        raise WorkbenchError("SPLIT_PROTOCOL_INVALID", f"不支援的切分協定：{protocol}")
+    ordered = sorted(dict.fromkeys(str(item) for item in subjects if str(item).strip()))
+    holdout = (
+        sorted(set(str(item) for item in golden_holdout) & set(ordered))
+        if golden_holdout is not None
+        else list(compute_split(ordered)["test"])
+    )
+    split = compute_split(ordered, golden_holdout=holdout if golden_holdout is not None else None)
+    folds: list[dict[str, Any]] = []
+    if protocol == "loso":
+        development = [subject for subject in ordered if subject not in set(holdout)]
+        for index, held in enumerate(development, start=1):
+            train = [subject for subject in development if subject != held]
+            if not train:
+                continue
+            folds.append(
+                {
+                    "fold": index,
+                    "heldOutSubjects": [held],
+                    "train": train,
+                    "validation": [held],
+                    "holdout": [],
+                }
+            )
+    leakage_checks = {
+        "subjectDisjoint": not (set(split["train"]) & set(split["validation"]))
+        and not (set(split["train"]) & set(split["test"]))
+        and not (set(split["validation"]) & set(split["test"])),
+        "holdoutExcludedFromDevelopment": not (
+            set(holdout) & (set(split["train"]) | set(split["validation"]))
+        ),
+        "foldsExcludeHoldout": all(
+            not (set(fold["train"]) & set(fold["validation"]))
+            and not (set(holdout) & (set(fold["train"]) | set(fold["validation"])))
+            for fold in folds
+        ),
+    }
+    return {
+        "protocol": protocol,
+        "subjects": ordered,
+        "goldenHoldout": holdout,
+        "split": split,
+        "folds": folds,
+        "leakageChecks": leakage_checks,
+    }
 
 
 def _dataset_name(dataset_id: str) -> str:
@@ -193,22 +259,87 @@ def extract_epochs(
     files: list[dict[str, Any]],
     *,
     max_epochs_per_recording: int = 8,
-    l_freq: float = 1.0,
-    h_freq: float = 40.0,
-    resample: float = 128.0,
+    l_freq: float | None = 1.0,
+    h_freq: float | None = 40.0,
+    resample: float | None = 128.0,
     tmin: float = 0.5,
     tmax: float = 3.5,
     max_channels: int = 64,
+    contract: Mapping[str, Any] | None = None,
+    drop_endpoint: bool = False,
 ) -> dict[str, Any]:
     """Extract 2-class (T1/T2) EEG epochs from real EDF/FIF/BDF recordings.
 
     Returns epochs in microvolts (not yet z-scored), labels (0=T1, 1=T2),
     channel names, metadata and non-fatal warnings. Normalization statistics
     are fit only by the training worker on the train split.
+
+    When a validated ``PreprocessingContract`` is provided, only the
+    contract-supported subset of the pipeline is executed (zero-phase FIR
+    bandpass, resample, half-open epoch window); otherwise the legacy MNE
+    inclusive endpoint behavior is preserved for historical records.
     """
     import mne
 
     mne.set_log_level("ERROR")
+    contract_norm: dict[str, Any] | None = None
+    filter_family: str | None = None
+    reference_type = "none"
+    if contract is not None:
+        from backend.preprocessing_contract import (
+            PreprocessingContractError,
+            apply_reference,
+            design_causal_sos,
+            filter_full_stream_causal,
+            mne_epoch_to_half_open,
+            validate_contract,
+        )
+
+        try:
+            contract_norm = validate_contract(contract)
+        except PreprocessingContractError as exc:
+            raise WorkbenchError("CONTRACT_MISMATCH", f"PreprocessingContract 無效：{exc.message}") from exc
+        reference_type = contract_norm["reference"]["type"]
+        if reference_type not in {"none", "raw", "average_reference"}:
+            raise WorkbenchError("CONTRACT_MISMATCH", "PyTorch worker 尚未支援含此 reference 的契約")
+        if contract_norm["spatial_alignment"]["enabled"]:
+            # Frozen EA is applied by the worker after epoch extraction (train-only calibration).
+            if contract_norm["spatial_alignment"]["order"] == "ea_before_reference_experimental":
+                raise WorkbenchError("CONTRACT_MISMATCH", "PyTorch worker 僅支援 reference_before_ea 的 EA 契約")
+        filters = contract_norm["filters"]
+        if len(filters) > 1:
+            raise WorkbenchError("CONTRACT_MISMATCH", "PyTorch worker 僅支援單一 bandpass filter 契約")
+        if filters:
+            only = filters[0]
+            if only["kind"] != "bandpass":
+                raise WorkbenchError("CONTRACT_MISMATCH", "PyTorch worker 僅支援 bandpass filter 契約")
+            if only["family"] == "fir" and only["phase"] == "zero_phase":
+                filter_family = "fir_zero_phase"
+            elif only["family"] == "iir" and only["phase"] == "causal":
+                filter_family = "iir_causal"
+            else:
+                raise WorkbenchError("CONTRACT_MISMATCH", "PyTorch worker 僅支援 zero-phase FIR 或 causal IIR bandpass 契約")
+            l_freq = float(only["low_hz"])
+            h_freq = float(only["high_hz"])
+        else:
+            l_freq = None
+            h_freq = None
+            filter_family = None
+        if contract_norm["resample"]["enabled"]:
+            resample = float(contract_norm["resample"]["target_hz"])
+        else:
+            resample = None
+        tmin = float(contract_norm["epoch"]["tmin_sec"])
+        tmax = float(contract_norm["epoch"]["tmax_sec"])
+        drop_endpoint = True
+        expected_n_times = int(contract_norm["epoch"]["n_times"])
+    else:
+        expected_n_times = None
+        mne_epoch_to_half_open = None  # type: ignore[assignment]
+        apply_reference = None  # type: ignore[assignment]
+        design_causal_sos = None  # type: ignore[assignment]
+        filter_full_stream_causal = None  # type: ignore[assignment]
+
     if not files:
         raise WorkbenchError("EEG_EXTRACTION_FAILED", "沒有可用的 EEG 檔案")
     all_epochs: list[np.ndarray] = []
@@ -240,9 +371,35 @@ def extract_epochs(
                     channel_names = common
                 else:
                     raw.reorder_channels(channel_names)
-            raw.filter(l_freq=l_freq, h_freq=h_freq, verbose="ERROR")
-            if abs(float(raw.info["sfreq"]) - resample) > 1e-3:
-                raw.resample(resample, verbose="ERROR")
+            if contract_norm is not None and len(raw.ch_names) != int(contract_norm["channel_count"]):
+                warnings.append(
+                    f"{entry['path']}：通道數 {len(raw.ch_names)} 與契約 {contract_norm['channel_count']} 不符，已略過"
+                )
+                continue
+            if contract_norm is not None and reference_type not in {"none", "raw"}:
+                assert apply_reference is not None
+                try:
+                    referenced = apply_reference(raw.get_data(), contract_norm)
+                except Exception as exc:  # noqa: BLE001 - surface as contract mismatch
+                    raise WorkbenchError("CONTRACT_MISMATCH", f"無法套用 reference：{exc}") from exc
+                raw._data[:] = np.asarray(referenced, dtype=raw._data.dtype)
+            if filter_family == "iir_causal":
+                assert design_causal_sos is not None and filter_full_stream_causal is not None
+                try:
+                    sos = design_causal_sos(
+                        float(raw.info["sfreq"]),
+                        low_hz=l_freq,
+                        high_hz=h_freq,
+                        order=4,
+                    )
+                    filtered = filter_full_stream_causal(sos, raw.get_data())
+                except Exception as exc:  # noqa: BLE001
+                    raise WorkbenchError("CONTRACT_MISMATCH", f"無法套用 causal IIR 濾波：{exc}") from exc
+                raw._data[:] = np.asarray(filtered, dtype=raw._data.dtype)
+            elif l_freq is not None or h_freq is not None:
+                raw.filter(l_freq=l_freq, h_freq=h_freq, verbose="ERROR")
+            if resample is not None and abs(float(raw.info["sfreq"]) - float(resample)) > 1e-3:
+                raw.resample(float(resample), verbose="ERROR")
             descriptions = {str(desc).strip() for desc in raw.annotations.description}
             present = {key: code for key, code in (("T1", 1), ("T2", 2)) if key in descriptions}
             if len(present) < 2:
@@ -268,6 +425,22 @@ def extract_epochs(
                 warnings.append(f"{entry['path']}：事件區段內沒有有效 epochs")
                 continue
             data = np.asarray(epochs.get_data(copy=True), dtype=np.float32) * 1e6
+            if contract_norm is not None and drop_endpoint:
+                assert mne_epoch_to_half_open is not None
+                try:
+                    data = mne_epoch_to_half_open(data, contract_norm)
+                except PreprocessingContractError as exc:
+                    raise WorkbenchError("MODEL_INPUT_MISMATCH", f"epoch 視窗長度與契約不符：{exc.message}") from exc
+                if expected_n_times is not None and int(data.shape[-1]) != expected_n_times:
+                    raise WorkbenchError("MODEL_INPUT_MISMATCH", "epoch 長度與契約 n_times 不符")
+                if int(data.shape[1]) != int(contract_norm["channel_count"]):
+                    raise WorkbenchError(
+                        "MODEL_INPUT_MISMATCH",
+                        f"EEG 通道數 {data.shape[1]} 與契約 {contract_norm['channel_count']} 不符",
+                    )
+            elif drop_endpoint and data.shape[-1] > 1:
+                # Legacy training default: explicit half-open tail drop for new jobs.
+                data = data[..., :-1]
             labels = (np.asarray(epochs.events[:, 2], dtype=np.int64) - 1).astype(np.int64)
             for index in range(min(len(data), max_epochs)):
                 all_epochs.append(data[index])

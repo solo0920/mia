@@ -152,6 +152,7 @@ export function GlobalSearch(): React.JSX.Element {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false)
       }}
+      onMouseLeave={() => setOpen(false)}
     >
       <div className="top-search-field">
         <svg

@@ -2,23 +2,16 @@ import { useEffect } from 'react'
 import { useAppStore } from '../store/app-store'
 import { useAcceptanceStore } from '../store/acceptance-store'
 
-function docDirectory(changePath: string, docPath: string): string {
-  const prefix = `${changePath}/`
-  const relative = docPath.startsWith(prefix) ? docPath.slice(prefix.length) : docPath
-  const slash = relative.lastIndexOf('/')
-  return slash > 0 ? relative.slice(0, slash) : ''
-}
-
 export function AcceptanceAside(): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
   const overview = useAcceptanceStore((s) => s.overview)
   const loading = useAcceptanceStore((s) => s.loading)
   const error = useAcceptanceStore((s) => s.error)
   const selectedChangePath = useAcceptanceStore((s) => s.selectedChangePath)
-  const selectedDocPath = useAcceptanceStore((s) => s.selectedDocPath)
+  const selectedItemIndex = useAcceptanceStore((s) => s.selectedItemIndex)
   const load = useAcceptanceStore((s) => s.load)
   const selectChange = useAcceptanceStore((s) => s.selectChange)
-  const selectDocument = useAcceptanceStore((s) => s.selectDocument)
+  const selectAcceptanceItem = useAcceptanceStore((s) => s.selectAcceptanceItem)
 
   useEffect(() => {
     if (activeModule !== 'acceptance') return
@@ -76,41 +69,54 @@ export function AcceptanceAside(): React.JSX.Element {
               >
                 {overview.changes.map((change) => (
                   <option key={change.workspacePath} value={change.workspacePath}>
-                    {change.name}（{change.acceptedCount}/{change.totalDocuments}）
+                    {change.name}（{change.acceptedItems}/{change.totalItems}）
                   </option>
                 ))}
               </select>
             </label>
             {selectedChange ? (
-              <section className="aside-section acceptance-doc-section" aria-label="人工驗收文件">
-                <h3>文件（{selectedChange.totalDocuments}）</h3>
-                {selectedChange.totalDocuments === 0 ? (
-                  <p className="empty-hint">此 change 沒有可驗收的文件。</p>
+              <section className="aside-section acceptance-item-section" aria-label="驗收項目">
+                <h3>
+                  驗收項目（{selectedChange.acceptanceTask?.locations?.length ?? 0}）
+                </h3>
+                {(selectedChange.acceptanceTask?.locations?.length ?? 0) === 0 ? (
+                  <p className="empty-hint">此 change 尚無驗收項目位置對照。</p>
                 ) : (
-                  <ul className="acceptance-doc-list">
-                    {selectedChange.documents.map((doc) => {
-                      const active = selectedDocPath === doc.path
-                      const dir = docDirectory(selectedChange.workspacePath, doc.path)
-                      const label = `${dir ? `${dir}/` : ''}${doc.name}`
-                      const statusLabel = doc.accepted ? '已驗收通過' : '尚未驗收'
+                  <ul className="acceptance-item-list">
+                    {(selectedChange.acceptanceTask?.locations ?? []).map((item, index) => {
+                      const active = selectedItemIndex === index
                       return (
-                        <li key={doc.path}>
+                        <li key={`${item.path}-${item.symbol ?? ''}-${index}`}>
                           <button
                             type="button"
-                            className={`acceptance-doc-item${active ? ' selected' : ''}${
-                              doc.accepted ? ' accepted' : ''
+                            className={`acceptance-item${active ? ' selected' : ''}${
+                              item.accepted ? ' accepted' : ''
                             }`}
                             aria-current={active ? 'page' : undefined}
-                            aria-label={`${label}（${statusLabel}）`}
-                            title={`${doc.path}（${statusLabel}）`}
-                            onClick={() => void selectDocument(doc.path)}
+                            aria-label={`${
+                              item.accepted ? '已驗收通過' : '尚未驗收'
+                            }：驗收項目 ${index + 1}：${item.label}（${item.path}）`}
+                            title={`${item.label} — ${item.path}${item.note ? `\n${item.note}` : ''}`}
+                            onClick={() => void selectAcceptanceItem(index)}
                           >
-                            <span className="acceptance-doc-check" aria-hidden="true">
-                              {doc.accepted ? '✓' : '○'}
+                            <span className="acceptance-item-check" aria-hidden="true">
+                              {item.accepted ? '✓' : '○'}
                             </span>
-                            <span className="acceptance-doc-labels">
-                              <span className="acceptance-doc-name">{doc.name}</span>
-                              {dir ? <span className="acceptance-doc-dir">{dir}</span> : null}
+                            <span className="acceptance-item-index" aria-hidden="true">
+                              {index + 1}.
+                            </span>
+                            <span className="acceptance-item-body">
+                              <span className="acceptance-item-label">{item.label}</span>
+                              <span className="acceptance-item-path mono small break-all">
+                                {item.path}
+                                {item.line ? `:${item.line}` : ''}
+                                {item.symbol ? ` · ${item.symbol}` : ''}
+                              </span>
+                              {item.note ? (
+                                <span className="acceptance-item-note muted small">
+                                  {item.note}
+                                </span>
+                              ) : null}
                             </span>
                           </button>
                         </li>

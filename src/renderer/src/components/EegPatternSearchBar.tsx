@@ -1,21 +1,29 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   EegFileFingerprint,
+  EegPatternArtifactAction,
+  EegPatternEngine,
   EegPatternGroup,
   EegPatternKind,
   EegPatternProfileId,
   EegPatternSearchResult
 } from '../../../shared/types'
 import {
+  EEG_PATTERN_DEFAULT_TOP_N,
+  EEG_PATTERN_ENGINES,
   EEG_PATTERN_OPTIONS,
   EEG_PATTERN_PROFILES,
   EEG_PATTERN_SENSITIVITY_MAX,
   EEG_PATTERN_SENSITIVITY_MIN,
   EEG_PATTERN_SENSITIVITY_STEP,
+  EEG_PATTERN_TOP_N_MAX,
   eegPatternFingerprintKey,
   eegPatternResultMatchesSettings,
+  nextPatternTopN,
   type EegPatternOption
 } from '../lib/eeg-pattern'
+import { getMia } from '../lib/mia'
 import { useEegStore, type EegPatternActiveSearch } from '../store/eeg-store'
 
 const NARROW_WIDTH_PX = 560
@@ -68,7 +76,7 @@ function errorCopy(search: EegPatternActiveSearch): { title: string; detail: str
   switch (search.errorCode) {
     case 'PATTERN_INPUT_TOO_LARGE':
       return {
-        title: '檔案超過搜尋上限（256 MiB），目前版本無法搜尋；長檔分段搜尋將於後續版本提供。',
+        title: '檔案超過可分段搜尋的記憶體上限，請確認檔案格式或通道數後重試。',
         detail
       }
     case 'PATTERN_MEMORY_INSUFFICIENT':
@@ -136,6 +144,10 @@ export function EegPatternSearchBar({
   const [narrow, setNarrow] = useState(false)
   const [lastKind, setLastKind] = useState<EegPatternKind | null>(null)
   const [listOpen, setListOpen] = useState(true)
+  const [artifactDialog, setArtifactDialog] = useState<EegPatternArtifactAction | null>(null)
+  const [artifactBusy, setArtifactBusy] = useState(false)
+  const [artifactError, setArtifactError] = useState<string | null>(null)
+  const [artifactMessage, setArtifactMessage] = useState<string | null>(null)
 
   const activeFileId = useEegStore((s) => s.activeFileId)
   const files = useEegStore((s) => s.files)
@@ -153,8 +165,10 @@ export function EegPatternSearchBar({
   const detachPatternEvents = useEegStore((s) => s.detachPatternEvents)
   const patternProfile = useEegStore((s) => s.patternProfile)
   const patternSensitivity = useEegStore((s) => s.patternSensitivity)
+  const patternEngine = useEegStore((s) => s.patternEngine)
   const setPatternProfile = useEegStore((s) => s.setPatternProfile)
   const setPatternSensitivity = useEegStore((s) => s.setPatternSensitivity)
+  const setPatternEngine = useEegStore((s) => s.setPatternEngine)
 
   useEffect(() => {
     attachPatternEvents()
@@ -163,6 +177,9 @@ export function EegPatternSearchBar({
 
   useEffect(() => {
     setLastKind(null)
+    setArtifactDialog(null)
+    setArtifactError(null)
+    setArtifactMessage(null)
   }, [expectedPath, activeFileId])
 
   useEffect(() => {
@@ -221,15 +238,25 @@ export function EegPatternSearchBar({
       const matching = entries.filter(
         (result) =>
           fingerprintMatchesResult(activeMeta.dataFingerprint, result) &&
-          eegPatternResultMatchesSettings(result, patternProfile, patternSensitivity)
+          eegPatternResultMatchesSettings(
+            result,
+            patternProfile,
+            patternSensitivity,
+            patternEngine
+          )
       )
       return matching[matching.length - 1] ?? null
     }
     const matching = entries.filter((result) =>
-      eegPatternResultMatchesSettings(result, patternProfile, patternSensitivity)
+      eegPatternResultMatchesSettings(
+        result,
+        patternProfile,
+        patternSensitivity,
+        patternEngine
+      )
     )
     return matching[matching.length - 1] ?? null
-  }, [activeMeta, completedByKey, patternProfile, patternSensitivity])
+  }, [activeMeta, completedByKey, patternProfile, patternSensitivity, patternEngine])
 
   const focusedKind = selectedPattern?.kind ?? pendingKindForFile ?? lastKind
   const totalCandidates = patternResult
@@ -263,6 +290,15 @@ export function EegPatternSearchBar({
       : resultGroup.candidates.length
     : 0
   const resultCandidates = resultGroup?.candidates ?? []
+  const resultTopNParam = patternResult?.parameters?.topN
+  const currentTopN =
+    typeof resultTopNParam === 'number' && Number.isFinite(resultTopNParam)
+      ? resultTopNParam
+      : (searchForFile?.topN ?? EEG_PATTERN_DEFAULT_TOP_N)
+  const canLoadMore =
+    Boolean(resultGroup?.truncated) &&
+    resultReturnedCount < resultTotalCount &&
+    currentTopN < EEG_PATTERN_TOP_N_MAX
   const selectedCandidate =
     resultGroup && selectedPattern && selectedPattern.kind === resultKind
       ? (resultGroup.candidates.find(
@@ -308,11 +344,58 @@ export function EegPatternSearchBar({
     void searchPatterns(kind)
   }
 
+  const openArtifactDialog = (action: EegPatternArtifactAction): void => {
+    if (!ready || !patternResult || !activeMeta || isSearching) return
+    setArtifactError(null)
+    setArtifactDialog(action)
+  }
+
+  const confirmPatternArtifact = async (): Promise<void> => {
+    if (!artifactDialog || !patternResult || !activeMeta || artifactBusy) return
+    const mia = getMia()
+    if (!mia) {
+      setArtifactError('EEG 服務尚未啟用')
+      return
+    }
+    setArtifactBusy(true)
+    setArtifactError(null)
+    try {
+      const res = await mia.eeg.savePatternArtifact({
+        action: artifactDialog,
+        fileId: activeMeta.fileId,
+        sourcePath: activeMeta.path,
+        result: patternResult
+      })
+      if (!res.ok) {
+        setArtifactError(res.error.message)
+        return
+      }
+      setArtifactMessage(
+        res.data.action === 'annotations'
+          ? `已儲存衍生 Annotation（原始檔案未修改）：${res.data.path}`
+          : `已匯出 JSON（原始檔案未修改）：${res.data.path}`
+      )
+      setArtifactDialog(null)
+    } catch (err) {
+      setArtifactError(err instanceof Error ? err.message : '無法儲存衍生檔案')
+    } finally {
+      setArtifactBusy(false)
+    }
+  }
+
   const handleRetry = (): void => {
     if (!ready) return
     const kind = lastKind ?? searchForFile?.kinds[0] ?? 'spike_sharp'
     setLastKind(kind)
     void searchPatterns(kind)
+  }
+
+  const handleLoadMore = (): void => {
+    if (!ready || !resultKind || isSearching || !canLoadMore) return
+    const nextTopN = nextPatternTopN(currentTopN, resultTotalCount)
+    if (nextTopN <= currentTopN) return
+    setLastKind(resultKind)
+    void searchPatterns(resultKind, { topN: nextTopN, preserveSelection: true })
   }
 
   const moveCandidate = (delta: -1 | 1): void => {
@@ -419,6 +502,21 @@ export function EegPatternSearchBar({
           </select>
         </label>
         <label className="field-inline eeg-pattern-setting">
+          <span>候選引擎</span>
+          <select
+            aria-label="候選引擎"
+            value={patternEngine}
+            disabled={!ready}
+            onChange={(event) => setPatternEngine(event.target.value as EegPatternEngine)}
+          >
+            {EEG_PATTERN_ENGINES.map((option) => (
+              <option key={option.id} value={option.id} title={option.description}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-inline eeg-pattern-setting">
           <span>敏感度</span>
           <input
             type="range"
@@ -445,6 +543,24 @@ export function EegPatternSearchBar({
             aria-label="關閉提示"
             title="關閉提示"
             onClick={dismissPatternNotice}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
+      {artifactMessage ? (
+        <div
+          className="eeg-pattern-notice"
+          role="status"
+          data-testid="eeg-pattern-artifact-notice"
+          aria-live="polite"
+        >
+          <span>{artifactMessage}</span>
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-label="關閉衍生檔案提示"
+            onClick={() => setArtifactMessage(null)}
           >
             ×
           </button>
@@ -515,6 +631,7 @@ export function EegPatternSearchBar({
           data-kind={resultKind ?? undefined}
           data-profile={patternProfile}
           data-sensitivity={patternSensitivity}
+          data-engine={patternEngine}
           data-parameters-hash={patternResult.parametersHash}
         >
           {resultKind && resultOption ? (
@@ -526,6 +643,29 @@ export function EegPatternSearchBar({
                 {resultGroup?.truncated ? (
                   <span className="eeg-pattern-truncated" data-testid="eeg-pattern-truncated">
                     顯示前 {resultReturnedCount}／共 {resultTotalCount} 筆
+                  </span>
+                ) : null}
+                {canLoadMore ? (
+                  <button
+                    type="button"
+                    className="btn btn-small eeg-pattern-load-more"
+                    disabled={!ready || isSearching}
+                    onClick={handleLoadMore}
+                  >
+                    載入更多候選
+                  </button>
+                ) : null}
+                {patternResult.modelMetadata ? (
+                  <span
+                    className="eeg-pattern-engine-meta muted small"
+                    data-testid="eeg-pattern-engine-meta"
+                    data-engine={patternResult.modelMetadata.engine}
+                  >
+                    {patternResult.modelMetadata.engine === 'pytorch'
+                      ? `PyTorch ranker · ${patternResult.modelMetadata.modelId ?? '—'} v${patternResult.modelMetadata.modelVersion ?? '—'}${
+                          patternResult.modelMetadata.fallbackToHeuristic ? '（已回退 heuristic）' : ''
+                        }`
+                      : `Heuristic baseline · ${patternResult.modelMetadata.engineVersion}`}
                   </span>
                 ) : null}
                 <div className="eeg-pattern-results-nav">
@@ -556,6 +696,27 @@ export function EegPatternSearchBar({
                     </button>
                   ) : null}
                 </div>
+              </div>
+              <div className="eeg-pattern-artifact-actions">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={!patternResult || isSearching || artifactBusy}
+                  onClick={() => openArtifactDialog('annotations')}
+                >
+                  轉為 Annotation
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={!patternResult || isSearching || artifactBusy}
+                  onClick={() => openArtifactDialog('export')}
+                >
+                  匯出 JSON
+                </button>
+                <span className="muted small">
+                  需明確確認；只寫入獨立衍生檔，不修改原始 EDF 或原始 annotations。
+                </span>
               </div>
 
               {resultQualityWarningText ? (
@@ -644,6 +805,68 @@ export function EegPatternSearchBar({
           )}
         </div>
       ) : null}
+
+      {artifactDialog
+        ? createPortal(
+            <div className="modal-backdrop" role="presentation">
+              <div
+                className="openspec-apply-dialog eeg-pattern-artifact-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="eeg-pattern-artifact-dialog-title"
+              >
+                <h2 id="eeg-pattern-artifact-dialog-title">
+                  {artifactDialog === 'annotations' ? '轉為衍生 Annotation？' : '匯出搜尋結果 JSON？'}
+                </h2>
+                {artifactDialog === 'annotations' ? (
+                  <p>
+                    將目前候選寫入獨立的衍生 Annotation JSON 檔；不會修改原始 EDF／BDF／FIF 或原始
+                    annotations。
+                  </p>
+                ) : (
+                  <p>
+                    將目前搜尋結果（含 fingerprint、演算法與 detector 版本、parameters 與候選
+                    features）匯出為獨立 JSON 檔；不會修改原始檔案。
+                  </p>
+                )}
+                <p className="muted small">
+                  候選數：{totalCandidates ?? 0} 筆 · 僅供研究／教學參考
+                </p>
+                {artifactError ? (
+                  <div className="error-box" role="alert">
+                    {artifactError}
+                  </div>
+                ) : null}
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={artifactBusy}
+                    onClick={() => {
+                      setArtifactDialog(null)
+                      setArtifactError(null)
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={artifactBusy || !patternResult || !activeMeta}
+                    onClick={() => void confirmPatternArtifact()}
+                  >
+                    {artifactBusy
+                      ? '儲存中…'
+                      : artifactDialog === 'annotations'
+                        ? '確認轉為 Annotation'
+                        : '確認匯出 JSON'}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   )
 }

@@ -18,7 +18,8 @@ from .errors import EegAnalysisError
 
 RECIPE_SCHEMA_VERSION = 1
 OPERATOR_CATALOG_VERSION = "eeg-analysis-foundation-1"
-OPERATOR_CATALOG_VERSIONS = (OPERATOR_CATALOG_VERSION,)
+OPERATOR_CATALOG_VERSION_V2 = "eeg-analysis-foundation-2"
+OPERATOR_CATALOG_VERSIONS = (OPERATOR_CATALOG_VERSION, OPERATOR_CATALOG_VERSION_V2)
 
 # Reserved hook for future ordering constraints (e.g. bipolar reference
 # followed by raw-electrode interpolation). Each rule receives the list of
@@ -50,6 +51,74 @@ OPERATOR_CATALOG: dict[str, dict[str, Any]] = {
         "params": set(),
     },
 }
+OPERATOR_CATALOG_V2: dict[str, dict[str, Any]] = {
+    **OPERATOR_CATALOG,
+    "resample": {"versions": ("1",), "params": {"target_sfreq_hz"}},
+    "reference": {"versions": ("1",), "params": {"type", "channels", "pairs"}},
+    "interpolate_bads": {"versions": ("1",), "params": {"channels", "method"}},
+    "wavelet_denoise": {"versions": ("1",), "params": {"level", "threshold"}},
+    "regress_reference": {"versions": ("1",), "params": {"references"}},
+}
+
+
+def _validate_v2_params(op: str, raw: dict[str, Any], prefix: str, nyquist_hz: float | None) -> dict[str, Any]:
+    allowed = OPERATOR_CATALOG_V2[op]["params"]
+    unknown = sorted(set(raw.keys()) - allowed)
+    if unknown:
+        raise _error("UNKNOWN_FIELD", f"{prefix} 含未知欄位：{unknown[0]}", f"{prefix}.{unknown[0]}")
+    if op == "filter":
+        return _validate_filter_params(raw, prefix, nyquist_hz)
+    if op == "average_reference":
+        return {}
+    if op == "resample":
+        if "target_sfreq_hz" not in raw:
+            raise _error("INVALID_PARAMS", f"{prefix}.target_sfreq_hz 為必要欄位", f"{prefix}.target_sfreq_hz")
+        value = _require_finite_number(raw["target_sfreq_hz"], f"{prefix}.target_sfreq_hz")
+        if value <= 0:
+            raise _error("INVALID_PARAMS", f"{prefix}.target_sfreq_hz 必須大於 0", f"{prefix}.target_sfreq_hz")
+        return {"target_sfreq_hz": value}
+    if op == "reference":
+        ref_type = _require_string(raw.get("type", "average"), f"{prefix}.type")
+        if ref_type not in {"average", "channels", "bipolar"}:
+            raise _error("INVALID_PARAMS", f"{prefix}.type 無效", f"{prefix}.type")
+        channels = raw.get("channels", [])
+        if not isinstance(channels, list) or not all(isinstance(item, str) and item.strip() for item in channels):
+            raise _error("INVALID_PARAMS", f"{prefix}.channels 必須是字串陣列", f"{prefix}.channels")
+        pairs = raw.get("pairs", [])
+        if not isinstance(pairs, list):
+            raise _error("INVALID_PARAMS", f"{prefix}.pairs 必須是陣列", f"{prefix}.pairs")
+        normalized_pairs: list[list[str]] = []
+        for index, pair in enumerate(pairs):
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(item, str) and item.strip() for item in pair):
+                raise _error("INVALID_PARAMS", f"{prefix}.pairs[{index}] 必須是兩個通道名稱", f"{prefix}.pairs[{index}]")
+            normalized_pairs.append([_nfc(pair[0]), _nfc(pair[1])])
+        if ref_type == "bipolar" and not normalized_pairs:
+            raise _error("INVALID_PARAMS", f"{prefix}.pairs bipolar 需要非空 pairs", f"{prefix}.pairs")
+        return {"type": ref_type, "channels": [_nfc(item) for item in channels], "pairs": normalized_pairs}
+    if op == "interpolate_bads":
+        channels = raw.get("channels")
+        if not isinstance(channels, list) or not channels or not all(isinstance(item, str) and item.strip() for item in channels):
+            raise _error("INVALID_PARAMS", f"{prefix}.channels 必須是非空字串陣列", f"{prefix}.channels")
+        method = _require_string(raw.get("method", "regression"), f"{prefix}.method")
+        if method not in {"regression", "nearest_mean"}:
+            raise _error("INVALID_PARAMS", f"{prefix}.method 無效", f"{prefix}.method")
+        return {"channels": [_nfc(item) for item in channels], "method": method}
+    if op == "wavelet_denoise":
+        level = raw.get("level", 3)
+        if isinstance(level, bool) or not isinstance(level, int) or not (1 <= level <= 16):
+            raise _error("INVALID_PARAMS", f"{prefix}.level 必須是 1–16 整數", f"{prefix}.level")
+        threshold = raw.get("threshold")
+        if threshold is not None:
+            threshold = _require_finite_number(threshold, f"{prefix}.threshold")
+            if threshold < 0:
+                raise _error("INVALID_PARAMS", f"{prefix}.threshold 不可為負", f"{prefix}.threshold")
+        return {"level": level, "threshold": threshold}
+    if op == "regress_reference":
+        references = raw.get("references")
+        if not isinstance(references, list) or not references or not all(isinstance(item, str) and item.strip() for item in references):
+            raise _error("INVALID_PARAMS", f"{prefix}.references 必須是非空字串陣列", f"{prefix}.references")
+        return {"references": [_nfc(item) for item in references]}
+    raise _error("UNSUPPORTED_OPERATOR", f"不支援的 V2 operator：{op}", prefix)
 
 
 def _nfc(value: str) -> str:
@@ -273,7 +342,12 @@ def _validate_filter_params(raw: Any, field_prefix: str, nyquist_hz: float | Non
     }
 
 
-def _validate_step(raw: Any, index: int, nyquist_hz: float | None) -> dict[str, Any]:
+def _validate_step(
+    raw: Any,
+    index: int,
+    nyquist_hz: float | None,
+    catalog_version: str = OPERATOR_CATALOG_VERSION,
+) -> dict[str, Any]:
     prefix = f"steps[{index}]"
     if not isinstance(raw, dict):
         raise _error("INVALID_RECIPE", f"{prefix} 必須是物件", prefix)
@@ -286,7 +360,8 @@ def _validate_step(raw: Any, index: int, nyquist_hz: float | None) -> dict[str, 
     if "op" not in raw:
         raise _error("INVALID_RECIPE", f"{prefix}.op 為必要欄位", f"{prefix}.op")
     op = _require_string(raw["op"], f"{prefix}.op")
-    catalog_entry = OPERATOR_CATALOG.get(op)
+    catalog = OPERATOR_CATALOG_V2 if catalog_version == OPERATOR_CATALOG_VERSION_V2 else OPERATOR_CATALOG
+    catalog_entry = catalog.get(op)
     if catalog_entry is None:
         raise _error("UNSUPPORTED_OPERATOR", f"不支援的分析 operator：{op}", f"{prefix}.op", op=op)
     if "op_version" not in raw:
@@ -308,7 +383,9 @@ def _validate_step(raw: Any, index: int, nyquist_hz: float | None) -> dict[str, 
         params_raw = {}
     if not isinstance(params_raw, dict):
         raise _error("INVALID_RECIPE", f"{prefix}.params 必須是物件", f"{prefix}.params")
-    if op == "filter":
+    if catalog_version == OPERATOR_CATALOG_VERSION_V2:
+        params = _validate_v2_params(op, params_raw, f"{prefix}.params", nyquist_hz)
+    elif op == "filter":
         params = _validate_filter_params(params_raw, f"{prefix}.params", nyquist_hz)
     else:
         unknown_params = sorted(params_raw.keys())
@@ -433,7 +510,7 @@ def validate_recipe(
     steps: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for index, raw_step in enumerate(steps_raw):
-        step = _validate_step(raw_step, index, effective_nyquist)
+        step = _validate_step(raw_step, index, effective_nyquist, catalog_version)
         if step["id"] in seen_ids:
             raise _error(
                 "DUPLICATE_STEP_ID",

@@ -876,8 +876,229 @@ export function highlightPlain(source: string): HighlightedLine[] {
   }))
 }
 
+const GENERIC_CONSTANTS = new Set([
+  'true',
+  'false',
+  'null',
+  'undefined',
+  'NaN',
+  'Infinity'
+])
+
+const GENERIC_KEYWORDS = new Set([
+  'abstract',
+  'as',
+  'async',
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'declare',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'finally',
+  'for',
+  'from',
+  'function',
+  'get',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'infer',
+  'instanceof',
+  'interface',
+  'keyof',
+  'let',
+  'namespace',
+  'new',
+  'of',
+  'private',
+  'protected',
+  'public',
+  'readonly',
+  'return',
+  'satisfies',
+  'set',
+  'static',
+  'super',
+  'switch',
+  'throw',
+  'try',
+  'type',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield'
+])
+
+const GENERIC_LANGUAGES = new Set([
+  'typescript',
+  'ts',
+  'tsx',
+  'javascript',
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'json',
+  'jsonc',
+  'css',
+  'scss',
+  'sh',
+  'bash',
+  'yaml',
+  'yml',
+  'html',
+  'xml'
+])
+
+/** Lightweight C-like/JSON tokenizer used for non-Python reviewed source files. */
+export function highlightGeneric(source: string): HighlightedLine[] {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  const result: HighlightedLine[] = []
+  let inBlockComment = false
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]
+    const tokens: SyntaxToken[] = []
+    let i = 0
+    let previousWord: string | null = null
+    let previousSignificant = ''
+    const push = (type: SyntaxTokenType, value: string): void => {
+      if (value) tokens.push({ type, value })
+    }
+    while (i < line.length) {
+      const ch = line[i]
+      if (inBlockComment) {
+        const end = line.indexOf('*/', i)
+        if (end < 0) {
+          push('comment', line.slice(i))
+          i = line.length
+          break
+        }
+        push('comment', line.slice(i, end + 2))
+        i = end + 2
+        inBlockComment = false
+        continue
+      }
+      if (ch === '/' && line[i + 1] === '/') {
+        push('comment', line.slice(i))
+        break
+      }
+      if (ch === '/' && line[i + 1] === '*') {
+        const end = line.indexOf('*/', i + 2)
+        if (end < 0) {
+          push('comment', line.slice(i))
+          inBlockComment = true
+          break
+        }
+        push('comment', line.slice(i, end + 2))
+        i = end + 2
+        continue
+      }
+      if (ch === '"' || ch === "'" || ch === '`') {
+        const quote = ch
+        let j = i + 1
+        while (j < line.length) {
+          if (line[j] === '\\') {
+            j += 2
+            continue
+          }
+          if (line[j] === quote) {
+            j += 1
+            break
+          }
+          j += 1
+        }
+        push('string', line.slice(i, j))
+        i = j
+        previousSignificant = quote
+        previousWord = null
+        continue
+      }
+      if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(line[i + 1] ?? ''))) {
+        let j = i + 1
+        while (j < line.length && /[0-9A-Za-z_.]/.test(line[j])) j += 1
+        push('number', line.slice(i, j))
+        i = j
+        previousSignificant = '0'
+        previousWord = null
+        continue
+      }
+      if (/[A-Za-z_$]/.test(ch)) {
+        let j = i + 1
+        while (j < line.length && /[A-Za-z0-9_$]/.test(line[j])) j += 1
+        const word = line.slice(i, j)
+        let type: SyntaxTokenType = 'plain'
+        if (GENERIC_KEYWORDS.has(word)) type = 'keyword'
+        else if (GENERIC_CONSTANTS.has(word)) type = 'constant'
+        else {
+          let k = j
+          while (k < line.length && /\s/.test(line[k])) k += 1
+          if (line[k] === '(') type = 'function'
+          else if (
+            previousWord === 'class' ||
+            previousWord === 'interface' ||
+            previousWord === 'type' ||
+            previousWord === 'enum' ||
+            previousWord === 'new'
+          ) {
+            type = 'class'
+          } else if (/^[A-Z]/.test(word)) type = 'type'
+          else if (previousSignificant === '.') type = 'property'
+        }
+        push(type, word)
+        previousWord = word
+        previousSignificant = word[word.length - 1] ?? ''
+        i = j
+        continue
+      }
+      if (/[{}()\[\];,.]/.test(ch)) {
+        push('punctuation', ch)
+        previousSignificant = ch
+        previousWord = null
+        i += 1
+        continue
+      }
+      if (/[+\-*/%=!<>&|^~?:]/.test(ch)) {
+        push('operator', ch)
+        previousSignificant = ch
+        previousWord = null
+        i += 1
+        continue
+      }
+      let j = i + 1
+      while (j < line.length && /\s/.test(line[j])) j += 1
+      if (j > i) {
+        push('plain', line.slice(i, j))
+        i = j
+      } else {
+        push('plain', ch)
+        previousSignificant = ch
+        previousWord = null
+        i += 1
+      }
+    }
+    result.push({ number: lineIndex + 1, tokens })
+  }
+  return result
+}
+
 export function highlightSource(source: string, language: string): HighlightedLine[] {
-  if (language === 'python' || language === 'py') return highlightPython(source)
+  const normalized = language.trim().toLowerCase()
+  if (normalized === 'python' || normalized === 'py') return highlightPython(source)
+  if (GENERIC_LANGUAGES.has(normalized)) return highlightGeneric(source)
   return highlightPlain(source)
 }
 

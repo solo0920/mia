@@ -253,6 +253,73 @@ describe('EEG pattern search store state', () => {
     expect(useEegStore.getState().activeSearch?.topN).toBe(50)
   })
 
+  it('loads more Top-N candidates while preserving selection and cycle scope', async () => {
+    const fingerprint = sampleEegFingerprint()
+    await loadFile(metaFor('f1', '/data/a.edf', fingerprint))
+    const requests: EegPatternSearchRequest[] = []
+    fns.eegDetectPatterns = async (request: EegPatternSearchRequest) => {
+      requests.push(request)
+      const topN = request.topN ?? 50
+      const returned = Math.min(143, topN)
+      const spikeGroup = {
+        kind: 'spike_sharp' as const,
+        maturity: 'priority' as const,
+        totalCount: 143,
+        returnedCount: returned,
+        truncated: returned < 143,
+        candidates: Array.from({ length: returned }, (_, index) =>
+          samplePatternCandidate('spike_sharp', {
+            id: `spike_sharp-${index + 1}`,
+            onsetSec: index + 1,
+            peakTimeSec: index + 1.1
+          })
+        )
+      }
+      return ok(
+        makeResult(request, fingerprint, {
+          parameters: { topN },
+          parametersHash: (topN === 50 ? 'a' : topN === 100 ? 'b' : 'c').repeat(64),
+          results: EEG_PATTERN_KINDS.map((kind) =>
+            kind === 'spike_sharp'
+              ? spikeGroup
+              : samplePatternGroup(kind, [
+                  samplePatternCandidate(kind, { id: `${kind}-1`, onsetSec: 1, peakTimeSec: 1.1 })
+                ])
+          )
+        })
+      )
+    }
+
+    await searchPatterns('spike_sharp')
+    expect(requests[0]?.topN).toBe(50)
+    let result = useEegStore.getState().patternResultForFile('f1')!
+    let spike = result.results.find((group) => group.kind === 'spike_sharp')!
+    expect(spike.totalCount).toBe(143)
+    expect(spike.returnedCount).toBe(50)
+    expect(spike.truncated).toBe(true)
+    expect(spike.candidates).toHaveLength(50)
+
+    useEegStore.getState().selectPattern('spike_sharp', 'spike_sharp-45')
+    await searchPatterns('spike_sharp', { topN: 100, preserveSelection: true })
+    expect(requests[1]?.topN).toBe(100)
+    expect(useEegStore.getState().activeSearch?.topN).toBe(100)
+    result = useEegStore.getState().patternResultForFile('f1')!
+    spike = result.results.find((group) => group.kind === 'spike_sharp')!
+    expect(spike.totalCount).toBe(143)
+    expect(spike.returnedCount).toBe(100)
+    expect(spike.truncated).toBe(true)
+    expect(spike.candidates).toHaveLength(100)
+    expect(useEegStore.getState().selectedPattern).toEqual({
+      kind: 'spike_sharp',
+      candidateId: 'spike_sharp-45'
+    })
+
+    // Renderer clamps unreasonable topN values to the raised upper limit.
+    await searchPatterns('spike_sharp', { topN: 9999, preserveSelection: true })
+    expect(requests[2]?.topN).toBe(500)
+    expect(useEegStore.getState().activeSearch?.topN).toBe(500)
+  })
+
   it('keeps completed caches per file and reuses them after switching back', async () => {
     const fp1 = sampleEegFingerprint({ sizeBytes: 100 })
     const fp2 = sampleEegFingerprint({ sizeBytes: 200 })

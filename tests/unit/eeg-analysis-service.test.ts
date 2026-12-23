@@ -1293,13 +1293,14 @@ describe('Analysis worker termination contract and preview separation', () => {
 })
 
 describe('Analysis packaged runtime, python resolution and resources', () => {
-  it('includes backend/eeg_analysis in electron-builder extraResources without Python or .venv', () => {
+  it('includes backend/eeg_analysis and bundled Python runtime in electron-builder extraResources without .venv', () => {
     const root = process.cwd()
     const builder = readFileSync(join(root, 'electron-builder.yml'), 'utf8')
     expect(builder).toContain('from: backend/eeg_analysis')
     expect(builder).toMatch(/to: backend\/eeg_analysis/)
+    expect(builder).toContain('from: build/bundled-python')
+    expect(builder).toMatch(/to: python/)
     expect(builder).not.toMatch(/from:\s*\.venv/)
-    expect(builder).not.toMatch(/from:\s*.*python/i)
   })
 
   it('adds no new runtime dependencies to package or requirements files', () => {
@@ -1321,12 +1322,14 @@ describe('Analysis packaged runtime, python resolution and resources', () => {
       'zustand'
     ])
     const lock = readFileSync(join(root, 'package-lock.json'), 'utf8')
-    for (const forbidden of ['scikit-learn', 'h5py', 'mne-connectivity', 'pyvista']) {
+    for (const forbidden of ['scikit-learn', 'mne-connectivity', 'pyvista']) {
       expect(JSON.stringify(pkg)).not.toContain(forbidden)
       expect(lock).not.toContain(forbidden)
       expect(readFileSync(join(root, 'backend', 'requirements.txt'), 'utf8')).not.toContain(forbidden)
       expect(readFileSync(join(root, 'backend', 'requirements-server.txt'), 'utf8')).not.toContain(forbidden)
     }
+    expect(readFileSync(join(root, 'backend', 'requirements.txt'), 'utf8')).not.toContain('h5py')
+    expect(JSON.stringify(pkg)).not.toContain('h5py')
     expect(readFileSync(join(root, 'backend', 'requirements.txt'), 'utf8')).not.toContain('matplotlib')
   })
 

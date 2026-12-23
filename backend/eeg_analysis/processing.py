@@ -44,6 +44,7 @@ _READER_BY_EXT = {
     ".vhdr": "read_raw_brainvision",
     ".fif": "read_raw_fif",
     ".set": "read_raw_eeglab",
+    ".snirf": "read_raw_snirf",
 }
 
 _FORMAT_NAMES = {
@@ -52,6 +53,7 @@ _FORMAT_NAMES = {
     ".vhdr": "BrainVision",
     ".fif": "FIF",
     ".set": "EEGLAB",
+    ".snirf": "SNIRF",
 }
 
 
@@ -368,6 +370,206 @@ def _apply_average_reference(
     return timing, resolved
 
 
+def _apply_resample_step(
+    raw: Any,
+    params: dict[str, Any],
+    participating: list[str],
+    excluded_channels: list[str],
+    ignored_channels: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    started = time.perf_counter()
+    source_sfreq = float(raw.info["sfreq"])
+    target = float(params["target_sfreq_hz"])
+    if abs(target - source_sfreq) > 1e-9:
+        raw.resample(target, npad="auto", verbose="ERROR")
+    resolved = {
+        "method": "mne_polyphase",
+        "source_sfreq_hz": source_sfreq,
+        "target_sfreq_hz": float(raw.info["sfreq"]),
+        "participating_channels": list(participating),
+        "excluded_channels": list(excluded_channels),
+        "ignored_channels": list(ignored_channels),
+    }
+    return {
+        "resolved_params": resolved,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+        "warnings": [],
+    }, resolved
+
+
+def _apply_v2_reference(
+    raw: Any,
+    params: dict[str, Any],
+    participating: list[str],
+    excluded_channels: list[str],
+    ignored_channels: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    started = time.perf_counter()
+    ref_type = params["type"]
+    if ref_type == "average":
+        return _apply_average_reference(raw, participating, excluded_channels, ignored_channels)
+    names = list(raw.ch_names)
+    index = {name: position for position, name in enumerate(names)}
+    data = np.asarray(raw._data, dtype=np.float64)
+    if ref_type == "channels":
+        channels = [name for name in params.get("channels", []) if name in index and name not in excluded_channels]
+        if not channels:
+            raise EegAnalysisError("INVALID_REFERENCE", "reference.channels 沒有可用的參與通道")
+        reference_signal = np.mean(data[[index[name] for name in channels], :], axis=0)
+        participant_indices = [index[name] for name in participating]
+        data[participant_indices, :] = data[participant_indices, :] - reference_signal[None, :]
+        raw._data = data
+    else:  # bipolar: derive new channels from pairs
+        pairs = params.get("pairs", [])
+        if not pairs:
+            raise EegAnalysisError("INVALID_REFERENCE", "bipolar reference 需要 pairs")
+        derived_names: list[str] = []
+        rows: list[np.ndarray] = []
+        for first, second in pairs:
+            if first not in index or second not in index:
+                raise EegAnalysisError("INVALID_REFERENCE", f"bipolar pair 含未知通道：{first}-{second}")
+            derived_names.append(f"{first}-{second}")
+            rows.append(data[index[first], :] - data[index[second], :])
+        mne = _mne()
+        info = mne.create_info(derived_names, float(raw.info["sfreq"]), ["eeg"] * len(derived_names), verbose="ERROR")
+        new_raw = mne.io.RawArray(np.stack(rows, axis=0), info, verbose="ERROR")
+        if raw.annotations is not None:
+            new_raw.set_annotations(raw.annotations.copy(), verbose="ERROR")
+        return {
+            "resolved_params": {
+                "method": "bipolar",
+                "pairs": [list(pair) for pair in pairs],
+                "derived_channels": derived_names,
+            },
+            "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+            "warnings": [],
+            "replace_raw": new_raw,
+        }, {
+            "method": "bipolar",
+            "pairs": [list(pair) for pair in pairs],
+            "derived_channels": derived_names,
+        }
+    resolved = {
+        "method": "channels_reference",
+        "channels": list(params.get("channels", [])),
+        "participating_channels": list(participating),
+        "excluded_channels": list(excluded_channels),
+        "ignored_channels": list(ignored_channels),
+    }
+    return {
+        "resolved_params": resolved,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+        "warnings": [],
+    }, resolved
+
+
+def _apply_wavelet_step(
+    raw: Any,
+    params: dict[str, Any],
+    participating: list[str],
+    excluded_channels: list[str],
+    ignored_channels: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from backend.denoising.wavelet import wavelet_denoise
+
+    started = time.perf_counter()
+    names = list(raw.ch_names)
+    index = {name: position for position, name in enumerate(names)}
+    data = np.asarray(raw._data, dtype=np.float64).copy()
+    for name in participating:
+        result = wavelet_denoise(
+            data[index[name] : index[name] + 1],
+            level=int(params.get("level", 3)),
+            threshold=params.get("threshold"),
+            mode="soft",
+        )
+        data[index[name], :] = result["data"][0]
+    raw._data = data
+    resolved = {
+        "method": "haar_wavelet_soft",
+        "level": int(params.get("level", 3)),
+        "threshold": params.get("threshold"),
+        "participating_channels": list(participating),
+        "excluded_channels": list(excluded_channels),
+        "ignored_channels": list(ignored_channels),
+    }
+    return {
+        "resolved_params": resolved,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+        "warnings": [],
+    }, resolved
+
+
+def _apply_regress_reference_step(
+    raw: Any,
+    params: dict[str, Any],
+    participating: list[str],
+    excluded_channels: list[str],
+    ignored_channels: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from backend.denoising.regression import regress_reference
+
+    started = time.perf_counter()
+    names = list(raw.ch_names)
+    index = {name: position for position, name in enumerate(names)}
+    refs = [name for name in params.get("references", []) if name in index]
+    if not refs:
+        raise EegAnalysisError("INVALID_REFERENCE", "regress_reference 找不到有效的參考通道")
+    targets = [name for name in participating if name not in refs]
+    if not targets:
+        raise EegAnalysisError("INVALID_REFERENCE", "沒有可回歸的 EEG 通道")
+    data = np.asarray(raw._data, dtype=np.float64).copy()
+    target_data = data[[index[name] for name in targets], :]
+    ref_data = data[[index[name] for name in refs], :]
+    result = regress_reference(target_data, ref_data, method="ols")
+    data[[index[name] for name in targets], :] = result["data"]
+    raw._data = data
+    resolved = {
+        "method": "ols_regression",
+        "references": refs,
+        "targets": targets,
+        "betas": np.round(result["betas"], 12).tolist(),
+    }
+    return {
+        "resolved_params": resolved,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+        "warnings": [],
+    }, resolved
+
+
+def _apply_interpolate_bads_step(
+    raw: Any,
+    params: dict[str, Any],
+    participating: list[str],
+    excluded_channels: list[str],
+    ignored_channels: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from backend.eeg_offline_foundation.quality import interpolate_bad_channels
+
+    started = time.perf_counter()
+    names = list(raw.ch_names)
+    data = np.asarray(raw._data, dtype=np.float64).copy()
+    result = interpolate_bad_channels(
+        data,
+        sfreq=float(raw.info["sfreq"]),
+        channel_names=names,
+        bad_channels=params["channels"],
+        method=params.get("method", "regression"),
+    )
+    raw._data = np.asarray(result["data"], dtype=np.float64)
+    resolved = {
+        "method": result["method"],
+        "bad_channels": list(params["channels"]),
+        "interpolated_channels": result["interpolated_channels"],
+        "interpolation_sha256": result["interpolation_sha256"],
+    }
+    return {
+        "resolved_params": resolved,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 4),
+        "warnings": [],
+    }, resolved
+
+
 def process_raw(
     source_raw: Any,
     recipe: dict[str, Any],
@@ -405,6 +607,32 @@ def process_raw(
                 working, participating, excluded, ignored
             )
             last_participating = list(participating)
+        elif op == "resample":
+            timing, resolved = _apply_resample_step(
+                working, step["params"], participating, excluded, ignored
+            )
+        elif op == "reference":
+            timing, resolved = _apply_v2_reference(
+                working, step["params"], participating, excluded, ignored
+            )
+            if "replace_raw" in timing:
+                working = timing.pop("replace_raw")
+                participating = list(working.ch_names)
+                excluded = []
+                ignored = []
+                last_participating = list(participating)
+        elif op == "wavelet_denoise":
+            timing, resolved = _apply_wavelet_step(
+                working, step["params"], participating, excluded, ignored
+            )
+        elif op == "regress_reference":
+            timing, resolved = _apply_regress_reference_step(
+                working, step["params"], participating, excluded, ignored
+            )
+        elif op == "interpolate_bads":
+            timing, resolved = _apply_interpolate_bads_step(
+                working, step["params"], participating, excluded, ignored
+            )
         else:  # validation should have prevented this
             raise EegAnalysisError("UNSUPPORTED_OPERATOR", f"不支援的 operator：{op}")
         record = {

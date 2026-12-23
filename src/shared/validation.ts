@@ -3,6 +3,7 @@ import type {
   DicomRenderRequest,
   DicomWaveformEnvelopeRequest,
   EegFileFingerprint,
+  EegPatternArtifactRequest,
   EegPatternEvent,
   EegPatternKind,
   EegPatternProfileId,
@@ -63,6 +64,7 @@ export const EEG_PATTERN_PROFILES: readonly EegPatternProfileId[] = [
   'balanced',
   'high_sensitivity'
 ]
+export const EEG_PATTERN_ENGINES: readonly ('heuristic' | 'pytorch')[] = ['heuristic', 'pytorch']
 export const EEG_PATTERN_SENSITIVITY_MIN = 0.5
 export const EEG_PATTERN_SENSITIVITY_MAX = 1.5
 const EEG_PATTERN_SEARCH_ID_PATTERN = /^[A-Za-z0-9._:-]+$/
@@ -77,6 +79,7 @@ export const MODULES: ModuleId[] = [
   'library',
   'openspec',
   'acceptance',
+  'acceptance-records',
   'settings'
 ]
 
@@ -492,7 +495,7 @@ export function validateEegPatternSearchRequest(
   }
   const errors: FieldError[] = []
   for (const key of Object.keys(raw)) {
-    if (!['searchId', 'fileId', 'kinds', 'topN', 'profile', 'sensitivity'].includes(key)) {
+    if (!['searchId', 'fileId', 'kinds', 'topN', 'profile', 'sensitivity', 'engine'].includes(key)) {
       errors.push({ field: key, message: `不支援的搜尋欄位：${key}` })
     }
   }
@@ -566,6 +569,20 @@ export function validateEegPatternSearchRequest(
       sensitivity = raw.sensitivity
     }
   }
+  let engine: EegPatternSearchRequest['engine']
+  if (raw.engine !== undefined) {
+    if (
+      typeof raw.engine !== 'string' ||
+      !EEG_PATTERN_ENGINES.includes(raw.engine as 'heuristic' | 'pytorch')
+    ) {
+      errors.push({
+        field: 'engine',
+        message: `engine 必須是 ${EEG_PATTERN_ENGINES.join('、')} 之一`
+      })
+    } else {
+      engine = raw.engine as 'heuristic' | 'pytorch'
+    }
+  }
   if (errors.length > 0 || !searchIdCheck.ok || !fileIdCheck.ok) {
     return { ok: false, errors }
   }
@@ -577,7 +594,136 @@ export function validateEegPatternSearchRequest(
       ...(kinds !== undefined ? { kinds } : {}),
       ...(topN !== undefined ? { topN } : {}),
       ...(profile !== undefined ? { profile } : {}),
-      ...(sensitivity !== undefined ? { sensitivity } : {})
+      ...(sensitivity !== undefined ? { sensitivity } : {}),
+      ...(engine !== undefined ? { engine } : {})
+    }
+  }
+}
+
+export function validateEegPatternArtifactRequest(
+  raw: unknown
+): ValidationResult<EegPatternArtifactRequest> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'pattern 儲存請求必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  for (const key of Object.keys(raw)) {
+    if (!['action', 'fileId', 'sourcePath', 'result'].includes(key)) {
+      errors.push({ field: key, message: `不支援的儲存欄位：${key}` })
+    }
+  }
+  const action = raw.action
+  if (action !== 'annotations' && action !== 'export') {
+    errors.push({ field: 'action', message: 'action 必須是 annotations 或 export' })
+  }
+  const fileIdCheck = validateEegFileId(raw.fileId)
+  if (!fileIdCheck.ok) errors.push(...fileIdCheck.errors)
+  let sourcePath: string | undefined
+  if (raw.sourcePath !== undefined) {
+    if (
+      typeof raw.sourcePath !== 'string' ||
+      raw.sourcePath.trim() === '' ||
+      raw.sourcePath.length > 4096
+    ) {
+      errors.push({ field: 'sourcePath', message: 'sourcePath 必須是非空字串（最長 4096）' })
+    } else {
+      sourcePath = raw.sourcePath
+    }
+  }
+  const result = raw.result
+  if (!isRecord(result)) {
+    errors.push({ field: 'result', message: 'result 必須是 pattern 搜尋結果物件' })
+  } else {
+    if (typeof result.searchId !== 'string' || result.searchId.trim() === '') {
+      errors.push({ field: 'result.searchId', message: 'result.searchId 無效' })
+    }
+    if (fileIdCheck.ok && result.fileId !== fileIdCheck.value) {
+      errors.push({ field: 'result.fileId', message: 'result.fileId 與 fileId 不一致' })
+    }
+    if (result.status !== 'completed') {
+      errors.push({ field: 'result.status', message: '只能儲存已完成的搜尋結果' })
+    }
+    if (result.dataFingerprint !== null && result.dataFingerprint !== undefined) {
+      const fpCheck = validateEegFileFingerprint(result.dataFingerprint)
+      if (!fpCheck.ok) errors.push(...fpCheck.errors)
+    }
+    if (typeof result.algorithmVersion !== 'string' || result.algorithmVersion.trim() === '') {
+      errors.push({ field: 'result.algorithmVersion', message: 'algorithmVersion 無效' })
+    }
+    if (typeof result.parametersHash !== 'string' || result.parametersHash.trim() === '') {
+      errors.push({ field: 'result.parametersHash', message: 'parametersHash 無效' })
+    }
+    if (!isRecord(result.parameters)) {
+      errors.push({ field: 'result.parameters', message: 'parameters 必須是物件' })
+    }
+    if (!isRecord(result.detectorVersions)) {
+      errors.push({ field: 'result.detectorVersions', message: 'detectorVersions 必須是物件' })
+    } else {
+      for (const [kind, version] of Object.entries(result.detectorVersions)) {
+        if (typeof version !== 'string' || version.trim() === '') {
+          errors.push({ field: `result.detectorVersions.${kind}`, message: '版本必須是非空字串' })
+        }
+      }
+    }
+    if (!Array.isArray(result.results)) {
+      errors.push({ field: 'result.results', message: 'results 必須是陣列' })
+    } else {
+      for (let groupIndex = 0; groupIndex < result.results.length; groupIndex += 1) {
+        const group = result.results[groupIndex]
+        const prefix = `result.results[${groupIndex}]`
+        if (!isRecord(group)) {
+          errors.push({ field: prefix, message: '候選群組必須是物件' })
+          continue
+        }
+        if (
+          typeof group.kind !== 'string' ||
+          !EEG_PATTERN_KINDS.includes(group.kind as EegPatternKind)
+        ) {
+          errors.push({ field: `${prefix}.kind`, message: 'pattern kind 無效' })
+        }
+        if (!isFiniteNumber(group.totalCount) || group.totalCount < 0) {
+          errors.push({ field: `${prefix}.totalCount`, message: 'totalCount 無效' })
+        }
+        if (!isFiniteNumber(group.returnedCount) || group.returnedCount < 0) {
+          errors.push({ field: `${prefix}.returnedCount`, message: 'returnedCount 無效' })
+        }
+        if (!Array.isArray(group.candidates)) {
+          errors.push({ field: `${prefix}.candidates`, message: 'candidates 必須是陣列' })
+          continue
+        }
+        for (let candidateIndex = 0; candidateIndex < group.candidates.length; candidateIndex += 1) {
+          const candidate = group.candidates[candidateIndex]
+          const cprefix = `${prefix}.candidates[${candidateIndex}]`
+          if (!isRecord(candidate)) {
+            errors.push({ field: cprefix, message: '候選必須是物件' })
+            continue
+          }
+          if (typeof candidate.id !== 'string' || candidate.id.trim() === '') {
+            errors.push({ field: `${cprefix}.id`, message: '候選 id 無效' })
+          }
+          for (const numericKey of ['onsetSec', 'durationSec', 'peakTimeSec', 'peakAmplitudeUv', 'score']) {
+            if (!isFiniteNumber(candidate[numericKey])) {
+              errors.push({ field: `${cprefix}.${numericKey}`, message: `${numericKey} 必須是有限數字` })
+            }
+          }
+          if (!Array.isArray(candidate.channels) || candidate.channels.some((item) => typeof item !== 'string')) {
+            errors.push({ field: `${cprefix}.channels`, message: 'channels 必須是字串陣列' })
+          }
+          if (!isRecord(candidate.features)) {
+            errors.push({ field: `${cprefix}.features`, message: 'features 必須是物件' })
+          }
+        }
+      }
+    }
+  }
+  if (errors.length > 0 || !fileIdCheck.ok) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      action: action as EegPatternArtifactRequest['action'],
+      fileId: fileIdCheck.value,
+      ...(sourcePath !== undefined ? { sourcePath } : {}),
+      result: result as EegPatternArtifactRequest['result']
     }
   }
 }

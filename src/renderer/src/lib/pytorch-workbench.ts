@@ -11,6 +11,83 @@ export const PYTORCH_MODE_LABELS = {
   acceptance: '模型驗收'
 } as const
 
+const TRAINING_NUMERIC_KEYS = [
+  'epochs',
+  'batchSize',
+  'learningRate',
+  'seed',
+  'maxFilesPerSubject',
+  'maxEpochsPerRecording',
+  'f1',
+  'd',
+  'f2',
+  'kernelLength',
+  'dropout'
+] as const
+
+export type PyTorchTrainingNumericKey = (typeof TRAINING_NUMERIC_KEYS)[number]
+
+export type PyTorchTrainingValues = Record<PyTorchTrainingNumericKey, number>
+
+export interface PyTorchTrainingPreset {
+  name: string
+  values: PyTorchTrainingValues
+  savedAt: string
+}
+
+export const BUILTIN_TRAINING_PRESET_LABEL = '內建預設（EEG 1D CNN）'
+
+const TRAINING_PRESETS_STORAGE_KEY = 'mia.pytorch.trainingPresets.v1'
+
+function isTrainingValues(raw: unknown): raw is PyTorchTrainingValues {
+  if (!raw || typeof raw !== 'object') return false
+  const values = raw as Record<string, unknown>
+  return TRAINING_NUMERIC_KEYS.every((key) => typeof values[key] === 'number' && Number.isFinite(values[key]))
+}
+
+export function loadTrainingPresets(): PyTorchTrainingPreset[] {
+  if (typeof window === 'undefined' || !window.localStorage) return []
+  try {
+    const raw = window.localStorage.getItem(TRAINING_PRESETS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const byName = new Map<string, PyTorchTrainingPreset>()
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const record = item as Record<string, unknown>
+      const name = typeof record.name === 'string' ? record.name.trim() : ''
+      if (!name || !isTrainingValues(record.values)) continue
+      byName.set(name, {
+        name,
+        values: record.values,
+        savedAt: typeof record.savedAt === 'string' ? record.savedAt : new Date(0).toISOString()
+      })
+    }
+    return Array.from(byName.values())
+  } catch {
+    return []
+  }
+}
+
+export function persistTrainingPresets(presets: PyTorchTrainingPreset[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(TRAINING_PRESETS_STORAGE_KEY, JSON.stringify(presets))
+  } catch {
+    /* storage is best-effort */
+  }
+}
+
+export function clearTrainingPresetsStorage(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.removeItem(TRAINING_PRESETS_STORAGE_KEY)
+  } catch {
+    /* storage is best-effort */
+  }
+}
+
 export const TRAINING_JOB_STATUS_LABELS: Record<PyTorchTrainingJobStatus, string> = {
   queued: '排隊中',
   running: '訓練中',
@@ -23,8 +100,8 @@ export function defaultTrainingConfig(datasetId = 'eegmmidb', version = '1.0.0')
   return {
     datasetId,
     version,
-    epochs: 2,
-    batchSize: 16,
+    epochs: 30,
+    batchSize: 32,
     learningRate: 0.001,
     seed: 42,
     maxFilesPerSubject: 6,
@@ -33,7 +110,17 @@ export function defaultTrainingConfig(datasetId = 'eegmmidb', version = '1.0.0')
     d: 2,
     f2: 16,
     kernelLength: 64,
-    dropout: 0.25
+    dropout: 0.5,
+    lrScheduler: 'none',
+    lrSchedulerStepSize: 5,
+    lrSchedulerGamma: 0.5,
+    earlyStoppingPatience: 0,
+    earlyStoppingMinDelta: 0,
+    classWeight: 'none',
+    amp: false,
+    gradientAccumulationSteps: 1,
+    gradientClipNorm: 0,
+    torchCompile: false
   }
 }
 
@@ -68,7 +155,16 @@ export function describeTrainingConfig(config: PyTorchWorkbenchConfig): string {
     `F2 ${config.f2}`,
     `kernel ${config.kernelLength}`,
     `dropout ${config.dropout}`,
-    `每受試者 ${config.maxFilesPerSubject} 檔／每檔 ${config.maxEpochsPerRecording} epochs`
+    `每受試者 ${config.maxFilesPerSubject} 檔／每檔 ${config.maxEpochsPerRecording} epochs`,
+    ...(config.lrScheduler && config.lrScheduler !== 'none' ? [`LR scheduler ${config.lrScheduler}`] : []),
+    ...(config.earlyStoppingPatience ? [`early stop patience ${config.earlyStoppingPatience}`] : []),
+    ...(config.classWeight && config.classWeight !== 'none' ? [`class weight ${config.classWeight}`] : []),
+    ...(config.amp ? ['AMP'] : []),
+    ...(config.gradientAccumulationSteps && config.gradientAccumulationSteps > 1
+      ? [`grad accum ${config.gradientAccumulationSteps}`]
+      : []),
+    ...(config.gradientClipNorm ? [`grad clip ${config.gradientClipNorm}`] : []),
+    ...(config.torchCompile ? ['torch.compile'] : [])
   ].join(' · ')
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AcceptanceItemCode } from '../components/AcceptanceItemCode'
 import { MarkdownView } from '../components/MarkdownView'
 import { getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
@@ -12,15 +13,16 @@ export function AcceptanceModule(): React.JSX.Element {
   const loading = useAcceptanceStore((s) => s.loading)
   const error = useAcceptanceStore((s) => s.error)
   const selectedChangePath = useAcceptanceStore((s) => s.selectedChangePath)
-  const doc = useAcceptanceStore((s) => s.doc)
-  const docLoading = useAcceptanceStore((s) => s.docLoading)
-  const docError = useAcceptanceStore((s) => s.docError)
   const actionBusy = useAcceptanceStore((s) => s.actionBusy)
   const actionError = useAcceptanceStore((s) => s.actionError)
   const externalUpdatedAt = useAcceptanceStore((s) => s.externalUpdatedAt)
   const load = useAcceptanceStore((s) => s.load)
   const refreshFromExternalChange = useAcceptanceStore((s) => s.refreshFromExternalChange)
   const archiveCurrent = useAcceptanceStore((s) => s.archiveCurrent)
+  const selectedItemIndex = useAcceptanceStore((s) => s.selectedItemIndex)
+  const itemContent = useAcceptanceStore((s) => s.itemContent)
+  const itemLoading = useAcceptanceStore((s) => s.itemLoading)
+  const itemError = useAcceptanceStore((s) => s.itemError)
   const [archiving, setArchiving] = useState(false)
 
   useEffect(() => {
@@ -38,6 +40,38 @@ export function AcceptanceModule(): React.JSX.Element {
     overview?.changes.find((change) => change.workspacePath === selectedChangePath) ??
     overview?.changes[0] ??
     null
+  const shortcutItem =
+    selectedChange && selectedItemIndex !== null
+      ? (selectedChange.acceptanceTask?.locations ?? [])[selectedItemIndex] ?? null
+      : null
+
+  useEffect(() => {
+    if (activeModule !== 'acceptance' || !shortcutItem) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.key.toLowerCase() !== 'y'
+      ) {
+        return
+      }
+      const target = event.target as HTMLElement | null
+      if (target) {
+        if (target.isContentEditable) return
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      }
+      const state = useAcceptanceStore.getState()
+      if (state.selectedItemIndex === null || state.actionBusy) return
+      event.preventDefault()
+      void state.acceptSelectedItemAndAdvance()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeModule, shortcutItem])
 
   if (!overview) {
     if (error) {
@@ -54,7 +88,7 @@ export function AcceptanceModule(): React.JSX.Element {
     }
     return (
       <div className="module-scroll openspec-module acceptance-module" aria-label="驗收模組">
-        <p className="muted">{loading ? '正在載入人工驗收文件…' : '正在準備人工驗收…'}</p>
+        <p className="muted">{loading ? '正在載入人工驗收資料…' : '正在準備人工驗收…'}</p>
       </div>
     )
   }
@@ -79,21 +113,16 @@ export function AcceptanceModule(): React.JSX.Element {
         <div className="empty-state">
           <h2>目前沒有待人工驗收的 change</h2>
           <p className="muted">
-            待審 change 的 tasks.md 都會有獨立的 <code>[使用者驗收]</code> 任務；建立後即可在此逐份審閱文件並標記驗收通過。
+            待審 change 的 tasks.md 都會有獨立的 <code>[使用者驗收]</code> 任務；建立後即可在此逐項審閱驗收項目。
           </p>
         </div>
       </div>
     )
   }
 
-  const docState = doc
-    ? selectedChange.documents.find((item) => item.path === doc.path) ?? null
-    : null
-  const accepted = docState?.accepted === true
-  const percent =
-    selectedChange.totalDocuments > 0
-      ? Math.round((selectedChange.acceptedCount / selectedChange.totalDocuments) * 100)
-      : 0
+  const acceptanceLocations = selectedChange.acceptanceTask?.locations ?? []
+  const selectedItem =
+    selectedItemIndex !== null ? acceptanceLocations[selectedItemIndex] ?? null : null
   const archiveReason = selectedChange.archiveReady
     ? '確認驗收並歸檔'
     : selectedChange.archiveBlockers.length > 0
@@ -143,13 +172,10 @@ export function AcceptanceModule(): React.JSX.Element {
           ) : null}
           <div className="openspec-progress-row">
             <span>
-              文件驗收：{selectedChange.acceptedCount}/{selectedChange.totalDocuments}（{percent}%）
-            </span>
-            <span>
               人工驗收：{selectedChange.manualAcceptancePassed ? '已通過' : '尚未通過'}
             </span>
             <span>
-              任務：{selectedChange.completedTasks}/{selectedChange.totalTasks}
+              驗收項目：{selectedChange.acceptedItems}/{selectedChange.totalItems}
             </span>
             <span>
               歸檔：
@@ -211,27 +237,60 @@ export function AcceptanceModule(): React.JSX.Element {
       ) : null}
 
       <div className="openspec-doc-scroll">
-        {docLoading && !doc ? (
-          <p className="muted">正在載入文件…</p>
-        ) : docError ? (
-          <div className="error-box" role="alert">
-            {docError}
-          </div>
-        ) : doc ? (
-          <div className="openspec-doc-card acceptance-doc-card">
+        {selectedItem ? (
+          <section
+            className="openspec-doc-card acceptance-doc-card acceptance-item-card"
+            aria-label="驗收項目內容"
+          >
             <div className="acceptance-doc-banner">
               <span
-                className={`acceptance-doc-state${accepted ? ' passed' : ' pending'}`}
+                className={`acceptance-doc-state ${
+                  selectedItem.accepted ? 'passed' : 'pending'
+                }`}
                 role="status"
               >
-                {accepted ? '✓ 已驗收通過' : '○ 尚未驗收'}
+                {selectedItem.accepted ? '✓ 已驗收通過' : '○ 尚未驗收'} · 驗收項目{' '}
+                {selectedItemIndex! + 1}/{acceptanceLocations.length}
               </span>
-              <span className="muted small mono break-all">{doc.path}</span>
+              <span className="muted small mono break-all">
+                {selectedItem.path}
+                {selectedItem.line ? `:${selectedItem.line}` : ''}
+              </span>
             </div>
-            <MarkdownView content={doc.content} tasks={doc.tasks} taskDisabled />
-          </div>
+            <div className="acceptance-item-header">
+              <h3>{selectedItem.label}</h3>
+              {selectedItem.symbol ? (
+                <p className="muted small mono break-all">函式／元件：{selectedItem.symbol}</p>
+              ) : null}
+              {selectedItem.note ? (
+                <p className="muted small">檢查重點：{selectedItem.note}</p>
+              ) : null}
+            </div>
+            {itemLoading && !itemContent ? (
+              <p className="muted">正在載入驗收項目內容…</p>
+            ) : itemError ? (
+              <div className="error-box" role="alert">
+                {itemError}
+              </div>
+            ) : itemContent ? (
+              itemContent.kind === 'markdown' ? (
+                <div className="acceptance-item-markdown">
+                  <MarkdownView content={itemContent.content} />
+                </div>
+              ) : (
+                <AcceptanceItemCode name={itemContent.name} content={itemContent.content} />
+              )
+            ) : null}
+          </section>
         ) : (
-          <p className="muted">請從左側選擇要審閱的文件。</p>
+          <div className="openspec-doc-card acceptance-doc-card acceptance-item-empty">
+            <h3>驗收項目</h3>
+            <p className="muted">
+              {acceptanceLocations.length === 0
+                ? '此 change 尚無驗收項目位置對照。'
+                : '請從左側選擇驗收項目。'}
+            </p>
+          </div>
         )}
       </div>
     </div>

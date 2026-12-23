@@ -199,54 +199,52 @@ describe('OpenspecService', () => {
     ])
   })
 
-  it('toggles tasks atomically with optimistic hash checks and supports set-all', async () => {
+  it('toggles non-acceptance tasks atomically and rejects manual toggling of acceptance tasks', async () => {
     const service = new OpenspecService(workspace)
     const initial = await service.readDocument('openspec/changes/add-alpha/tasks.md')
+    await expect(
+      service.toggleTask({
+        change: 'add-alpha',
+        line: 4,
+        checked: true,
+        baseHash: initial.hash
+      })
+    ).rejects.toMatchObject({ code: 'ACCEPTANCE_TASK_MANAGED' })
+    const untouched = await readFile(
+      path.join(workspace, 'openspec/changes/add-alpha/tasks.md'),
+      'utf8'
+    )
+    expect(untouched).toContain('- [ ] 1.2 [使用者驗收] pending')
+
     const toggled = await service.toggleTask({
       change: 'add-alpha',
-      line: 4,
-      checked: true,
+      line: 3,
+      checked: false,
       baseHash: initial.hash
     })
-    expect(toggled.tasks.every((task) => task.checked)).toBe(true)
+    expect(toggled.tasks[0]?.checked).toBe(false)
     const onDisk = await readFile(
       path.join(workspace, 'openspec/changes/add-alpha/tasks.md'),
       'utf8'
     )
-    expect(onDisk).toContain('- [x] 1.2 [使用者驗收] pending')
+    expect(onDisk).toContain('- [ ] 1.1 done')
     await expect(
       service.toggleTask({
         change: 'add-alpha',
         line: 3,
-        checked: false,
+        checked: true,
         baseHash: initial.hash
       })
     ).rejects.toMatchObject({ code: 'TASKS_CHANGED' })
     const cleared = await service.setAllTasks({
       change: 'add-alpha',
-      checked: false,
+      checked: true,
       baseHash: toggled.hash
     })
-    // Non-acceptance tasks are cleared; manual acceptance remains untouched.
-    expect(cleared.tasks[0]?.checked).toBe(false)
-    expect(cleared.tasks[1]?.checked).toBe(true)
+    // Bulk complete must not check manual acceptance tasks.
+    expect(cleared.tasks[0]?.checked).toBe(true)
+    expect(cleared.tasks[1]?.checked).toBe(false)
     expect(cleared.tasks[1]?.acceptance).toBe(true)
-
-    // Bulk complete must not check unchecked manual acceptance tasks.
-    await service.toggleTask({
-      change: 'add-alpha',
-      line: 4,
-      checked: false,
-      baseHash: cleared.hash
-    })
-    const reloaded = await service.readDocument('openspec/changes/add-alpha/tasks.md')
-    const completed = await service.setAllTasks({
-      change: 'add-alpha',
-      checked: true,
-      baseHash: reloaded.hash
-    })
-    expect(completed.tasks[0]?.checked).toBe(true)
-    expect(completed.tasks[1]?.checked).toBe(false)
   })
 
   it('archives only completed and validated changes', async () => {

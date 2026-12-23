@@ -6,9 +6,10 @@ import { App } from '../../src/renderer/src/App'
 import { NAV_MODULES, NAV_TOOLTIP_DELAY_MS } from '../../src/renderer/src/components/NavRail'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useLayoutStore } from '../../src/renderer/src/store/layout-store'
-import { fitLayoutToWindow } from '../../src/shared/layout'
+import { fitLayoutToWindow, DEFAULT_LAYOUT } from '../../src/shared/layout'
 import {
   createMockMia,
+  defaultSnapshot,
   installCanvasMock,
   installMia,
   removeMia,
@@ -80,6 +81,7 @@ describe('workbench shell & layout', () => {
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
       'OpenSpec',
       '驗收',
+      '驗收記錄',
       '首頁',
       'DICOM',
       'PACS',
@@ -131,7 +133,12 @@ describe('workbench shell & layout', () => {
 
     expect(NAV_TOOLTIP_DELAY_MS).toBe(100)
     const nav = screen.getByRole('navigation', { name: '模組導覽' })
-    expect(NAV_MODULES).toHaveLength(10)
+    expect(NAV_MODULES).toHaveLength(11)
+    expect(NAV_MODULES.find((module) => module.id === 'acceptance-records')).toEqual({
+      id: 'acceptance-records',
+      label: '驗收記錄',
+      description: '驗收記錄：唯讀檢視已備份的驗收快照、註記與事件歷史'
+    })
     for (const module of NAV_MODULES) {
       const button = within(nav).getByRole('button', { name: module.label })
       expect(button).not.toHaveAttribute('title')
@@ -282,6 +289,7 @@ describe('workbench shell & layout', () => {
       'EEG',
       'OpenSpec',
       '驗收',
+      '驗收記錄',
       '首頁',
       'DICOM',
       'PACS',
@@ -297,7 +305,7 @@ describe('workbench shell & layout', () => {
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'openspec', 'acceptance', 'home', 'dicom', 'pacs', 'downloads', 'library', 'pytorch', 'settings']
+          navOrder: ['eeg', 'openspec', 'acceptance', 'acceptance-records', 'home', 'dicom', 'pacs', 'downloads', 'library', 'pytorch', 'settings']
         }
       })
     )
@@ -314,6 +322,7 @@ describe('workbench shell & layout', () => {
     expect(labels()).toEqual([
       'EEG',
       '驗收',
+      '驗收記錄',
       '首頁',
       'DICOM',
       'PACS',
@@ -327,7 +336,7 @@ describe('workbench shell & layout', () => {
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'acceptance', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'pytorch', 'settings']
+          navOrder: ['eeg', 'acceptance', 'acceptance-records', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'pytorch', 'settings']
         }
       })
     )
@@ -341,7 +350,7 @@ describe('workbench shell & layout', () => {
       within(reloadedNav)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['EEG', '驗收', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', 'PyTorch', '帳號登入', '設定'])
+    ).toEqual(['EEG', '驗收', '驗收記錄', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', 'PyTorch', '帳號登入', '設定'])
   })
 
   it('has no top header or bottom toolbar and places the side pane toggle at the window top-right', async () => {
@@ -417,6 +426,16 @@ describe('workbench shell & layout', () => {
     expect(screen.getByRole('heading', { name: 'Study / Series 清單' })).toBeInTheDocument()
     expect(document.querySelector('[data-module="eeg"]')).toHaveAttribute('hidden')
     expect(document.querySelector('[data-module="dicom"]')).not.toHaveAttribute('hidden')
+
+    const recordsButton = within(nav).getByRole('button', { name: '驗收記錄' })
+    fireEvent.click(recordsButton)
+    expect(recordsButton).toHaveAttribute('aria-current', 'page')
+    expect(recordsButton.compareDocumentPosition(dicomButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelector('[data-module="acceptance-records"]')).not.toHaveAttribute('hidden')
+    expect(document.querySelector('[data-module="dicom"]')).toHaveAttribute('hidden')
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    expect(within(aside).getByRole('heading', { name: '驗收記錄' })).toBeInTheDocument()
+    expect(screen.getByLabelText('驗收記錄模組')).toBeInTheDocument()
   })
 
   it('keeps modules mounted so their state survives module switches', async () => {
@@ -468,15 +487,38 @@ describe('workbench shell & layout', () => {
     // Cmd+B collapses (macOS).
     fireEvent.keyDown(window, { key: 'B', metaKey: true })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
 
-    await waitFor(() =>
-      expect(mia.api.settings.update).toHaveBeenCalledWith(
-        expect.objectContaining({ layout: expect.objectContaining({ sidePaneCollapsed: true }) })
-      )
+  it('opens the side pane by default on reload even when old settings stored it collapsed, while preserving width', async () => {
+    const snapshot = defaultSnapshot()
+    snapshot.settings.layout = { ...DEFAULT_LAYOUT, sidePaneCollapsed: true, sidePaneWidth: 312 }
+    const mia = createMockMia({ snapshot })
+    installMia(mia.api)
+    await renderHydrated()
+
+    expect(screen.getByRole('button', { name: '切換右側面板' })).toHaveAttribute('aria-expanded', 'true')
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    expect(sidePane).not.toHaveAttribute('hidden')
+    expect(sidePane.style.width).toBe('312px')
+    expect(screen.getByRole('separator', { name: '調整右側面板寬度' })).toHaveAttribute(
+      'aria-valuenow',
+      '312'
+    )
+
+    // Collapsing remains a session-only state and does not overwrite persisted layout.
+    fireEvent.click(screen.getByRole('button', { name: '切換右側面板' }))
+    expect(screen.getByRole('button', { name: '切換右側面板' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(mia.api.settings.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        layout: expect.objectContaining({ sidePaneCollapsed: true })
+      })
     )
   })
 
-  it('persists side pane collapsed state and width across reload', async () => {
+  it('persists side pane width changes across reload and reopens the pane', async () => {
     const mia = createMockMia()
     installMia(mia.api)
     const first = await renderHydrated()
@@ -490,20 +532,18 @@ describe('workbench shell & layout', () => {
 
     await waitFor(() => {
       const layouts = (mia.api.settings.update as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
-        (call) => (call[0] as { layout?: { sidePaneCollapsed?: boolean; sidePaneWidth?: number } }).layout
+        (call) => (call[0] as { layout?: { sidePaneWidth?: number } }).layout
       )
-      expect(layouts.some((l) => l?.sidePaneCollapsed === true && l?.sidePaneWidth === 312)).toBe(true)
+      expect(layouts.some((l) => l?.sidePaneWidth === 312)).toBe(true)
     })
     first.unmount()
 
     // Simulate app reload: fresh stores, snapshot persisted by the mock.
     resetAllStores()
     await renderHydrated()
-    expect(screen.getByRole('button', { name: '切換右側面板' })).toHaveAttribute('aria-expanded', 'false')
-    const hiddenPane = document.querySelector('aside.side-pane')
-    expect(hiddenPane).toHaveAttribute('hidden')
-
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(screen.getByRole('button', { name: '切換右側面板' })).toHaveAttribute('aria-expanded', 'true')
+    const reopened = screen.getByRole('complementary', { name: '右側資訊面板' })
+    expect(reopened).not.toHaveAttribute('hidden')
     const restored = screen.getByRole('separator', { name: '調整右側面板寬度' })
     expect(restored).toHaveAttribute('aria-valuenow', '312')
   })

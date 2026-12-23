@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -37,7 +37,7 @@ function copyPackagedResources(resources: string): void {
     mkdirSync(dirname(target), { recursive: true })
     cpSync(source, target, {
       recursive: true,
-      filter: (src) => !src.includes('__pycache__') && !src.endsWith('.pyc')
+      filter: (src) => !src.includes('__pycache__') && !src.endsWith('.pyc') && !src.includes('bundled-python')
     })
   }
 }
@@ -239,8 +239,10 @@ describe('resolveStreamPaths and packaged resources', () => {
       to: 'backend/fixtures/fixture.edf'
     })
     for (const entry of entries) {
-      expect(entry.from).not.toMatch(/\.venv|python/i)
+      expect(entry.from).not.toMatch(/\.venv/i)
+      if (entry.from !== 'build/bundled-python') expect(entry.from).not.toMatch(/python/i)
     }
+    expect(entries).toContainEqual({ from: 'build/bundled-python', to: 'python' })
     expect(existsSync(join(ROOT, 'backend', 'fixtures', 'fixture.edf'))).toBe(true)
     const streamingFiles = readdirSync(join(ROOT, 'backend', 'streaming'))
     for (const file of ['__init__.py', 'server.py', 'app.py', 'session.py', 'replay.py', 'ring.py']) {
@@ -248,11 +250,12 @@ describe('resolveStreamPaths and packaged resources', () => {
     }
   })
 
-  it('packaged resources without Python/.venv fail clearly without spawning or opening a port, while offline EEG still works', async () => {
+  it('packaged resources resolve the bundled Python runtime without local Python/.venv, while offline EEG also works', async () => {
     const tmp = mkdtempSync(join(tmpdir(), 'mia-stream-packaged-'))
     const resources = join(tmp, 'resources')
     mkdirSync(join(resources, 'backend'), { recursive: true })
-    // Simulate a packaged resources tree containing ONLY extraResources.
+    // Simulate a packaged resources tree containing ONLY extraResources (except
+    // the multi-hundred-MB bundled runtime, represented by a fake executable).
     copyPackagedResources(resources)
     expect(existsSync(join(resources, 'backend', 'eeg_patterns', 'contracts.py'))).toBe(true)
     expect(existsSync(join(resources, 'backend', 'eeg_patterns', '__pycache__'))).toBe(false)
@@ -267,18 +270,37 @@ describe('resolveStreamPaths and packaged resources', () => {
     expect(paths.projectRoot).toBe(resources)
     expect(existsSync(paths.fixturePath)).toBe(true)
 
+    const bundledDir = join(resources, 'python', 'bin')
+    mkdirSync(bundledDir, { recursive: true })
+    const bundledPython = join(bundledDir, 'python3')
+    writeFileSync(bundledPython, '#!/bin/sh\nexit 0\n')
+    chmodSync(bundledPython, 0o755)
     const resolution = resolvePython({
       configuredPath: null,
       env: { PATH: '' },
       projectRoot: paths.projectRoot,
       venvRoots: paths.venvRoots
     })
-    expect(resolution.ok).toBe(false)
+    expect(resolution.ok).toBe(true)
+    if (resolution.ok) {
+      expect(resolution.path).toBe(bundledPython)
+      expect(resolution.source).toBe('bundled')
+    }
 
+    // Without the bundled runtime and without local Python/.venv the stream
+    // service fails clearly without spawning or opening a port.
+    rmSync(join(resources, 'python'), { recursive: true, force: true })
+    const missing = resolvePython({
+      configuredPath: null,
+      env: { PATH: '' },
+      projectRoot: paths.projectRoot,
+      venvRoots: paths.venvRoots
+    })
+    expect(missing.ok).toBe(false)
     const spawnCalls: unknown[] = []
     const freePortCalls: unknown[] = []
     const manager = new StreamProcessManager({
-      resolvePython: () => resolution,
+      resolvePython: () => missing,
       projectRoot: paths.projectRoot,
       fixturePath: paths.fixturePath,
       spawnChild: ((...args: unknown[]) => {
@@ -380,8 +402,12 @@ describe('resolveStreamPaths and packaged resources', () => {
       .sort()
     expect(reqLines).toEqual([
       'fastapi',
+      'h5py',
       'mne',
       'numpy',
+      'onnx',
+      'onnxruntime',
+      'pyarrow',
       'pydicom',
       'python-multipart',
       'torch',

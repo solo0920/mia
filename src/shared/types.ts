@@ -1,6 +1,8 @@
 import type {
   AnalysisCancelJobResult,
   AnalysisExportResult,
+  AnalysisFoundationRequest,
+  AnalysisFoundationToolResult,
   AnalysisJob,
   AnalysisJobEvent,
   AnalysisLoadedResult,
@@ -9,8 +11,12 @@ import type {
   AnalysisRunDetail,
   AnalysisRunSummary,
   AnalysisRuntimeStatus,
+  AnalysisSaveReportInput,
+  AnalysisSaveReportResult,
   AnalysisSourceInfo,
-  AnalysisStartJobRequest
+  AnalysisStartJobRequest,
+  ExternalValidationReport,
+  ExternalValidationSelection
 } from './analysis'
 
 
@@ -19,6 +25,8 @@ import type {
 export type {
   AnalysisCancelJobResult,
   AnalysisExportResult,
+  AnalysisFoundationRequest,
+  AnalysisFoundationToolResult,
   AnalysisJob,
   AnalysisJobEvent,
   AnalysisLoadedResult,
@@ -27,11 +35,15 @@ export type {
   AnalysisRunDetail,
   AnalysisRunSummary,
   AnalysisRuntimeStatus,
+  AnalysisSaveReportInput,
+  AnalysisSaveReportResult,
   AnalysisSourceInfo,
-  AnalysisStartJobRequest
+  AnalysisStartJobRequest,
+  ExternalValidationReport,
+  ExternalValidationSelection
 } from './analysis'
 
-export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'pytorch' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'settings'
+export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'pytorch' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'acceptance-records' | 'settings'
 
 export interface AppError {
   code: string
@@ -181,11 +193,40 @@ export interface AppLocations {
 
 export type OpenSpecDocumentKind = 'proposal' | 'design' | 'tasks' | 'spec' | 'other'
 
+export interface OpenSpecAcceptanceLocation {
+  label: string
+  path: string
+  symbol?: string
+  line?: number
+  note?: string
+  accepted?: boolean
+  acceptedAt?: string | null
+  /** User-written acceptance note (註記), separate from the sidecar check hint. */
+  acceptanceNote?: string
+  acceptanceNoteUpdatedAt?: string | null
+}
+
+export interface OpenSpecAcceptanceItemRequest {
+  change: string
+  path: string
+}
+
+export interface OpenSpecAcceptanceItemContent {
+  path: string
+  name: string
+  kind: 'markdown' | 'source' | 'text'
+  content: string
+  sizeBytes: number
+  lineCount: number
+}
+
 export interface OpenSpecTask {
   line: number
   checked: boolean
   text: string
   acceptance: boolean
+  /** Optional location hints for manual acceptance tasks. */
+  locations?: OpenSpecAcceptanceLocation[]
 }
 
 export interface OpenSpecDocumentInfo {
@@ -834,6 +875,21 @@ export interface OpenSpecAcceptanceTask {
   line: number
   checked: boolean
   text: string
+  locations?: OpenSpecAcceptanceLocation[]
+}
+
+export interface OpenSpecAcceptanceRecord {
+  kind: 'item' | 'document'
+  change: string
+  path: string
+  label: string
+  accepted: boolean
+  /** Timestamp of the acceptance action. */
+  at: string
+  index?: number
+  taskKey?: string
+  /** Acceptance note (註記) captured with this record. */
+  note?: string
 }
 
 export interface OpenSpecAcceptanceChange {
@@ -845,7 +901,12 @@ export interface OpenSpecAcceptanceChange {
   acceptedCount: number
   totalDocuments: number
   allDocumentsAccepted: boolean
+  acceptedItems: number
+  totalItems: number
+  allItemsAccepted: boolean
   acceptanceTask: OpenSpecAcceptanceTask | null
+  /** Acceptance records for this change, newest first. */
+  history: OpenSpecAcceptanceRecord[]
   manualAcceptancePassed: boolean
   completedTasks: number
   totalTasks: number
@@ -879,6 +940,104 @@ export interface OpenSpecSetDocumentAcceptanceResult {
   accepted: boolean
   manualAcceptancePassed: boolean
   archiveReady: boolean
+}
+
+export interface OpenSpecSetAcceptanceItemInput {
+  change: string
+  index: number
+  path: string
+  accepted: boolean
+}
+
+export interface OpenSpecSetAcceptanceItemResult {
+  overview: OpenSpecAcceptanceOverview
+  change: string
+  index: number
+  path: string
+  accepted: boolean
+  acceptedItems: number
+  totalItems: number
+  allItemsAccepted: boolean
+  manualAcceptancePassed: boolean
+  archiveReady: boolean
+}
+
+export interface OpenSpecSetAcceptanceItemNoteInput {
+  change: string
+  index: number
+  path: string
+  note: string
+}
+
+export interface OpenSpecSetAcceptanceItemNoteResult {
+  overview: OpenSpecAcceptanceOverview
+  change: string
+  index: number
+  path: string
+  note: string
+}
+
+export interface OpenSpecAcceptanceRecordItem extends OpenSpecAcceptanceLocation {
+  content?: OpenSpecAcceptanceItemContent
+}
+
+export interface OpenSpecAcceptanceRecordSummary {
+  change: string
+  workspacePath: string
+  title: string
+  summary: string
+  archivedPath: string | null
+  archivedAt: string | null
+  updatedAt: string
+  acceptedItems: number
+  totalItems: number
+  allItemsAccepted: boolean
+  acceptedCount: number
+  totalDocuments: number
+  allDocumentsAccepted: boolean
+  manualAcceptancePassed: boolean
+  completedTasks: number
+  totalTasks: number
+  recordCount: number
+}
+
+export interface OpenSpecAcceptanceRecordDetail {
+  change: string
+  workspacePath: string
+  title: string
+  summary: string
+  archivedPath: string | null
+  archivedAt: string | null
+  updatedAt: string
+  acceptanceTask: { line: number; checked: boolean; text: string } | null
+  items: OpenSpecAcceptanceRecordItem[]
+  documents: OpenSpecAcceptanceDocument[]
+  acceptedItems: number
+  totalItems: number
+  allItemsAccepted: boolean
+  acceptedCount: number
+  totalDocuments: number
+  allDocumentsAccepted: boolean
+  manualAcceptancePassed: boolean
+  completedTasks: number
+  totalTasks: number
+  validateValid: boolean | null
+  validationMessage: string
+  archiveReady: boolean
+  archiveBlocked: boolean
+  archiveBlockers: string[]
+  history: OpenSpecAcceptanceRecord[]
+}
+
+export interface OpenSpecAcceptanceRecordsOverview {
+  workspaceRoot: string | null
+  workspaceFound: boolean
+  records: OpenSpecAcceptanceRecordSummary[]
+  generatedAt: string
+}
+
+export interface OpenSpecReadAcceptanceRecordInput {
+  change: string
 }
 
 // ---------------------------------------------------------------------------
@@ -1258,7 +1417,7 @@ export interface EngineStatus {
   state: EngineState
   message?: string
   pythonPath?: string
-  resolvedFrom?: 'setting' | 'env' | '.venv' | 'path'
+  resolvedFrom?: 'setting' | 'env' | 'bundled' | '.venv' | 'path'
   candidate?: string
   mneVersion?: string
   pythonVersion?: string
@@ -1352,6 +1511,22 @@ export interface EegFileFingerprintResult {
 
 export type EegPatternProfileId = 'high_specificity' | 'balanced' | 'high_sensitivity'
 
+export type EegPatternEngine = 'heuristic' | 'pytorch'
+
+export interface EegPatternModelMetadata {
+  engine: EegPatternEngine
+  engineVersion: string
+  modelId: string | null
+  modelVersion: string | null
+  weightsVersion: string | null
+  weightSource: string | null
+  featureSchemaVersion: string | null
+  torchVersion?: string | null
+  device?: string | null
+  fallbackToHeuristic?: boolean
+  fallbackReason?: string | null
+}
+
 export type EegPatternKind =
   | 'spike_sharp'
   | 'focal_delta'
@@ -1377,6 +1552,7 @@ export interface EegPatternSearchRequest {
   topN?: number
   profile?: EegPatternProfileId
   sensitivity?: number
+  engine?: EegPatternEngine
 }
 
 export interface EegPatternCancelRequest {
@@ -1485,6 +1661,14 @@ export interface EegPatternSnapshotInfo {
   blockChannelsRequested: number | null
   estimatedTransientBytes: number | null
   transientBudgetBytes: number | null
+  segmented?: boolean
+  fullSamples?: number
+  fullBytes?: number
+  segmentSamples?: number
+  overlapSamples?: number
+  overlapSeconds?: number
+  segmentCount?: number
+  processedSegments?: number
 }
 
 export interface EegPatternMemoryEstimate {
@@ -1536,6 +1720,8 @@ export interface EegPatternSearchResult {
   status: EegPatternStatus
   cacheHit: boolean
   cachedSearchId?: string
+  engine?: EegPatternEngine
+  modelMetadata?: EegPatternModelMetadata
   algorithmVersion: string
   detectorVersions: Record<string, string>
   parametersHash: string
@@ -1548,6 +1734,24 @@ export interface EegPatternSearchResult {
   memory: EegPatternMemoryInfo
   environment?: { platform: string; python: string }
   cancel?: EegPatternCancelInfo
+}
+
+export type EegPatternArtifactAction = 'annotations' | 'export'
+
+export interface EegPatternArtifactRequest {
+  action: EegPatternArtifactAction
+  fileId: string
+  sourcePath?: string
+  result: EegPatternSearchResult
+}
+
+export interface EegPatternArtifactResult {
+  action: EegPatternArtifactAction
+  path: string
+  sha256: string
+  entryCount: number
+  annotationCount: number
+  candidateCount: number
 }
 
 export interface EegPatternFingerprintUpgradedEvent {
@@ -1666,6 +1870,115 @@ export interface EegStreamChunkEvent {
   samples: number[][]
 }
 
+export interface DspCreateRequest {
+  contract: Record<string, unknown>
+  normalizationStats?: Record<string, unknown>
+  eaMatrix?: number[][]
+}
+
+export interface DspSessionResult {
+  dspSessionId: string
+}
+
+export interface DspBinaryPacket {
+  timestamp: number
+  ready: boolean
+  numChannels: number
+  nSamples: number
+  numClasses: number
+  probs: number[]
+  wave: number[][]
+}
+
+export interface DspPacketResult extends DspBinaryPacket {
+  headerReady: boolean
+  totalSamples: number
+  resetForGap: boolean
+}
+
+export interface DspChunkRequest {
+  dspSessionId: string
+  samples: number[][]
+  timestamp: number
+  probs?: number[]
+}
+
+export interface DspDeleteResult {
+  deleted: boolean
+  dspSessionId: string
+}
+
+export type EegInferenceLabelSource = 'manual' | 'simulated' | 'none'
+
+export interface EegStreamInferenceCreateInput {
+  jobId: string
+  labelSource?: EegInferenceLabelSource
+  historySize?: number
+}
+
+export interface EegStreamInferenceSession {
+  inferenceSessionId: string
+  dspSessionId?: string
+  modelSha256: string
+  contractSha256: string
+  modelInputShape: number[]
+  classNames: string[]
+  labelSource: EegInferenceLabelSource
+  processingMode?: 'causal_iir' | 'offline_window_emulation'
+  preprocessingWarning?: string | null
+  windowCount: number
+  researchOnly?: boolean
+  note?: string
+}
+
+export interface EegStreamInferenceChunkRequest {
+  inferenceSessionId: string
+  samples: number[][]
+  timestamp?: number
+  samplingRate?: number
+  truth?: number | string
+}
+
+export interface EegStreamInferencePrediction {
+  index: number
+  prediction: number
+  predictedLabel: string
+  probs: number[]
+  label: number | null
+  labelSimulated: boolean
+  correct: boolean
+}
+
+export interface EegStreamInferenceChunkResult {
+  ready: boolean
+  prediction?: number
+  predictedLabel?: string
+  probs?: number[]
+  label?: number | null
+  labelSimulated?: boolean
+  correct?: boolean
+  windowCount: number
+  labeledWindowCount: number
+  totalSamples: number
+  resetForGap: boolean
+  resetCount: number
+  modelSha256: string
+  labelSource: EegInferenceLabelSource
+  processingMode?: 'causal_iir' | 'offline_window_emulation'
+  preprocessingWarning?: string | null
+  classNames: string[]
+  recentPredictions: EegStreamInferencePrediction[]
+  slidingBalancedAccuracy: number | null
+  slidingAccuracy: number | null
+  perClassRecall: Record<string, number | null>
+  insufficientMetrics: boolean
+}
+
+export interface EegStreamInferenceDeleteResult {
+  deleted: boolean
+  inferenceSessionId: string
+}
+
 // ---------------------------------------------------------------------------
 // Remote GPU backend (x570)
 // ---------------------------------------------------------------------------
@@ -1685,6 +1998,26 @@ export interface BackendConnectionStatus {
   message?: string
   latencyMs?: number
   info?: BackendInfo
+}
+
+export interface DeploymentParquetRecordRequest {
+  channelCount: number
+  samplingRateHz: number
+  timestamps: number[]
+  raw: number[][]
+  filtered: number[][]
+  marker?: number[]
+  compression?: string
+}
+
+export interface DeploymentParquetRecordResult {
+  recordingId: string
+  sha256: string
+  samples: number
+  rows: number
+  rowGroups: number
+  droppedSamples: number
+  compression: string
 }
 
 export interface BackendBandPowers {
@@ -1831,6 +2164,11 @@ export interface ImportedCodeTheme {
 
 export type PyTorchWorkbenchMode = 'view' | 'edit' | 'training' | 'acceptance'
 
+export interface PyTorchDocLink {
+  name: string
+  url: string
+}
+
 export interface PyTorchCodeBlock {
   id: string
   parentId: string | null
@@ -1845,6 +2183,7 @@ export interface PyTorchCodeBlock {
   purpose: string
   design: string
   apis: string[]
+  docs?: PyTorchDocLink[]
   watches: string[]
   snippet: string
 }
@@ -1884,6 +2223,9 @@ export interface PyTorchSaveSourceResult {
   savedAt: string
 }
 
+export type PyTorchLrScheduler = 'none' | 'step' | 'cosine' | 'plateau'
+export type PyTorchClassWeightMode = 'none' | 'balanced'
+
 export interface PyTorchWorkbenchConfig {
   datasetId: string
   version: string
@@ -1898,6 +2240,221 @@ export interface PyTorchWorkbenchConfig {
   f2: number
   kernelLength: number
   dropout: number
+  lrScheduler?: PyTorchLrScheduler
+  lrSchedulerStepSize?: number
+  lrSchedulerGamma?: number
+  earlyStoppingPatience?: number
+  earlyStoppingMinDelta?: number
+  classWeight?: PyTorchClassWeightMode
+  amp?: boolean
+  gradientAccumulationSteps?: number
+  gradientClipNorm?: number
+  torchCompile?: boolean
+}
+
+export interface PyTorchEffectiveTrainingOptions {
+  lrScheduler?: string
+  lrSchedulerStepSize?: number
+  lrSchedulerGamma?: number
+  lrSchedulerReason?: string | null
+  earlyStoppingPatience?: number
+  earlyStoppingMinDelta?: number
+  stoppedEarlyEpoch?: number | null
+  classWeight?: string
+  classWeights?: number[] | null
+  ampRequested?: boolean
+  ampEffective?: boolean
+  ampReason?: string | null
+  gradientAccumulationSteps?: number
+  gradientClipNorm?: number
+  torchCompileRequested?: boolean
+  torchCompileEffective?: boolean
+  torchCompileReason?: string | null
+  resumedFromEpoch?: number | null
+  epochsCompleted?: number
+  device?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchExportReport {
+  ok?: boolean
+  status?: string
+  jobId?: string
+  modelId?: string
+  modelName?: string
+  version?: string
+  format: 'onnx' | 'torchscript' | string
+  filename: string
+  relativePath?: string
+  sha256: string
+  sizeBytes: number
+  inputShape: number[]
+  outputShape: number[]
+  maxAbsDiff: number
+  parityPassed: boolean
+  atol: number
+  opsetVersion?: number
+  torchScriptMethod?: string
+  contractStatus?: string | null
+  contractSha256?: string | null
+  checkpointSha256?: string | null
+  artifactId?: string
+  artifactRecordSha256?: string
+  artifactRegistryError?: string
+  durationMs?: number
+  researchNote?: string
+  exportedAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchLatencySummary {
+  available: boolean
+  device?: string
+  batchSize?: number
+  warmup?: number
+  iterations?: number
+  count?: number
+  meanMs?: number | null
+  p50Ms?: number | null
+  p95Ms?: number | null
+  minMs?: number | null
+  maxMs?: number | null
+  reason?: string
+}
+
+export interface PyTorchBenchmarkReport {
+  jobId?: string
+  modelId?: string
+  modelName?: string
+  version?: string
+  size: {
+    parameterCount: number
+    parameterBytes: number
+    checkpointBytes: number | null
+    sourceBytes: number | null
+    inputShape: number[]
+  }
+  latency: {
+    cpu: PyTorchLatencySummary
+    gpu: PyTorchLatencySummary
+  }
+  memory: {
+    processPeakRssBytes: number | null
+    cudaPeakAllocatedBytes: number | null
+    cudaAvailable: boolean
+  }
+  environment?: Record<string, string | number | boolean | null>
+  researchNote?: string
+  measuredAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAdaptInput {
+  method: 'adabn' | 'finetune'
+  steps?: number
+  learningRate?: number
+  momentum?: number
+  freezePrefixes?: string[]
+  datasetId?: string
+  version?: string
+  calibrationSubjects?: string[]
+  maxFilesPerSubject?: number
+  maxEpochsPerRecording?: number
+}
+
+export interface PyTorchAdaptReport {
+  adaptationId: string
+  jobId: string
+  method: 'adabn' | 'finetune' | string
+  calibrationSubjects: string[]
+  calibrationSplit?: string
+  epochCount: number
+  fileCount: number
+  steps: number
+  momentum: number
+  learningRate: number
+  freezePrefixes: string[]
+  before: {
+    balancedAccuracy: number
+    accuracy: number
+    macroF1: number
+    ece?: number | null
+    brierScore?: number | null
+  }
+  after: {
+    balancedAccuracy: number
+    accuracy: number
+    macroF1: number
+    ece?: number | null
+    brierScore?: number | null
+  }
+  deltaBalancedAccuracy: number
+  losses?: number[] | null
+  sourceModelUnchanged: boolean
+  adaptedCheckpointSha256: string
+  outputDirName: string
+  researchNote?: string
+  createdAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchLocalLlmConfig {
+  enabled: boolean
+  endpoint: string | null
+  model: string | null
+  configured: boolean
+  envOverride?: boolean
+  guidance: string
+}
+
+export interface PyTorchLocalLlmConfigInput {
+  enabled?: boolean
+  endpoint?: string | null
+  model?: string | null
+}
+
+export interface PyTorchLocalLlmGuide {
+  schemaVersion: 1
+  aiGenerated: true
+  cached: boolean
+  model: string
+  blockId: string
+  blockTitle: string
+  sourceSha256: string
+  guide: string
+  generatedAt: string
+  disclaimer: string
+}
+
+export interface PyTorchArtifactRecord {
+  artifact_id: string
+  artifact_type: string
+  format: string
+  sha256: string
+  sizeBytes: number
+  jobId?: string | null
+  modelId?: string | null
+  version?: string | null
+  contractSha256?: string | null
+  checkpointSha256?: string | null
+  registeredBy: string
+  note?: string | null
+  classification: Record<string, unknown>
+  created_at: string
+  record_sha256: string
+  [key: string]: unknown
+}
+
+export interface PyTorchServiceDeploymentStatus {
+  role: string
+  availableRoles: string[]
+  roles: { training: boolean; evaluation: boolean }
+  trainingTokenConfigured: boolean
+  evaluationTokenConfigured: boolean
+  globalTokenConfigured: boolean
+  artifactCount?: number
+  workerRuntime?: string
+  [key: string]: unknown
 }
 
 export interface PyTorchTrainingSubmitInput {
@@ -1933,6 +2490,47 @@ export interface PyTorchTrainingJob {
     testSubjects: string[]
   } | null
   environment: Record<string, string | number | boolean | null>
+  contractStatus?: string | null
+  contractSha256?: string | null
+  contract_sha256?: string | null
+  statsSha256?: string | null
+  stats_sha256?: string | null
+  effectiveTrainingOptions?: PyTorchEffectiveTrainingOptions | null
+  trainingOptions?: Record<string, unknown> | null
+  resumedFromJobId?: string | null
+  resumeStateSaved?: boolean
+  trainingHistoryCount?: number
+  exports?: PyTorchExportReport[]
+  benchmarks?: PyTorchBenchmarkReport[]
+  adaptations?: PyTorchAdaptReport[]
+}
+
+export interface PyTorchCalibrationBin {
+  bin: number
+  lower: number
+  upper: number
+  count: number
+  confidence: number | null
+  accuracy: number | null
+  gap: number | null
+}
+
+export interface PyTorchCalibrationReport {
+  binCount: number
+  bins: PyTorchCalibrationBin[]
+  ece: number
+  brierScore: number
+  sampleCount: number
+}
+
+export interface PyTorchRocClass {
+  label: string
+  auc: number | null
+  points: Array<{ fpr: number; tpr: number; threshold?: number }>
+}
+
+export interface PyTorchRocReport {
+  classes: PyTorchRocClass[]
 }
 
 export interface PyTorchAcceptanceDataset {
@@ -1986,6 +2584,12 @@ export interface PyTorchEvaluationReport {
     labels: string[]
     matrix: number[][]
   }
+  confusionMatrixNormalized?: {
+    labels: string[]
+    matrix: number[][]
+  } | null
+  calibration?: PyTorchCalibrationReport | null
+  roc?: PyTorchRocReport | null
   perClass: PyTorchClassMetric[]
   config: PyTorchWorkbenchConfig
   environment: Record<string, string | number | boolean | null>
@@ -1999,6 +2603,57 @@ export interface PyTorchEvaluationReport {
   isBest: boolean
   checkpointSha256: string | null
   notes: string | null
+  contractStatus?: string | null
+  contractSha256?: string | null
+  contract_sha256?: string | null
+  statsSha256?: string | null
+  stats_sha256?: string | null
+  a1Eligible?: boolean
+}
+
+export type PyTorchGateStatus = 'passed' | 'failed' | 'inconclusive' | 'not_executed'
+
+export interface PyTorchGateCheck {
+  check_id: string
+  status: PyTorchGateStatus
+  reason: string | null
+  metric?: string | null
+  metrics?: Record<string, unknown>
+  ci?: Record<string, unknown> | null
+  threshold?: Record<string, unknown> | null
+  threshold_status?: string | null
+  details?: Record<string, unknown>
+  band?: string
+  checks?: Record<string, PyTorchGateCheck>
+  observed_status?: string | null
+  [key: string]: unknown
+}
+
+export interface PyTorchGateReport {
+  report_id: string
+  report_sha256: string
+  report_version: string
+  generated_at: string
+  report_scope: 'pilot' | 'formal'
+  disclaimer: string
+  overall: {
+    status: PyTorchGateStatus
+    reason: string | null
+  }
+  checks: PyTorchGateCheck[]
+  threshold_status: 'provisional' | 'confirmed'
+  threshold_policy_version: string
+  threshold_policy_sha256: string
+  contract_sha256?: string | null
+  stats_sha256?: string | null
+  seeds?: number[]
+  environment?: Record<string, unknown>
+  dataset?: Record<string, unknown> | null
+  split?: Record<string, unknown> | null
+  final_holdout?: Record<string, unknown> | null
+  pilot_observations?: Record<string, PyTorchGateCheck>
+  model?: Record<string, unknown>
+  [key: string]: unknown
 }
 
 export interface PyTorchComparisonReport {
@@ -2025,6 +2680,646 @@ export interface PyTorchComparisonReport {
   recommendations: string[]
 }
 
+export interface PyTorchThresholdConfirmInput {
+  baselineModelId: string
+  baselineEvidenceSha256: string
+  confirmedBy: string
+  confirmedAt: string
+}
+
+export interface PyTorchThresholdPolicy {
+  schema_version: number
+  threshold_policy_version: string
+  procedure_version: string
+  threshold_status: 'provisional' | 'confirmed'
+  thresholds: Record<string, Record<string, number>>
+  procedure: Record<string, unknown>
+  confirmation: {
+    baseline_model_id: string
+    baseline_evidence_sha256: string
+    confirmed_by: string
+    confirmed_at: string
+  } | null
+  threshold_policy_sha256: string
+}
+
+export interface PyTorchModelCard {
+  model_id: string
+  version: string
+  created_at?: string
+  intended_use?: string
+  a1_gate?: {
+    status?: string
+    report?: Record<string, unknown> | null
+    [key: string]: unknown
+  }
+  lineage?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export interface PyTorchTrustAuditEvent {
+  event?: string
+  timestamp?: string
+  [key: string]: unknown
+}
+
+export type PyTorchExperimentKind = 'multi_seed' | 'k_fold' | 'ablation' | 'sweep'
+
+export interface PyTorchExperimentCI {
+  available: boolean
+  reason?: string
+  subject_count?: number
+  point?: number
+  low?: number
+  high?: number
+  confidence?: number
+  resamples?: number
+  seed?: number
+  method?: string
+  statistic?: string
+}
+
+export interface PyTorchExperimentMetricSummary {
+  mean?: number | null
+  std?: number | null
+  min?: number | null
+  max?: number | null
+  count?: number
+  ci?: PyTorchExperimentCI
+}
+
+export interface PyTorchExperimentSubjectSummary {
+  subject: string
+  balancedAccuracy?: number | null
+  macroF1?: number | null
+  trialCount?: number
+}
+
+export interface PyTorchExperimentVariantSummary {
+  trialCount: number
+  completedTrials: number
+  seedCount: number
+  subjectCount: number
+  metrics: Record<string, PyTorchExperimentMetricSummary>
+  subjects?: PyTorchExperimentSubjectSummary[]
+  ci: PyTorchExperimentCI
+}
+
+export interface PyTorchExperimentAblationSummary {
+  pairedBySubject: Array<{ subject: string; full: number; ablated: number; delta: number }>
+  pairedSubjectCount: number
+  meanDelta: number | null
+  medianDelta: number | null
+  ci: PyTorchExperimentCI
+  cohensD: number | null
+  interpretation: string
+}
+
+export interface PyTorchSweepComparison {
+  variant: string
+  value: number
+  isBaseline: boolean
+  trialCount: number
+  completedTrials: number
+  subjectCount: number
+  pairedSubjectCount: number
+  meanBalancedAccuracy: number | null
+  pairedBySubject: Array<{ subject: string; baseline: number; variant: number; delta: number }>
+  available: boolean
+  reason?: string
+  meanDelta?: number
+  medianDelta?: number
+  deltaStd?: number
+  tStatistic?: number
+  pValue?: number
+  alpha?: number
+  significant?: boolean
+  correctedPValue?: number | null
+  significantAfterCorrection?: boolean
+  ci?: PyTorchExperimentCI
+  cohensD?: number | null
+  deltas?: number[]
+  test?: string
+  note?: string
+}
+
+export interface PyTorchExperimentSweepSummary {
+  parameter: string
+  baselineVariant: string
+  baselineValue: number
+  values: number[]
+  alpha: number
+  correction: string
+  comparisons: PyTorchSweepComparison[]
+  interpretation: string
+}
+
+export interface PyTorchExperimentSummary {
+  totalTrials: number
+  completedTrials: number
+  seedCount: number
+  variants: Record<string, PyTorchExperimentVariantSummary>
+  primary: PyTorchExperimentVariantSummary | null
+  disclaimer: string
+  smallSampleWarning: string | null
+  foldCount?: number
+  ablation?: PyTorchExperimentAblationSummary
+  sweep?: PyTorchExperimentSweepSummary
+}
+
+export interface PyTorchExperimentTrial {
+  trialId: string
+  variant: string
+  seed: number
+  fold: number | null
+  status: string
+  trainSubjects: string[]
+  validationSubjects: string[]
+  testSubjects: string[]
+  metrics: Record<string, number>
+  perSubject: Array<Record<string, unknown> & { subject: string; balancedAccuracy?: number; macroF1?: number }>
+  epochCount?: number | null
+  fileCount?: number | null
+  durationMs?: number | null
+  checkpointSha256?: string | null
+  ablatedChannels?: string[]
+  error?: string | null
+}
+
+export interface PyTorchExperimentReport {
+  id: string
+  kind: PyTorchExperimentKind
+  modelId: string
+  modelName: string
+  version: string
+  sourceSha256: string
+  entryClass?: string | null
+  datasetId: string
+  datasetVersion: string
+  config: PyTorchWorkbenchConfig
+  seeds: number[]
+  folds?: number | null
+  ablationChannels?: string[] | null
+  sweep?: { parameter: string; baselineValue: number; values: number[]; variants: Array<{ variant: string; value: number }> } | null
+  sweepParameter?: string | null
+  sweepValues?: number[] | null
+  notes?: string | null
+  status: string
+  trialPlanCount: number
+  trials: PyTorchExperimentTrial[]
+  summary?: PyTorchExperimentSummary | null
+  error?: string | null
+  experimentSha256?: string | null
+  createdAt: string
+  startedAt?: string | null
+  finishedAt?: string | null
+}
+
+export interface PyTorchExperimentSubmitInput {
+  jobId?: string
+  modelId?: string
+  version?: string
+  source?: string
+  entryClass?: string
+  notes?: string
+  config?: PyTorchWorkbenchConfig
+  kind: PyTorchExperimentKind
+  seeds?: number[]
+  folds?: number
+  ablationChannels?: string[]
+  sweepParameter?: string
+  sweepValues?: number[]
+}
+
+export type PyTorchLifecycleStatus = 'candidate' | 'reviewed' | 'promoted' | 'retired'
+
+export interface PyTorchLifecycleHistoryEntry {
+  revision: number
+  from_status: string | null
+  status: PyTorchLifecycleStatus | string
+  actor: string
+  reason: string
+  timestamp: string
+  gate_status?: string | null
+}
+
+export interface PyTorchModelLifecycleVersion {
+  schema_version: number
+  lifecycle_version: string
+  model_version_id: string
+  revision: number
+  status: PyTorchLifecycleStatus | string
+  human_review_status?: string
+  model_id: string
+  version: string
+  training_job_id: string
+  evaluation_id: string
+  source_sha256?: string | null
+  checkpoint_sha256?: string | null
+  contract_sha256?: string | null
+  stats_sha256?: string | null
+  dataset?: Record<string, unknown> | null
+  split?: Record<string, unknown> | null
+  metrics?: Record<string, unknown> | null
+  gate_report_id?: string | null
+  gate_report_sha256?: string | null
+  gate_status?: string | null
+  model_card_sha256?: string | null
+  lineage?: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  history: PyTorchLifecycleHistoryEntry[]
+  non_clinical_disclaimer?: string
+  research_only?: boolean
+  snapshot_sha256?: string
+}
+
+export interface PyTorchLifecycleCreateInput {
+  jobId: string
+  evaluationId: string
+  gateReportId?: string
+  intendedUse: string
+  limitations?: string[]
+  authors?: string[]
+  actor?: string
+  reason?: string
+}
+
+export interface PyTorchLifecycleTransitionInput {
+  toStatus: PyTorchLifecycleStatus
+  actor: string
+  reason: string
+  timestamp?: string
+}
+
+export interface PyTorchAutomationGatePolicy {
+  minBalancedAccuracy?: number
+  requireBaselineWin?: boolean
+  minMaskedBalancedAccuracy?: number
+  maxNoiseBalancedAccuracy?: number
+  atol?: number
+  maxP99LatencyMs?: number
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationGateCheck {
+  check_id: string
+  id?: string
+  status: 'passed' | 'failed' | 'not_executed' | string
+  reason?: string | null
+  observed?: Record<string, unknown>
+}
+
+export interface PyTorchAutomationGateOverall {
+  status: string
+  passed?: boolean
+  checkCount?: number
+  passedCount?: number
+  failedCount?: number
+  notExecutedCount?: number
+}
+
+export interface PyTorchAutomationGate {
+  policy?: PyTorchAutomationGatePolicy
+  checks: PyTorchAutomationGateCheck[]
+  overall: PyTorchAutomationGateOverall
+  gateReportSha256?: string
+  policyOverridden?: boolean
+  [key: string]: unknown
+}
+
+export interface PyTorchHpoTrial {
+  trialId?: string
+  jobId?: string | null
+  params?: Record<string, unknown>
+  stages?: Array<Record<string, unknown>>
+  status?: string
+  objective?: number | null
+  rank?: number | null
+  reason?: string | null
+  [key: string]: unknown
+}
+
+export interface PyTorchHpoStudy {
+  studyId: string
+  jobId?: string
+  status?: string
+  baseConfig?: PyTorchWorkbenchConfig
+  parameterSpace?: Record<string, unknown>
+  maxTrials?: number
+  stages?: number
+  epochsPerStage?: number[]
+  trials: PyTorchHpoTrial[]
+  bestTrial?: PyTorchHpoTrial | null
+  createdAt?: string
+  finishedAt?: string
+  researchOnly?: boolean
+  formalA1Gate?: string
+  thresholdPolicy?: string
+  externalValidation?: string
+  nonClinicalDisclaimer?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchSubjectSummary {
+  subjectCount?: number
+  mean?: number | null
+  std?: number | null
+  p10?: number | null
+  min?: number | null
+  max?: number | null
+  worstSubject?: string | null
+  worstBalancedAccuracy?: number | null
+  [key: string]: unknown
+}
+
+export interface PyTorchBaselineLadderEntry {
+  name: string
+  available?: boolean
+  reason?: string | null
+  metrics?: Record<string, unknown> | null
+  [key: string]: unknown
+}
+
+export interface PyTorchBaselineLadder {
+  entries?: PyTorchBaselineLadderEntry[]
+  comparisons?: Record<string, unknown>
+  fitSplit?: string
+  reason?: string | null
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationEvaluationReport {
+  id: string
+  evaluationId?: string
+  jobId: string
+  modelId?: string | null
+  modelName?: string
+  version?: string
+  datasetId?: string
+  datasetVersion?: string
+  evaluationSplit?: string
+  split?: string
+  status?: string
+  balancedAccuracy?: number | null
+  accuracy?: number | null
+  macroF1?: number | null
+  cohenKappa?: number | null
+  logLoss?: number | null
+  aurocMacro?: number | null
+  auprcMacro?: number | null
+  ece?: number | null
+  brierScore?: number | null
+  perSubject?: Array<Record<string, unknown>>
+  subjectSummary?: PyTorchSubjectSummary
+  baselineLadder?: PyTorchBaselineLadder
+  pressureTests?: Record<string, unknown>
+  onnx?: Record<string, unknown>
+  dataQuality?: Record<string, unknown>
+  gate: PyTorchAutomationGate
+  gateStatus?: string
+  gatePolicy?: PyTorchAutomationGatePolicy
+  gatePolicyOverridden?: boolean
+  gateReportSha256?: string
+  reportSha256?: string
+  artifact?: Record<string, unknown>
+  createdAt?: string
+  finishedAt?: string
+  notes?: string | null
+  researchOnly?: boolean
+  formalA1Gate?: string
+  thresholdPolicy?: string
+  externalValidation?: string
+  nonClinicalDisclaimer?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationProvenanceSnapshot {
+  datasetId: string
+  version: string
+  manifestSha256: string
+  fileCount?: number
+  subjectCount?: number
+  subjects?: string[]
+  files?: Array<Record<string, unknown>>
+  createdAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationHoldoutLock {
+  datasetId?: string
+  version?: string
+  subjectIds: string[]
+  lockSha256?: string
+  provenanceSha256?: string
+  createdAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationQualityReport {
+  datasetId?: string
+  version?: string
+  channelQuality?: Record<string, unknown>
+  iqr?: Record<string, unknown>
+  iqrRemovedCount?: number
+  flatlineChannels?: string[]
+  thresholds?: Record<string, unknown>
+  reportSha256?: string
+  checkedAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchDeploymentRecord {
+  jobId?: string
+  evaluationId?: string
+  modelId?: string | null
+  modelName?: string
+  version?: string
+  onnxSha256?: string
+  contractSha256?: string
+  checkpointSha256?: string
+  balancedAccuracy?: number | null
+  macroF1?: number | null
+  promotedAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchDeploymentSummary {
+  champion?: PyTorchDeploymentRecord | null
+  active?: PyTorchDeploymentRecord | null
+  previous?: PyTorchDeploymentRecord | null
+  pendingReload?: boolean
+  reloadHistory?: Array<Record<string, unknown>>
+  updatedAt?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchPromotionRecord {
+  promotionId: string
+  evaluationId?: string
+  evaluationReportSha256?: string
+  jobId?: string
+  version?: string
+  autoReload?: boolean
+  reloadStatus?: string
+  promotionSha256?: string
+  championBefore?: Record<string, unknown> | null
+  reloadEvent?: Record<string, unknown> | null
+  [key: string]: unknown
+}
+
+export interface PyTorchRetrainTriggerReport {
+  jobId?: string
+  datasetId?: string
+  version?: string
+  triggered?: boolean
+  triggers?: string[]
+  newData?: Record<string, unknown>
+  dataDrift?: Record<string, unknown>
+  thresholds?: Record<string, unknown>
+  autoSubmit?: boolean
+  triggerJobId?: string | null
+  recommendation?: string
+  reportSha256?: string
+  checkedAt?: string
+  researchOnly?: boolean
+  formalA1Gate?: string
+  thresholdPolicy?: string
+  externalValidation?: string
+  nonClinicalDisclaimer?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationContext {
+  generatedAt: string
+  provenance: PyTorchAutomationProvenanceSnapshot[]
+  provenanceErrors?: string[]
+  holdouts: PyTorchAutomationHoldoutLock[]
+  holdoutLocks?: PyTorchAutomationHoldoutLock[]
+  quality: PyTorchAutomationQualityReport | null
+  hpoStudies: PyTorchHpoStudy[]
+  evaluations: PyTorchAutomationEvaluationReport[]
+  gateEvaluations?: PyTorchAutomationEvaluationReport[]
+  promotions: PyTorchPromotionRecord[]
+  champion: PyTorchDeploymentRecord | null
+  challenger: Record<string, unknown> | null
+  deployment: PyTorchDeploymentSummary | null
+  triggers: PyTorchRetrainTriggerReport | null
+  ledger: { valid?: boolean; eventCount?: number; headHash?: string; [key: string]: unknown } | null
+  gatePolicy: PyTorchAutomationGatePolicy
+  errors?: string[]
+  researchOnly?: boolean
+  formalA1Gate?: string
+  thresholdPolicy?: string
+  externalValidation?: string
+  nonClinicalDisclaimer?: string
+}
+
+export interface PyTorchAutomationProvenanceInput {
+  datasetId: string
+  version: string
+  holdoutSubjects?: string[]
+}
+
+export interface PyTorchAutomationProvenanceVerifyInput {
+  datasetId: string
+  version: string
+  manifestSha256?: string
+}
+
+export interface PyTorchAutomationProvenanceResult {
+  provenance: PyTorchAutomationProvenanceSnapshot
+  manifestSha256?: string
+  holdout?: PyTorchAutomationHoldoutLock | null
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationVerifyResult {
+  verified?: boolean
+  verification?: Record<string, unknown>
+  provenance?: Record<string, unknown>
+  manifestSha256?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationQualityInput {
+  jobId?: string
+  datasetId?: string
+  version?: string
+  subjects?: string[]
+  split?: string
+  maxFilesPerSubject?: number
+  maxEpochsPerRecording?: number
+  flatlineStdUv?: number
+  iqrK?: number
+}
+
+export interface PyTorchAutomationHpoInput {
+  jobId: string
+  parameterSpace?: Record<string, unknown>
+  maxTrials?: number
+  stages?: number
+  epochsPerStage?: number[]
+  epochs?: number
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationEvaluationInput {
+  jobId: string
+  datasetId?: string
+  version?: string
+  gatePolicy?: PyTorchAutomationGatePolicy
+  atol?: number
+  latencyWarmup?: number
+  latencyIterations?: number
+  maxEpochsPerRecording?: number
+  operator?: string
+  notes?: string
+  [key: string]: unknown
+}
+
+export interface PyTorchAutomationPromotionInput {
+  evaluationId: string
+  minImprovement?: number
+  autoReload?: boolean
+  operator?: string
+  notes?: string
+}
+
+export interface PyTorchAutomationReloadInput {
+  evaluationId?: string
+  operator?: string
+}
+
+export interface PyTorchAutomationTriggerInput {
+  jobId: string
+  driftThreshold?: number
+  driftChannelFraction?: number
+  autoSubmit?: boolean
+}
+
+export interface PyTorchPromotionResult {
+  promotion: PyTorchPromotionRecord
+  promotionId?: string
+  champion?: Record<string, unknown> | null
+  active?: Record<string, unknown> | null
+  previous?: Record<string, unknown> | null
+  deployment?: PyTorchDeploymentSummary
+  reload?: Record<string, unknown> | null
+  artifact?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export interface PyTorchDeploymentActionResult {
+  reload?: Record<string, unknown>
+  rollback?: Record<string, unknown>
+  deployment?: PyTorchDeploymentSummary
+  active?: Record<string, unknown> | null
+  champion?: Record<string, unknown> | null
+  previous?: Record<string, unknown> | null
+  [key: string]: unknown
+}
+
 export interface PyTorchWorkbenchContext {
   generatedAt: string
   backendConfigured: boolean
@@ -2033,6 +3328,52 @@ export interface PyTorchWorkbenchContext {
   jobs: PyTorchTrainingJob[]
   evaluations: PyTorchEvaluationReport[]
   comparison: PyTorchComparisonReport
+  gateReports?: PyTorchGateReport[]
+  gateReportsError?: string | null
+  workerRuntime?: 'local' | 'docker'
+  workerImageDigest?: string | null
+  experiments?: PyTorchExperimentReport[]
+  artifacts?: PyTorchArtifactRecord[]
+  artifactsError?: string | null
+  serviceDeployment?: PyTorchServiceDeploymentStatus | null
+  automation?: PyTorchAutomationContext | null
+  automationError?: string | null
+}
+
+export interface PyTorchInterpretabilityReport {
+  report_version: string
+  generated_at: string
+  report_sha256: string
+  model: {
+    model_id: string
+    version: string
+    checkpoint_sha256: string
+    contract_sha256: string
+  }
+  channel_names: string[]
+  positions_2d: number[][]
+  coordinate_sha256: string
+  research_disclaimer: string
+  read_only: boolean
+  topomap?: {
+    grid_x: number[]
+    grid_y: number[]
+    filters: Array<{
+      index: number
+      min: number
+      max: number
+      peak_channel: string
+      peak_value: number
+      values?: number[][]
+    }>
+    research_note: string
+  }
+  haufe?: {
+    patterns: number[][]
+    pattern_sha256: string
+    research_note: string
+  }
+  [key: string]: unknown
 }
 
 // ---------------------------------------------------------------------------
@@ -2161,6 +3502,7 @@ export interface MiaApi {
     detectPatterns(request: EegPatternSearchRequest): Promise<Result<EegPatternSearchResult>>
     cancelPatternSearch(searchId: string): Promise<Result<EegPatternCancelResult>>
     getFileFingerprint(fileId: string): Promise<Result<EegFileFingerprintResult>>
+    savePatternArtifact(request: EegPatternArtifactRequest): Promise<Result<EegPatternArtifactResult>>
     onStatusChanged(callback: (status: EngineStatus) => void): Unsubscribe
     onPatternEvent(callback: (event: EegPatternEvent) => void): Unsubscribe
   }
@@ -2176,15 +3518,76 @@ export interface MiaApi {
     analyzeSource(modelId: string, sourceSha256?: string): Promise<Result<PyTorchSourceAnalysis>>
     saveSource(input: PyTorchSaveSourceInput): Promise<Result<PyTorchSaveSourceResult>>
     workbenchContext(): Promise<Result<PyTorchWorkbenchContext>>
+    automationContext(): Promise<Result<PyTorchAutomationContext>>
+    recordAutomationProvenance(
+      input: PyTorchAutomationProvenanceInput
+    ): Promise<Result<PyTorchAutomationProvenanceResult>>
+    verifyAutomationProvenance(
+      input: PyTorchAutomationProvenanceVerifyInput
+    ): Promise<Result<PyTorchAutomationVerifyResult>>
+    checkAutomationQuality(
+      input: PyTorchAutomationQualityInput
+    ): Promise<Result<PyTorchAutomationQualityReport>>
+    runAutomationHpo(input: PyTorchAutomationHpoInput): Promise<Result<PyTorchHpoStudy>>
+    evaluateAutomation(
+      input: PyTorchAutomationEvaluationInput
+    ): Promise<Result<PyTorchAutomationEvaluationReport>>
+    promoteAutomation(input: PyTorchAutomationPromotionInput): Promise<Result<PyTorchPromotionResult>>
+    reloadAutomation(
+      input?: PyTorchAutomationReloadInput
+    ): Promise<Result<PyTorchDeploymentActionResult>>
+    rollbackAutomation(
+      input?: PyTorchAutomationReloadInput
+    ): Promise<Result<PyTorchDeploymentActionResult>>
+    checkAutomationTriggers(
+      input: PyTorchAutomationTriggerInput
+    ): Promise<Result<PyTorchRetrainTriggerReport>>
     submitTraining(input: PyTorchTrainingSubmitInput): Promise<Result<PyTorchTrainingJob>>
+    submitExperiment(input: PyTorchExperimentSubmitInput): Promise<Result<PyTorchExperimentReport>>
     listTrainingJobs(): Promise<Result<PyTorchTrainingJob[]>>
     evaluateModel(input: PyTorchEvaluationRequest): Promise<Result<PyTorchEvaluationReport>>
     listEvaluations(): Promise<Result<PyTorchEvaluationReport[]>>
     comparisonReport(): Promise<Result<PyTorchComparisonReport>>
+    interpretabilityForJob(jobId: string): Promise<Result<PyTorchInterpretabilityReport>>
+    modelTrustPolicy(): Promise<Result<PyTorchThresholdPolicy>>
+    confirmModelTrustPolicy(input: PyTorchThresholdConfirmInput): Promise<Result<PyTorchThresholdPolicy>>
+    modelCards(): Promise<Result<PyTorchModelCard[]>>
+    modelTrustAudit(limit?: number): Promise<Result<PyTorchTrustAuditEvent[]>>
+    modelLifecycleVersions(): Promise<Result<PyTorchModelLifecycleVersion[]>>
+    createModelLifecycleVersion(input: PyTorchLifecycleCreateInput): Promise<Result<PyTorchModelLifecycleVersion>>
+    transitionModelLifecycleVersion(
+      modelVersionId: string,
+      input: PyTorchLifecycleTransitionInput
+    ): Promise<Result<PyTorchModelLifecycleVersion>>
+    resumeTraining(jobId: string): Promise<Result<PyTorchTrainingJob>>
+    exportModel(
+      jobId: string,
+      input: { format: 'onnx' | 'torchscript'; atol?: number }
+    ): Promise<Result<PyTorchExportReport>>
+    benchmarkModel(
+      jobId: string,
+      input?: { iterations?: number; warmup?: number; batchSize?: number }
+    ): Promise<Result<PyTorchBenchmarkReport>>
+    adaptModel(jobId: string, input: PyTorchAdaptInput): Promise<Result<PyTorchAdaptReport>>
+    getLocalLlmConfig(): Promise<Result<PyTorchLocalLlmConfig>>
+    saveLocalLlmConfig(input: PyTorchLocalLlmConfigInput): Promise<Result<PyTorchLocalLlmConfig>>
+    explainBlock(
+      modelId: string,
+      blockId: string,
+      sourceSha256?: string
+    ): Promise<Result<PyTorchLocalLlmGuide>>
   }
   datasets: {
     list(): Promise<Result<DatasetSummary[]>>
     verify(input: DatasetVerifyInput): Promise<Result<DatasetGateDecision>>
+  }
+  externalValidation: {
+    pick(kind: 'input' | 'approval'): Promise<Result<ExternalValidationSelection | null>>
+    run(toleranceSec?: number): Promise<Result<ExternalValidationReport>>
+    reset(): Promise<Result<null>>
+  }
+  deployment: {
+    recordParquet(request: DeploymentParquetRecordRequest): Promise<Result<DeploymentParquetRecordResult>>
   }
   library: {
     catalog(): Promise<Result<LibraryCatalog>>
@@ -2220,7 +3623,14 @@ export interface MiaApi {
   openspec: {
     overview(): Promise<Result<OpenSpecOverview>>
     acceptanceOverview(): Promise<Result<OpenSpecAcceptanceOverview>>
+    acceptanceRecords(): Promise<Result<OpenSpecAcceptanceRecordsOverview>>
+    readAcceptanceRecord(
+      input: OpenSpecReadAcceptanceRecordInput
+    ): Promise<Result<OpenSpecAcceptanceRecordDetail>>
     readDocument(path: string): Promise<Result<OpenSpecDocument>>
+    readAcceptanceItem(
+      input: OpenSpecAcceptanceItemRequest
+    ): Promise<Result<OpenSpecAcceptanceItemContent>>
     toggleTask(input: OpenSpecTaskToggleInput): Promise<Result<OpenSpecTaskToggleResult>>
     setAllTasks(input: OpenSpecSetAllTasksInput): Promise<Result<OpenSpecTaskToggleResult>>
     preflightApply(change: string): Promise<Result<OpenSpecApplyPreflight>>
@@ -2232,6 +3642,12 @@ export interface MiaApi {
     setDocumentAcceptance(
       input: OpenSpecSetDocumentAcceptanceInput
     ): Promise<Result<OpenSpecSetDocumentAcceptanceResult>>
+    setAcceptanceItem(
+      input: OpenSpecSetAcceptanceItemInput
+    ): Promise<Result<OpenSpecSetAcceptanceItemResult>>
+    setAcceptanceItemNote(
+      input: OpenSpecSetAcceptanceItemNoteInput
+    ): Promise<Result<OpenSpecSetAcceptanceItemNoteResult>>
     onChanged(callback: (event: { changedAt: string }) => void): Unsubscribe
   }
   eegStream: {
@@ -2241,6 +3657,12 @@ export interface MiaApi {
     resume(): Promise<Result<EegStreamStatus>>
     stop(): Promise<Result<EegStreamStatus>>
     setSpeed(speed: number): Promise<Result<EegStreamStatus>>
+    dspCreate(request: DspCreateRequest): Promise<Result<DspSessionResult>>
+    dspChunk(request: DspChunkRequest): Promise<Result<DspPacketResult>>
+    dspDelete(dspSessionId: string): Promise<Result<DspDeleteResult>>
+    inferenceCreateFromJob(input: EegStreamInferenceCreateInput): Promise<Result<EegStreamInferenceSession>>
+    inferenceChunk(request: EegStreamInferenceChunkRequest): Promise<Result<EegStreamInferenceChunkResult>>
+    inferenceDelete(inferenceSessionId: string): Promise<Result<EegStreamInferenceDeleteResult>>
     onChunk(callback: (chunk: EegStreamChunkEvent) => void): Unsubscribe
     onStatus(callback: (status: EegStreamStatus) => void): Unsubscribe
   }
@@ -2257,6 +3679,8 @@ export interface MiaApi {
     getRun(runId: string): Promise<Result<AnalysisRunDetail>>
     loadResult(runId: string): Promise<Result<AnalysisLoadedResult>>
     exportResult(runId: string, kind: 'fif' | 'manifest'): Promise<Result<AnalysisExportResult>>
+    saveReport(input: AnalysisSaveReportInput): Promise<Result<AnalysisSaveReportResult>>
+    runFoundationTool(request: AnalysisFoundationRequest): Promise<Result<AnalysisFoundationToolResult>>
     onJobEvent(callback: (event: AnalysisJobEvent) => void): Unsubscribe
   }
   clipboard: {

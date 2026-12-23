@@ -98,6 +98,51 @@ describe('SourceRegistryService', () => {
     expect(service.evaluatePolicy('openneuro/openneuro-public', 'search').allowed).toBe(true)
   })
 
+  it('enables credentialed downloads only with explicit opt-in and env credential, and never persists secret', () => {
+    const disabled = new SourceRegistryService(workspace, dataRoot, {
+      env: { MIA_PHYSIONET_CREDENTIAL: 'secret-token-123' }
+    })
+    expect(disabled.overview().sources.find((source) => source.sourceId === 'physionet-credentialed')?.enabled).toBe(false)
+    expect(disabled.evaluatePolicy('physionet/physionet-credentialed', 'download')).toMatchObject({
+      allowed: false,
+      reasons: ['SOURCE_DISABLED']
+    })
+
+    const enabled = new SourceRegistryService(workspace, dataRoot, {
+      env: {
+        MIA_PHYSIONET_CREDENTIAL: 'secret-token-123',
+        MIA_ALLOW_CREDENTIALED_DOWNLOADS: '1'
+      }
+    })
+    const overview = enabled.overview()
+    const credentialed = overview.sources.find((source) => source.sourceId === 'physionet-credentialed')
+    expect(credentialed?.enabled).toBe(true)
+    expect(credentialed?.credentialConfigured).toBe(true)
+    expect(JSON.stringify(overview)).not.toContain('secret-token-123')
+    expect(enabled.evaluatePolicy('physionet/physionet-credentialed', 'download')).toEqual({
+      sourceKey: 'physionet/physionet-credentialed',
+      operation: 'download',
+      allowed: true,
+      reasons: []
+    })
+    expect(
+      enabled.authorizationHeadersForUrl(
+        'physionet/physionet-credentialed',
+        'https://physionet.org/files/eegmmidb/1.0.0/S001/S001R04.edf'
+      )
+    ).toEqual({ Authorization: 'Bearer secret-token-123' })
+    expect(
+      enabled.authorizationHeadersForUrl(
+        'physionet/physionet-credentialed',
+        'https://evil.example/files/eegmmidb.edf'
+      )
+    ).toEqual({})
+    expect(enabled.evaluatePolicy('physionet/physionet-credentialed', 'download', { credentialAvailable: false })).toMatchObject({
+      allowed: false,
+      reasons: ['CREDENTIAL_REQUIRED']
+    })
+  })
+
   it('persists health check results and records source activity', async () => {
     const calls: string[] = []
     const service = new SourceRegistryService(workspace, dataRoot, {

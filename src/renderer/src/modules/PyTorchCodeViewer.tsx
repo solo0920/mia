@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fontStyleToCss, highlightSource } from '../../../shared/code-theme'
 import type { PyTorchCodeBlock } from '../../../shared/types'
-import { getMia } from '../lib/mia'
+import { formatDateTime, getMia } from '../lib/mia'
 import { activePyTorchTheme, usePyTorchStore } from '../store/pytorch-store'
 import { useAppStore } from '../store/app-store'
 import { formatRecordDate } from '../lib/pytorch-format'
@@ -53,6 +53,23 @@ function BlockTooltipContent({ block }: { block: PyTorchCodeBlock }): React.JSX.
           <span className="pytorch-tooltip-value">{block.watches.join(' ')}</span>
         </div>
       ) : null}
+      {block.docs && block.docs.length > 0 ? (
+        <div className="pytorch-tooltip-row" aria-label="PyTorch 官方文件連結">
+          <span className="pytorch-tooltip-label">官方文件</span>
+          <span className="pytorch-tooltip-value">
+            <ul className="pytorch-doc-link-list">
+              {block.docs.map((doc) => (
+                <li key={doc.name} className="small">
+                  <span>{doc.name}</span>{' '}
+                  <span className="mono small break-all" data-doc-url={doc.url}>
+                    {doc.url}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </span>
+        </div>
+      ) : null}
       <p className="pytorch-tooltip-hint">雙擊此區塊可進入編輯模式</p>
     </>
   )
@@ -74,9 +91,15 @@ export function PyTorchCodeViewer(): React.JSX.Element {
   const themeId = usePyTorchStore((s) => s.themeId)
   const importedTheme = usePyTorchStore((s) => s.importedTheme)
   const theme = activePyTorchTheme({ themeId, importedTheme })
+  const explainBlock = usePyTorchStore((s) => s.explainBlock)
+  const llmGuide = usePyTorchStore((s) => s.llmGuide)
+  const llmGuideLoading = usePyTorchStore((s) => s.llmGuideLoading)
+  const llmGuideError = usePyTorchStore((s) => s.llmGuideError)
+  const clearLlmGuide = usePyTorchStore((s) => s.clearLlmGuide)
 
   const [tooltip, setTooltip] = useState<TooltipAnchor | null>(null)
   const [hoverBlockId, setHoverBlockId] = useState<string | null>(null)
+  const [lastBlockId, setLastBlockId] = useState<string | null>(null)
 
   const model = overview?.models.find((item) => item.id === selectedModelId) ?? null
   const record = model?.records.find((item) => item.id === selectedRecordId) ?? null
@@ -92,6 +115,8 @@ export function PyTorchCodeViewer(): React.JSX.Element {
   const activeTooltipBlock = tooltip ? blockMap.get(tooltip.blockId) ?? null : null
   const tooltipId = tooltip ? `pytorch-block-tooltip-${tooltip.blockId}` : undefined
 
+  const llmTargetBlockId = hoverBlockId ?? lastBlockId ?? analysis?.blocks[0]?.id ?? null
+  const llmTargetBlock = llmTargetBlockId ? blockMap.get(llmTargetBlockId) ?? null : null
   const tooltipOpen = tooltip !== null
   useEffect(() => {
     if (!tooltipOpen) return
@@ -140,6 +165,7 @@ export function PyTorchCodeViewer(): React.JSX.Element {
     if (!anchor) return
     setTooltip(anchor)
     setHoverBlockId(blockId)
+    setLastBlockId(blockId)
   }
 
   const moveTooltip = (blockId: string, element: HTMLElement, cursorX: number): void => {
@@ -244,6 +270,18 @@ export function PyTorchCodeViewer(): React.JSX.Element {
           <button type="button" className="btn btn-small btn-primary" onClick={() => enterEdit()}>
             編輯原始碼
           </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!llmTargetBlockId || llmGuideLoading}
+            onClick={() => {
+              if (selectedModelId && llmTargetBlockId) {
+                void explainBlock(selectedModelId, llmTargetBlockId, source.sha256)
+              }
+            }}
+          >
+            {llmGuideLoading ? '本機 LLM 導讀中…' : '本機 LLM 導讀'}
+          </button>
           <button type="button" className="btn btn-small" onClick={() => void copySource()}>
             複製原始碼
           </button>
@@ -283,6 +321,37 @@ export function PyTorchCodeViewer(): React.JSX.Element {
             </span>
           ))}
         </div>
+      ) : null}
+
+      <div className="pytorch-llm-guide-bar" aria-label="本機 LLM 導讀">
+        <span className="muted small">
+          導讀區塊：{llmTargetBlock ? `${llmTargetBlock.title}（${llmTargetBlock.kind}，L${llmTargetBlock.lineStart}–L${llmTargetBlock.lineEnd}）` : '尚未選取（滑鼠移入或鍵盤聚焦程式碼行）'}
+        </span>
+        {llmGuide ? (
+          <button type="button" className="btn btn-small" onClick={() => clearLlmGuide()}>
+            清除 AI 導讀
+          </button>
+        ) : null}
+      </div>
+      {llmGuideError ? (
+        <div className="error-box pytorch-llm-error" role="alert">
+          {llmGuideError}
+        </div>
+      ) : null}
+      {llmGuide ? (
+        <section className="pytorch-llm-guide" aria-label="本機 LLM 導讀結果">
+          <div className="pytorch-llm-guide-head">
+            <span className="pytorch-badge api">AI 生成（本機 LLM）</span>
+            <span className="muted small">
+              模型 {llmGuide.model} · 區塊 {llmGuide.blockTitle}
+              {llmGuide.cached ? ' · 快取命中' : ''} · {formatDateTime(llmGuide.generatedAt)}
+            </span>
+          </div>
+          <p className="pytorch-llm-guide-text">{llmGuide.guide}</p>
+          <p className="muted small" role="note">
+            {llmGuide.disclaimer}
+          </p>
+        </section>
       ) : null}
 
       <div

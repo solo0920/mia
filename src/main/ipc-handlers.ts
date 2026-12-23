@@ -1,7 +1,16 @@
 import { IPC } from '../shared/channels'
-import { validateStreamSpeed } from '../shared/streaming'
+import {
+  validateDspChunkRequest,
+  validateDspCreateRequest,
+  validateInferenceChunkRequest,
+  validateInferenceCreateInput,
+  validateStreamSpeed
+} from '../shared/streaming'
 import { fail, ok, toAppError, validationFail } from '../shared/errors'
-import { isSafeAnalysisSegment } from '../shared/analysis'
+import {
+  isSafeAnalysisSegment,
+  validateAnalysisFoundationRequest
+} from '../shared/analysis'
 import type {
   AppInfo,
   AppLocations,
@@ -23,6 +32,7 @@ import {
   validateDicomRenderRequest,
   validateDicomWaveformEnvelopeRequest,
   validateEegFileId,
+  validateEegPatternArtifactRequest,
   validateEegPatternSearchId,
   validateEegPatternSearchRequest,
   validateEegSignalRequest,
@@ -72,6 +82,7 @@ export interface IpcHandlerDeps {
   pickDicomFiles: () => Promise<string[] | null>
   pickDicomFolder: () => Promise<string | null>
   pickEegFile: () => Promise<string | null>
+  pickValidationFile?: (kind: 'input' | 'approval') => Promise<string | null>
   clipboardWriteText: (text: string) => void
   streamService?: EegStreamService
   analysisService?: AnalysisService
@@ -189,6 +200,11 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
     return deps.streamService
   }
 
+  const validationSelection: { input: string | null; approval: string | null } = {
+    input: null,
+    approval: null
+  }
+
   const handlers: Record<string, IpcHandler> = {
     [IPC.eegStreamGetStatus]: safe(async () => ok(requireStreamService().getStatus())),
     [IPC.eegStreamStart]: safe(async () => ok(await requireStreamService().start())),
@@ -202,6 +218,58 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       }
       return ok(await requireStreamService().setSpeed(valid.value))
     }),
+    [IPC.eegStreamDspCreate]: safe(async (rawRequest) => {
+      const valid = validateDspCreateRequest(rawRequest)
+      if (!valid.ok) return validationFail([{ field: '', message: valid.error }])
+      return ok(await requireStreamService().createDspSession(valid.value))
+    }),
+    [IPC.eegStreamDspChunk]: safe(async (rawRequest) => {
+      const valid = validateDspChunkRequest(rawRequest)
+      if (!valid.ok) return validationFail([{ field: '', message: valid.error }])
+      return ok(await requireStreamService().processDspChunk(valid.value))
+    }),
+    [IPC.eegStreamDspDelete]: safe(async (rawId) => {
+      if (typeof rawId !== 'string' || !/^dsp-[a-f0-9]{1,32}$/.test(rawId)) {
+        return validationFail([{ field: 'dspSessionId', message: 'dspSessionId 無效' }])
+      }
+      return ok(await requireStreamService().deleteDspSession(rawId))
+    }),
+    [IPC.eegStreamInferenceCreateFromJob]: safe(async (rawInput) => {
+      const valid = validateInferenceCreateInput(rawInput)
+      if (!valid.ok) return validationFail([{ field: '', message: valid.error }])
+      const bundle = await requirePyTorchService(deps).getInferenceBundle(valid.value.jobId)
+      const modelBase64 = bundle.base64
+      const contract = bundle.contract
+      if (typeof modelBase64 !== 'string' || !isRecord(contract)) {
+        return fail('INVALID_RESPONSE', '後端推論模型 bundle 不完整')
+      }
+      const normalizationStats = isRecord(bundle.normalizationStats) ? bundle.normalizationStats : undefined
+      const classNames = Array.isArray(bundle.classNames)
+        ? bundle.classNames.filter((item): item is string => typeof item === 'string')
+        : undefined
+      return ok(
+        await requireStreamService().createInferenceSession({
+          modelBase64,
+          contract,
+          ...(normalizationStats ? { normalizationStats } : {}),
+          ...(classNames ? { classNames } : {}),
+          labelSource: valid.value.labelSource,
+          ...(valid.value.historySize !== undefined ? { historySize: valid.value.historySize } : {})
+        })
+      )
+    }),
+    [IPC.eegStreamInferenceChunk]: safe(async (rawRequest) => {
+      const valid = validateInferenceChunkRequest(rawRequest)
+      if (!valid.ok) return validationFail([{ field: '', message: valid.error }])
+      return ok(await requireStreamService().processInferenceChunk(valid.value))
+    }),
+    [IPC.eegStreamInferenceDelete]: safe(async (rawId) => {
+      if (typeof rawId !== 'string' || !/^inf-[a-f0-9]{1,32}$/.test(rawId)) {
+        return validationFail([{ field: 'inferenceSessionId', message: 'inferenceSessionId 無效' }])
+      }
+      return ok(await requireStreamService().deleteInferenceSession(rawId))
+    }),
+
     // -- EEG Analysis Foundation -------------------------------------------
     [IPC.eegAnalysisGetRuntimeStatus]: safeAnalysis(async (rawForce) => {
       if (rawForce !== undefined && typeof rawForce !== 'boolean') {
@@ -285,6 +353,84 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       }
       return ok(await requireAnalysisService(deps).exportResult(rawRunId, rawKind))
     }),
+    [IPC.eegAnalysisSaveReport]: safeAnalysis(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '匯出報告參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const suggestedName = readString(rawInput.suggestedName, 'suggestedName', '檔名', errors, { maxLength: 200 })
+      if (suggestedName && (suggestedName.includes('..') || /[\\/]/.test(suggestedName))) {
+        errors.push({ field: 'suggestedName', message: '檔名不可含路徑' })
+      }
+      if (rawInput.mimeType !== undefined && (typeof rawInput.mimeType !== 'string' || rawInput.mimeType.length > 128)) {
+        errors.push({ field: 'mimeType', message: 'mimeType 無效' })
+      }
+      const hasText = typeof rawInput.contentText === 'string'
+      const hasBase64 = typeof rawInput.contentBase64 === 'string'
+      if (!hasText && !hasBase64) {
+        errors.push({ field: 'content', message: '需要 contentText 或 contentBase64' })
+      } else if (hasText && hasBase64) {
+        errors.push({ field: 'content', message: 'contentText 與 contentBase64 不可同時提供' })
+      } else if (hasText && (rawInput.contentText as string).length > 20 * 1024 * 1024) {
+        errors.push({ field: 'contentText', message: '匯出內容過大' })
+      } else if (hasBase64 && (rawInput.contentBase64 as string).length > 28 * 1024 * 1024) {
+        errors.push({ field: 'contentBase64', message: '匯出內容過大' })
+      }
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await requireAnalysisService(deps).saveReport({
+          suggestedName,
+          ...(typeof rawInput.mimeType === 'string' ? { mimeType: rawInput.mimeType } : {}),
+          ...(hasText ? { contentText: rawInput.contentText as string } : {}),
+          ...(hasBase64 ? { contentBase64: rawInput.contentBase64 as string } : {})
+        })
+      )
+    }),
+    [IPC.eegAnalysisRunFoundationTool]: safeAnalysis(async (rawRequest) => {
+      const validation = validateAnalysisFoundationRequest(rawRequest)
+      if (!validation.ok) {
+        return validationFail(validation.errors.map((error) => ({ field: error.field, message: error.message })))
+      }
+      return ok(await requireAnalysisService(deps).runFoundation(validation.value))
+    }),
+    [IPC.externalValidationPick]: safe(async (rawKind) => {
+      if (rawKind !== 'input' && rawKind !== 'approval') {
+        return validationFail([{ field: 'kind', message: 'kind 必須是 input 或 approval' }])
+      }
+      if (!deps.pickValidationFile) return fail('DIALOG_UNAVAILABLE', '目前環境不支援選擇外部驗證檔案')
+      const selected = await deps.pickValidationFile(rawKind)
+      if (!selected) return ok(null)
+      validationSelection[rawKind] = selected
+      const name = selected.split(/[\\/]/).filter(Boolean).pop() ?? selected
+      return ok({ kind: rawKind, name })
+    }),
+    [IPC.externalValidationRun]: safeAnalysis(async (rawTolerance) => {
+      if (!validationSelection.input || !validationSelection.approval) {
+        return fail('VALIDATION_FILES_REQUIRED', '請先選擇外部驗證輸入 JSON 與授權紀錄 JSON')
+      }
+      const tolerance =
+        rawTolerance === undefined || rawTolerance === null ? 0.5 : rawTolerance
+      if (
+        typeof tolerance !== 'number' ||
+        !Number.isFinite(tolerance) ||
+        tolerance < 0.01 ||
+        tolerance > 60
+      ) {
+        return validationFail([{ field: 'toleranceSec', message: 'toleranceSec 必須介於 0.01–60' }])
+      }
+      return ok(
+        await requireAnalysisService(deps).runExternalValidation(
+          validationSelection.input,
+          validationSelection.approval,
+          tolerance
+        )
+      )
+    }),
+    [IPC.externalValidationReset]: safe(async () => {
+      validationSelection.input = null
+      validationSelection.approval = null
+      return ok(null)
+    }),
 
     [IPC.appInfo]: safe(() => ok(deps.getAppInfo())),
     [IPC.appGetLocations]: safe(() => ok(deps.getLocations())),
@@ -302,6 +448,20 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
     [IPC.openspecAcceptanceOverview]: safe(async () =>
       ok(await deps.openspecService.acceptanceOverview())
     ),
+    [IPC.openspecAcceptanceRecords]: safe(async () =>
+      ok(await deps.openspecService.acceptanceRecords())
+    ),
+    [IPC.openspecReadAcceptanceRecord]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '驗收記錄查詢參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const change = readString(rawInput.change, 'change', 'change 名稱', errors, {
+        maxLength: 256
+      })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(await deps.openspecService.readAcceptanceRecord({ change }))
+    }),
     [IPC.openspecSetDocumentAcceptance]: safe(async (rawInput) => {
       if (!isRecord(rawInput)) {
         return validationFail([{ field: '', message: '驗收參數必須是物件' }])
@@ -327,11 +487,85 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
         })
       )
     }),
+    [IPC.openspecSetAcceptanceItem]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '驗收項目參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const change = readString(rawInput.change, 'change', 'change 名稱', errors, {
+        maxLength: 256
+      })
+      const itemPath = readString(rawInput.path, 'path', '檔案路徑', errors, {
+        maxLength: 512
+      })
+      const index = rawInput.index
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+        errors.push({ field: 'index', message: 'index 必須是非負整數' })
+      }
+      if (typeof rawInput.accepted !== 'boolean') {
+        errors.push({ field: 'accepted', message: 'accepted 必須是布林值' })
+      }
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await deps.openspecService.setAcceptanceItem({
+          change,
+          index: index as number,
+          path: itemPath,
+          accepted: rawInput.accepted as boolean
+        })
+      )
+    }),
+    [IPC.openspecSetAcceptanceItemNote]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '驗收註記參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const change = readString(rawInput.change, 'change', 'change 名稱', errors, {
+        maxLength: 256
+      })
+      const itemPath = readString(rawInput.path, 'path', '檔案路徑', errors, {
+        maxLength: 512
+      })
+      const index = rawInput.index
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+        errors.push({ field: 'index', message: 'index 必須是非負整數' })
+      }
+      if (typeof rawInput.note !== 'string') {
+        errors.push({ field: 'note', message: 'note 必須是字串' })
+      } else if (rawInput.note.length > 4000) {
+        errors.push({ field: 'note', message: '註記過長（最多 4000 字元）' })
+      }
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await deps.openspecService.setAcceptanceItemNote({
+          change,
+          index: index as number,
+          path: itemPath,
+          note: rawInput.note as string
+        })
+      )
+    }),
     [IPC.openspecReadDocument]: safe(async (rawPath) => {
       const errors: FieldError[] = []
       const docPath = readString(rawPath, 'path', '文件路徑', errors, { maxLength: 1024 })
       if (errors.length > 0) return validationFail(errors)
       return ok(await deps.openspecService.readDocument(docPath))
+    }),
+    [IPC.openspecReadAcceptanceItem]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '驗收項目參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const change = readString(rawInput.change, 'change', 'change 名稱', errors, {
+        maxLength: 256
+      })
+      const itemPath = readString(rawInput.path, 'path', '檔案路徑', errors, {
+        maxLength: 512
+      })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await deps.openspecService.readAcceptanceItem({ change, path: itemPath })
+      )
     }),
     [IPC.openspecToggleTask]: safe(async (rawInput) => {
       if (!isRecord(rawInput)) return validationFail([{ field: '', message: '任務切換參數必須是物件' }])
@@ -687,6 +921,11 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       if (!validation.ok) return validationFail(validation.errors)
       return ok(await deps.eegService.getFileFingerprint(validation.value))
     }),
+    [IPC.eegPatternArtifact]: safe(async (rawRequest) => {
+      const validation = validateEegPatternArtifactRequest(rawRequest)
+      if (!validation.ok) return validationFail(validation.errors)
+      return ok(await deps.eegService.savePatternArtifact(validation.value))
+    }),
 
     // -- PyTorch model workbench --------------------------------------------
     [IPC.pytorchOverview]: safe(async (...args) => {
@@ -718,11 +957,114 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       return ok(requirePyTorchService(deps).saveSource(rawInput as unknown as Parameters<PyTorchService['saveSource']>[0]))
     }),
     [IPC.pytorchWorkbenchContext]: safe(async () => ok(await requirePyTorchService(deps).getWorkbenchContext())),
+    [IPC.pytorchAutomationContext]: safe(async () =>
+      ok(await requirePyTorchService(deps).automationContext())
+    ),
+    [IPC.pytorchAutomationRecordProvenance]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: 'provenance 參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).recordAutomationProvenance(
+          rawInput as unknown as Parameters<PyTorchService['recordAutomationProvenance']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationVerifyProvenance]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: 'provenance 驗證參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).verifyAutomationProvenance(
+          rawInput as unknown as Parameters<PyTorchService['verifyAutomationProvenance']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationQuality]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '品質檢查參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).checkAutomationQuality(
+          rawInput as unknown as Parameters<PyTorchService['checkAutomationQuality']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationRunHpo]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: 'HPO 參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).runAutomationHpo(
+          rawInput as unknown as Parameters<PyTorchService['runAutomationHpo']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationEvaluate]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '自動化評測參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).evaluateAutomation(
+          rawInput as unknown as Parameters<PyTorchService['evaluateAutomation']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationPromote]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '晉升參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).promoteAutomation(
+          rawInput as unknown as Parameters<PyTorchService['promoteAutomation']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationReload]: safe(async (rawInput) => {
+      if (rawInput !== undefined && !isRecord(rawInput)) {
+        return validationFail([{ field: '', message: 'reload 參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).reloadAutomation(
+          rawInput as unknown as Parameters<PyTorchService['reloadAutomation']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationRollback]: safe(async (rawInput) => {
+      if (rawInput !== undefined && !isRecord(rawInput)) {
+        return validationFail([{ field: '', message: 'rollback 參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).rollbackAutomation(
+          rawInput as unknown as Parameters<PyTorchService['rollbackAutomation']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchAutomationCheckTriggers]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '重訓觸發參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).checkAutomationTriggers(
+          rawInput as unknown as Parameters<PyTorchService['checkAutomationTriggers']>[0]
+        )
+      )
+    }),
     [IPC.pytorchSubmitTraining]: safe(async (rawInput) => {
       if (!isRecord(rawInput)) {
         return validationFail([{ field: '', message: '訓練參數必須是物件' }])
       }
       return ok(await requirePyTorchService(deps).submitTraining(rawInput as unknown as Parameters<PyTorchService['submitTraining']>[0]))
+    }),
+    [IPC.pytorchSubmitExperiment]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '實驗參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).submitExperiment(
+          rawInput as unknown as Parameters<PyTorchService['submitExperiment']>[0]
+        )
+      )
     }),
     [IPC.pytorchListTrainingJobs]: safe(async () => ok(await requirePyTorchService(deps).listTrainingJobs())),
     [IPC.pytorchEvaluateModel]: safe(async (rawInput) => {
@@ -733,12 +1075,231 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
     }),
     [IPC.pytorchListEvaluations]: safe(async () => ok(await requirePyTorchService(deps).listEvaluations())),
     [IPC.pytorchComparisonReport]: safe(async () => ok(await requirePyTorchService(deps).comparisonReport())),
+    [IPC.pytorchInterpretability]: safe(async (rawJobId) => {
+      if (typeof rawJobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 格式無效' }])
+      }
+      return ok(await requirePyTorchService(deps).interpretabilityForJob(rawJobId))
+    }),
+    [IPC.pytorchModelTrustPolicy]: safe(async () =>
+      ok(await requirePyTorchService(deps).getModelTrustPolicy())
+    ),
+    [IPC.pytorchConfirmModelTrustPolicy]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '門檻確認參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const baselineModelId = readString(
+        rawInput.baselineModelId,
+        'baselineModelId',
+        '基準模型 id',
+        errors,
+        { maxLength: 256 }
+      )
+      const baselineEvidenceSha256 = readString(
+        rawInput.baselineEvidenceSha256,
+        'baselineEvidenceSha256',
+        'baseline evidence SHA-256',
+        errors,
+        { maxLength: 64 }
+      )
+      if (!/^[0-9a-f]{64}$/.test(baselineEvidenceSha256)) {
+        errors.push({
+          field: 'baselineEvidenceSha256',
+          message: 'baselineEvidenceSha256 必須是 64 位 hex'
+        })
+      }
+      const confirmedBy = readString(rawInput.confirmedBy, 'confirmedBy', '確認人', errors, {
+        maxLength: 256
+      })
+      const confirmedAt = readString(rawInput.confirmedAt, 'confirmedAt', '確認時間', errors, {
+        maxLength: 128
+      })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await requirePyTorchService(deps).confirmModelTrustPolicy({
+          baselineModelId,
+          baselineEvidenceSha256,
+          confirmedBy,
+          confirmedAt
+        })
+      )
+    }),
+    [IPC.pytorchModelCards]: safe(async () =>
+      ok(await requirePyTorchService(deps).listModelCards())
+    ),
+    [IPC.pytorchModelTrustAudit]: safe(async (rawLimit) => {
+      if (
+        rawLimit !== undefined &&
+        (typeof rawLimit !== 'number' || !Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 200)
+      ) {
+        return validationFail([{ field: 'limit', message: 'limit 必須是 1–200 整數' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).listModelTrustAudit(rawLimit === undefined ? 20 : rawLimit)
+      )
+    }),
+    [IPC.pytorchModelLifecycleVersions]: safe(async () =>
+      ok(await requirePyTorchService(deps).listModelLifecycleVersions())
+    ),
+    [IPC.pytorchCreateModelLifecycleVersion]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '模型版本參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).createModelLifecycleVersion(
+          rawInput as unknown as Parameters<PyTorchService['createModelLifecycleVersion']>[0]
+        )
+      )
+    }),
+    [IPC.pytorchTransitionModelLifecycleVersion]: safe(async (rawModelVersionId, rawInput) => {
+      if (
+        typeof rawModelVersionId !== 'string' ||
+        !/^PTMVER-[0-9]{4,}$/.test(rawModelVersionId)
+      ) {
+        return validationFail([{ field: 'modelVersionId', message: 'modelVersionId 無效' }])
+      }
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '生命週期轉換參數必須是物件' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).transitionModelLifecycleVersion(
+          rawModelVersionId,
+          rawInput as unknown as Parameters<PyTorchService['transitionModelLifecycleVersion']>[1]
+        )
+      )
+    }),
+
+    [IPC.pytorchResumeTraining]: safe(async (rawJobId) => {
+      if (typeof rawJobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      return ok(await requirePyTorchService(deps).resumeTraining(rawJobId))
+    }),
+    [IPC.pytorchExportModel]: safe(async (rawJobId, rawInput) => {
+      if (typeof rawJobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      if (!isRecord(rawInput)) return validationFail([{ field: '', message: '匯出參數必須是物件' }])
+      if (rawInput.format !== 'onnx' && rawInput.format !== 'torchscript') {
+        return validationFail([{ field: 'format', message: 'format 必須是 onnx 或 torchscript' }])
+      }
+      if (
+        rawInput.atol !== undefined &&
+        (typeof rawInput.atol !== 'number' || !Number.isFinite(rawInput.atol) || rawInput.atol <= 0 || rawInput.atol > 1)
+      ) {
+        return validationFail([{ field: 'atol', message: 'atol 必須介於 0 與 1 之間' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).exportModel(rawJobId, {
+          format: rawInput.format,
+          ...(typeof rawInput.atol === 'number' ? { atol: rawInput.atol } : {})
+        })
+      )
+    }),
+    [IPC.pytorchBenchmarkModel]: safe(async (rawJobId, rawInput) => {
+      if (typeof rawJobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      if (rawInput !== undefined && !isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '量測參數必須是物件' }])
+      }
+      const input: { iterations?: number; warmup?: number; batchSize?: number } = {}
+      if (isRecord(rawInput)) {
+        for (const [key, min, max] of [
+          ['iterations', 1, 200],
+          ['warmup', 0, 50],
+          ['batchSize', 1, 512]
+        ] as const) {
+          const value = rawInput[key]
+          if (value === undefined) continue
+          if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+            return validationFail([{ field: key, message: `${key} 必須是 ${min}–${max} 整數` }])
+          }
+          input[key] = value
+        }
+      }
+      return ok(await requirePyTorchService(deps).benchmarkModel(rawJobId, input))
+    }),
+    [IPC.pytorchAdaptModel]: safe(async (rawJobId, rawInput) => {
+      if (typeof rawJobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawJobId)) {
+        return validationFail([{ field: 'jobId', message: 'jobId 無效' }])
+      }
+      if (!isRecord(rawInput)) return validationFail([{ field: '', message: '校準參數必須是物件' }])
+      if (rawInput.method !== 'adabn' && rawInput.method !== 'finetune') {
+        return validationFail([{ field: 'method', message: 'method 必須是 adabn 或 finetune' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).adaptModel(
+          rawJobId,
+          rawInput as unknown as Parameters<PyTorchService['adaptModel']>[1]
+        )
+      )
+    }),
+    [IPC.pytorchGetLocalLlmConfig]: safe(async () =>
+      ok(requirePyTorchService(deps).getLocalLlmConfig())
+    ),
+    [IPC.pytorchSaveLocalLlmConfig]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) return validationFail([{ field: '', message: 'LLM 設定必須是物件' }])
+      if (rawInput.enabled !== undefined && typeof rawInput.enabled !== 'boolean') {
+        return validationFail([{ field: 'enabled', message: 'enabled 必須是布林值' }])
+      }
+      if (
+        rawInput.endpoint !== undefined &&
+        rawInput.endpoint !== null &&
+        (typeof rawInput.endpoint !== 'string' || rawInput.endpoint.length > 2048)
+      ) {
+        return validationFail([{ field: 'endpoint', message: 'endpoint 必須是字串或 null' }])
+      }
+      if (
+        rawInput.model !== undefined &&
+        rawInput.model !== null &&
+        (typeof rawInput.model !== 'string' || rawInput.model.length > 256)
+      ) {
+        return validationFail([{ field: 'model', message: 'model 必須是字串或 null' }])
+      }
+      return ok(
+        requirePyTorchService(deps).saveLocalLlmConfig({
+          ...(rawInput.enabled !== undefined ? { enabled: rawInput.enabled } : {}),
+          ...(rawInput.endpoint !== undefined ? { endpoint: rawInput.endpoint as string | null } : {}),
+          ...(rawInput.model !== undefined ? { model: rawInput.model as string | null } : {})
+        })
+      )
+    }),
+    [IPC.pytorchExplainBlock]: safe(async (rawModelId, rawBlockId, rawSha) => {
+      if (!isSafePyTorchSegment(rawModelId)) {
+        return validationFail([{ field: 'modelId', message: 'modelId 無效' }])
+      }
+      if (typeof rawBlockId !== 'string' || !/^block-[A-Za-z0-9._-]{1,160}$/.test(rawBlockId)) {
+        return validationFail([{ field: 'blockId', message: 'blockId 無效' }])
+      }
+      if (rawSha !== undefined && (typeof rawSha !== 'string' || !/^[0-9a-f]{64}$/.test(rawSha))) {
+        return validationFail([{ field: 'sourceSha256', message: 'sourceSha256 必須是 64 位 hex' }])
+      }
+      return ok(
+        await requirePyTorchService(deps).explainBlock(
+          rawModelId,
+          rawBlockId,
+          rawSha as string | undefined
+        )
+      )
+    }),
 
     // -- Remote GPU backend -------------------------------------------------
     [IPC.backendSaveConfig]: safe((rawInput) => {
       const result = deps.backendService.saveConfig(rawInput)
       if (!result.ok) return validationFail(result.errors)
       return ok(snapshot())
+    }),
+    [IPC.deploymentParquetRecord]: safe(async (rawRequest) => {
+      if (!isRecord(rawRequest)) {
+        return validationFail([{ field: '', message: 'Parquet 錄製參數必須是物件' }])
+      }
+      return ok(
+        await deps.backendService.recordParquet(
+          rawRequest as unknown as Parameters<BackendService['recordParquet']>[0]
+        )
+      )
     }),
     [IPC.backendTestConnection]: safe(async () => ok(await deps.backendService.testConnection())),
     [IPC.backendAnalyzeEeg]: safe(async (rawPath) => {

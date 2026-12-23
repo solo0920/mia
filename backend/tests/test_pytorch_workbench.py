@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -156,6 +157,22 @@ def test_metrics_and_comparison_report() -> None:
     assert result["balancedAccuracy"] == 0.75
     assert result["confusionMatrix"] == {"labels": ["T1", "T2"], "matrix": [[1, 1], [0, 2]]}
     assert [item["support"] for item in result["perClass"]] == [2, 2]
+    with_probs = compute_classification_metrics(
+        [0, 0, 1, 1],
+        [0, 1, 1, 1],
+        ["T1", "T2"],
+        probabilities=[[0.9, 0.1], [0.4, 0.6], [0.2, 0.8], [0.3, 0.7]],
+    )
+    assert with_probs["aurocMacro"] == pytest.approx(1.0)
+    assert with_probs["auprcMacro"] is not None
+    assert with_probs["ece"] is not None
+    assert with_probs["brierScore"] is not None
+    assert compute_classification_metrics(
+        [0, 1], [0, 1], ["T1", "T2"], probabilities=[[0.9, 0.1], [0.1, 0.9]]
+    )["aurocMacro"] == 1.0
+    assert compute_classification_metrics(
+        [0, 1], [0, 1], ["T1", "T2"], probabilities=[[0.2, 0.8], [0.8, 0.2]]
+    )["aurocMacro"] == 0.0
     report = compare_evaluations(
         [
             {
@@ -225,8 +242,18 @@ def test_training_acceptance_history_and_comparison_end_to_end(tmp_path: Path) -
     meta = json.loads((job_dir / "model_meta.json").read_text(encoding="utf-8"))
     assert meta["constructor_kwargs"]["n_classes"] == 2
     assert meta["constructor_kwargs"]["channels"] == 4
-    assert meta["constructor_kwargs"]["samples"] == 385
-    assert meta["preprocessing"]["fit_scope"] == "train_only"
+    assert meta["constructor_kwargs"]["samples"] == 384
+    assert meta["preprocessing_contract"]["epoch"]["endpoint_inclusive"] is False
+    assert meta["preprocessing_contract"]["epoch"]["n_times"] == 384
+    assert meta["preprocessing_contract"]["normalization"]["profile"] == "frozen_train_zscore"
+    assert meta["preprocessing_contract"]["normalization"]["fit_scope"] == "train_only"
+    assert meta["contract_sha256"]
+    assert meta["stats_sha256"]
+    assert meta["stats_artifact"]["fit_scope"] == "train_only"
+    assert "preprocessing" not in meta
+    assert job["contractStatus"] == "contract_bound"
+    assert job["contractSha256"] == meta["contract_sha256"]
+    assert job["statsSha256"] == meta["stats_sha256"]
 
     first = manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0", "notes": "first acceptance"})
     assert first["status"] == "completed", first.get("error")
@@ -237,6 +264,10 @@ def test_training_acceptance_history_and_comparison_end_to_end(tmp_path: Path) -
     assert first["isBest"] is True
     assert 0.0 <= first["balancedAccuracy"] <= 1.0
     assert first["insights"]
+    assert first["contractStatus"] == "contract_bound"
+    assert first["contractSha256"] == meta["contract_sha256"]
+    assert first["statsSha256"] == meta["stats_sha256"]
+    assert first["a1Eligible"] is True
 
     second_job = manager.submit_training(
         {
@@ -283,6 +314,137 @@ def test_training_failure_is_recorded_with_readable_error(tmp_path: Path) -> Non
     with pytest.raises(WorkbenchError) as excinfo:
         manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0"})
     assert excinfo.value.code == "JOB_NOT_COMPLETED"
+
+
+def test_contract_mismatch_rejections_create_no_new_evaluation_report(tmp_path: Path) -> None:
+    _write_tiny_eeg(tmp_path)
+    manager = WorkbenchManager(data_root=tmp_path, workspace_root=ROOT, models_root=ROOT / "models", synchronous=True)
+    job = manager.submit_training(
+        {"modelId": "eegnet", "version": "0.4.0-test", "source": _tiny_source(), "entryClass": "TinyEEGNet", "config": _config()}
+    )
+    assert job["status"] == "completed", job.get("error")
+    job_dir = manager.jobs_dir / job["id"]
+    meta_path = job_dir / "model_meta.json"
+    original_text = meta_path.read_text(encoding="utf-8")
+
+    # Stats artifact tampering must be rejected before inference and add no report.
+    tampered_stats = json.loads(original_text)
+    tampered_stats["stats_artifact"]["channel_means"][0] = 101.0
+    meta_path.write_text(json.dumps(tampered_stats), encoding="utf-8")
+    with pytest.raises(WorkbenchError) as excinfo:
+        manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0"})
+    assert excinfo.value.code == "STATS_HASH_MISMATCH"
+    assert manager.list_evaluations() == []
+
+    # Contract hash mismatch must be rejected with CONTRACT_MISMATCH.
+    wrong_contract = json.loads(original_text)
+    wrong_contract["contract_sha256"] = "c" * 64
+    meta_path.write_text(json.dumps(wrong_contract), encoding="utf-8")
+    with pytest.raises(WorkbenchError) as excinfo:
+        manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0"})
+    assert excinfo.value.code == "CONTRACT_MISMATCH"
+    assert manager.list_evaluations() == []
+
+    # Shape/input mismatch must be rejected with MODEL_INPUT_MISMATCH.
+    wrong_shape = json.loads(original_text)
+    wrong_shape["samples"] = 999
+    meta_path.write_text(json.dumps(wrong_shape), encoding="utf-8")
+    with pytest.raises(WorkbenchError) as excinfo:
+        manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0"})
+    assert excinfo.value.code == "MODEL_INPUT_MISMATCH"
+    assert manager.list_evaluations() == []
+
+    # Restoring the untouched metadata allows a normal contract-bound evaluation.
+    meta_path.write_text(original_text, encoding="utf-8")
+    report = manager.evaluate({"jobId": job["id"], "datasetId": "eeg-fixture", "version": "1.0.0"})
+    assert report["status"] == "completed", report.get("error")
+    assert report["contractStatus"] == "contract_bound"
+    assert report["a1Eligible"] is True
+    assert len(manager.list_evaluations()) == 1
+
+
+def test_legacy_model_evaluation_is_readonly_without_backfill(tmp_path: Path) -> None:
+    import torch
+
+    from backend.pytorch_workbench.datasets import resolve_dataset_files, select_subject_files
+    from backend.pytorch_workbench.worker import _load_entry_class, run_evaluation
+
+    _write_tiny_eeg(tmp_path)
+    job_dir = tmp_path / "pytorch-workbench" / "jobs" / "PTJOB-9001"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    source = _tiny_source()
+    source_path = job_dir / "source.py"
+    model_path = job_dir / "model.py"
+    source_path.write_text(source, encoding="utf-8")
+    model_path.write_text(source, encoding="utf-8")
+    cls, entry_class, source_sha = _load_entry_class(model_path, "TinyEEGNet")
+    legacy_model = cls(n_classes=2, channels=4, samples=385, dropout=0.25)
+    checkpoint_path = job_dir / "checkpoint.pt"
+    torch.save(legacy_model.state_dict(), checkpoint_path)
+    checkpoint_sha = hashlib.sha256(checkpoint_path.read_bytes()).hexdigest()
+
+    data_root = tmp_path / "raw" / "eeg-fixture" / "1.0.0"
+    _, entries = resolve_dataset_files(tmp_path, "eeg-fixture", "1.0.0")
+    test_files = select_subject_files(entries, ["S004"], max_files_per_subject=1)
+    from backend.pytorch_workbench.datasets import extract_epochs
+
+    sample_batch = extract_epochs(test_files, max_epochs_per_recording=1)
+    assert sample_batch["epochs"].shape[2] == 385
+    legacy_meta = {
+        "schema_version": 1,
+        "entry_class": entry_class,
+        "constructor_kwargs": {
+            "n_classes": 2,
+            "channels": 4,
+            "samples": 385,
+            "dropout": 0.25,
+        },
+        "channels": 4,
+        "samples": 385,
+        "n_classes": 2,
+        "class_names": ["T1", "T2"],
+        "channel_names": list(sample_batch["channel_names"]),
+        "source_sha256": source_sha,
+        "checkpoint_sha256": checkpoint_sha,
+        "config": _config(),
+        "seed": 42,
+        "preprocessing": {
+            "schema_version": 1,
+            "frozen": True,
+            "fit_scope": "train_only",
+            "method": "zscore_per_channel_train_fit",
+            "channel_count": 4,
+            "channel_means": [0.0] * 4,
+            "channel_stds": [1.0] * 4,
+        },
+        "created_at": "2026-12-20T00:00:00Z",
+    }
+    meta_path = job_dir / "model_meta.json"
+    meta_path.write_text(json.dumps(legacy_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    original_text = meta_path.read_text(encoding="utf-8")
+
+    result = run_evaluation(
+        {
+            "job_dir": str(job_dir),
+            "data_root": str(tmp_path),
+            "dataset_id": "eeg-fixture",
+            "dataset_version": "1.0.0",
+            "test_subjects": ["S004"],
+            "max_files_per_subject": 1,
+            "max_epochs_per_recording": 1,
+        },
+        job_dir,
+    )
+    assert result["ok"] is True
+    assert result["status"] == "completed"
+    assert result["contractStatus"] == "legacy_unversioned"
+    assert result["a1Eligible"] is False
+    assert result["contractSha256"] is None
+    assert result["statsSha256"] is None
+    # Legacy model metadata is never backfilled or mutated.
+    assert meta_path.read_text(encoding="utf-8") == original_text
+    assert "contract_sha256" not in json.loads(meta_path.read_text(encoding="utf-8"))
+    assert "preprocessing" in json.loads(meta_path.read_text(encoding="utf-8"))
 
 
 def test_fastapi_workbench_endpoints_auth_and_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

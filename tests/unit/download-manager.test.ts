@@ -219,6 +219,82 @@ describe('DownloadManagerService subset download', () => {
     ])
   })
 
+  it('passes same-origin authorization headers for credentialed downloads without persisting the secret', async () => {
+    writeDataset({
+      datasetId: 'credentialed-demo',
+      version: '1.0.0',
+      title: 'Credentialed Demo',
+      sourceUrl: 'https://physionet.org/files/credentialed-demo/1.0.0/',
+      entries: [{ path: 'S001/S001R04.edf', content: Buffer.from('credentialed-bytes') }]
+    })
+    const sourceRegistry = new SourceRegistryService(workspace, dataRoot, {
+      healthChecker: async () => ({ health: 'available', message: 'test' }),
+      env: {
+        MIA_PHYSIONET_CREDENTIAL: 'credential-secret-xyz',
+        MIA_ALLOW_CREDENTIALED_DOWNLOADS: '1'
+      }
+    })
+    const seen: Array<Record<string, string> | undefined> = []
+    const manager = new DownloadManagerService(workspace, dataRoot, {
+      sourceRegistry,
+      downloadFile: async (request) => {
+        seen.push(request.headers)
+        const match = [...contents.entries()].find(([key]) =>
+          decodeURIComponent(new URL(request.url).pathname).endsWith(key.split(':')[1] ?? '##')
+        )
+        if (!match) throw new Error('unexpected URL')
+        mkdirSync(path.dirname(request.stagingPath), { recursive: true })
+        writeFileSync(request.stagingPath, match[1])
+        return { sizeBytes: match[1].length, actualSha256: sha256(match[1]) }
+      },
+      freeBytesProvider: () => 100_000_000
+    })
+    const job = manager.createJob({
+      sourceKey: 'physionet/physionet-credentialed',
+      datasetId: 'credentialed-demo',
+      version: '1.0.0',
+      selectAll: true
+    })
+    const done = await manager.waitForJob(job.jobId)
+    expect(done.status).toBe('completed')
+    expect(seen[0]).toEqual({ Authorization: 'Bearer credential-secret-xyz' })
+    expect(JSON.stringify(sourceRegistry.overview())).not.toContain('credential-secret-xyz')
+    expect(readFileSync(sourceRegistry.registryPath).includes(Buffer.from('credential-secret-xyz'))).toBe(false)
+  })
+
+  it('rejects credentialed downloads when the manifest source URL is not same-origin', async () => {
+    writeDataset({
+      datasetId: 'credentialed-wrong-origin',
+      version: '1.0.0',
+      title: 'Credentialed Wrong Origin',
+      sourceUrl: 'https://evil.example/files/credentialed-wrong-origin/1.0.0/',
+      entries: [{ path: 'S001/S001R04.edf', content: Buffer.from('bytes') }]
+    })
+    const sourceRegistry = new SourceRegistryService(workspace, dataRoot, {
+      healthChecker: async () => ({ health: 'available', message: 'test' }),
+      env: {
+        MIA_PHYSIONET_CREDENTIAL: 'credential-secret-xyz',
+        MIA_ALLOW_CREDENTIALED_DOWNLOADS: '1'
+      }
+    })
+    const manager = new DownloadManagerService(workspace, dataRoot, {
+      sourceRegistry,
+      downloadFile: async () => {
+        throw new Error('download must not be called for cross-origin credentialed URL')
+      },
+      freeBytesProvider: () => 100_000_000
+    })
+    const job = manager.createJob({
+      sourceKey: 'physionet/physionet-credentialed',
+      datasetId: 'credentialed-wrong-origin',
+      version: '1.0.0',
+      selectAll: true
+    })
+    const done = await manager.waitForJob(job.jobId)
+    expect(done.status).toBe('failed')
+    expect(done.error).toContain('CREDENTIAL_REQUIRED')
+  })
+
   it('resolves required companions automatically and records addedCompanionPaths', async () => {
     writeDataset({
       datasetId: 'brainvision-demo',

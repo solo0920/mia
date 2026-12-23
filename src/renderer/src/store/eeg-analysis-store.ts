@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type {
+  AnalysisFoundationOperation,
+  AnalysisFoundationToolResult,
   AnalysisJob,
   AnalysisJobEvent,
   AnalysisLoadedResult,
@@ -20,11 +22,19 @@ export type FilterPreset = 'high_pass' | 'low_pass' | 'band_pass' | 'notch'
 
 export interface RecipeDraftStep {
   id: string
-  op: 'filter' | 'average_reference'
+  op: 'filter' | 'average_reference' | 'resample' | 'reference' | 'interpolate_bads' | 'wavelet_denoise' | 'regress_reference'
   preset?: FilterPreset
   highPassHz?: string
   lowPassHz?: string
   notchHz?: string
+  targetSfreqHz?: string
+  referenceType?: 'average' | 'channels' | 'bipolar'
+  referenceChannels?: string
+  bipolarPairs?: string
+  badChannels?: string
+  interpolationMethod?: 'regression' | 'nearest_mean'
+  waveletLevel?: string
+  regressionRefs?: string
 }
 
 export interface RecipeDraft {
@@ -79,6 +89,13 @@ export interface ExportState {
   canceled: boolean
 }
 
+export interface FoundationToolState {
+  loading: boolean
+  operation: AnalysisFoundationOperation | null
+  result: AnalysisFoundationToolResult | null
+  error: string | null
+}
+
 export interface EegAnalysisState {
   runtime: AnalysisRuntimeStatus | null
   runtimeLoading: boolean
@@ -104,6 +121,7 @@ export interface EegAnalysisState {
   resultLoad: ResultLoadState
   compare: CompareState
   exportState: ExportState
+  foundationTool: FoundationToolState
   jobEventsAttached: boolean
 
   refreshRuntime(force?: boolean): Promise<void>
@@ -111,6 +129,13 @@ export interface EegAnalysisState {
   clearSource(): void
   addFilterStep(preset: FilterPreset): void
   addAverageReferenceStep(): void
+  addResampleStep(): void
+  addBipolarReferenceStep(): void
+  addReferenceChannelsStep(): void
+  addReferencePlanStep(plan: { type: 'average' | 'channels' | 'bipolar'; channels?: string[]; pairs?: string[][] }): void
+  addInterpolateBadsStep(channels?: string): void
+  addWaveletDenoiseStep(): void
+  addRegressReferenceStep(): void
   updateStep(id: string, patch: Partial<RecipeDraftStep>): void
   removeStep(id: string): void
   moveStep(id: string, direction: -1 | 1): void
@@ -129,6 +154,10 @@ export interface EegAnalysisState {
   refreshCompare(widthPx?: number): Promise<void>
   closeCompare(): void
   exportRun(runId: string, kind: 'fif' | 'manifest'): Promise<void>
+  runFoundationTool(
+    operation: AnalysisFoundationOperation,
+    params?: Record<string, unknown>
+  ): Promise<void>
   attachJobEvents(): void
   detachJobEvents(): void
   dismissJobError(): void
@@ -159,6 +188,10 @@ function emptyCompare(): CompareState {
 
 function emptyExport(): ExportState {
   return { busy: false, error: null, lastPath: null, lastKind: null, canceled: false }
+}
+
+function emptyFoundationTool(): FoundationToolState {
+  return { loading: false, operation: null, result: null, error: null }
 }
 
 function nextStepId(): string {
@@ -230,6 +263,89 @@ export function buildRecipeFromDraft(
       })
       continue
     }
+    if (step.op === 'resample') {
+      const target = parsePositiveNumber(step.targetSfreqHz)
+      if (target === null) errors.push({ field: `${prefix}.params.target_sfreq_hz`, message: 'Resample 頻率必須大於 0' })
+      steps.push({ id: step.id, op: 'resample', op_version: '1', params: { target_sfreq_hz: target } })
+      continue
+    }
+    if (step.op === 'reference') {
+      const referenceType = step.referenceType ?? 'bipolar'
+      const channels = (step.referenceChannels ?? '')
+        .split(/[,，\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+      const pairs =
+        referenceType === 'bipolar'
+          ? (step.bipolarPairs ?? '')
+              .split(',')
+              .map((item) => item.trim())
+              .filter(Boolean)
+              .map((item) => item.split('-').map((part) => part.trim()))
+          : []
+      if (referenceType === 'channels' && channels.length === 0) {
+        errors.push({ field: `${prefix}.params.channels`, message: 'Channel reference 需要至少一個參考通道' })
+      }
+      if (
+        referenceType === 'bipolar' &&
+        (pairs.length === 0 || pairs.some((pair) => pair.length !== 2 || pair.some((part) => !part)))
+      ) {
+        errors.push({ field: `${prefix}.params.pairs`, message: 'Bipolar reference 需要 A-B 配對' })
+      }
+      steps.push({
+        id: step.id,
+        op: 'reference',
+        op_version: '1',
+        params: {
+          type: referenceType,
+          channels: referenceType === 'channels' ? channels : [],
+          pairs: referenceType === 'bipolar' ? pairs : []
+        }
+      })
+      continue
+    }
+    if (step.op === 'interpolate_bads') {
+      const channels = (step.badChannels ?? '')
+        .split(/[,，\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+      if (channels.length === 0) {
+        errors.push({ field: `${prefix}.params.channels`, message: '壞通道內插需要至少一個通道名稱' })
+      }
+      const method = step.interpolationMethod ?? 'regression'
+      if (method !== 'regression' && method !== 'nearest_mean') {
+        errors.push({ field: `${prefix}.params.method`, message: '內插方法無效' })
+      }
+      steps.push({
+        id: step.id,
+        op: 'interpolate_bads',
+        op_version: '1',
+        params: { channels, method }
+      })
+      continue
+    }
+    if (step.op === 'wavelet_denoise') {
+      const level = Number(step.waveletLevel ?? '3')
+      if (!Number.isInteger(level) || level < 1 || level > 16) {
+        errors.push({ field: `${prefix}.params.level`, message: 'Wavelet level 必須是 1–16 整數' })
+      }
+      steps.push({
+        id: step.id,
+        op: 'wavelet_denoise',
+        op_version: '1',
+        params: { level, threshold: null }
+      })
+      continue
+    }
+    if (step.op === 'regress_reference') {
+      const refs = (step.regressionRefs ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+      if (refs.length === 0) errors.push({ field: `${prefix}.params.references`, message: '需要參考通道' })
+      steps.push({ id: step.id, op: 'regress_reference', op_version: '1', params: { references: refs } })
+      continue
+    }
     const preset = step.preset ?? 'band_pass'
     let highPass: number | null = null
     let lowPass: number | null = null
@@ -278,11 +394,12 @@ export function buildRecipeFromDraft(
     })
   }
   if (errors.length > 0) return { ok: false, errors }
+  const usesV2 = steps.some((step) => step.op !== 'filter' && step.op !== 'average_reference')
   return {
     ok: true,
     value: {
       schema_version: 1,
-      operator_catalog_version: 'eeg-analysis-foundation-1',
+      operator_catalog_version: usesV2 ? 'eeg-analysis-foundation-2' : 'eeg-analysis-foundation-1',
       input: {
         sha256: source.sha256,
         format: source.format || 'EDF',
@@ -343,6 +460,7 @@ export const useEegAnalysisStore = create<EegAnalysisState>((set, get) => {
     resultLoad: { loading: false, error: null, loaded: null },
     compare: emptyCompare(),
     exportState: emptyExport(),
+    foundationTool: emptyFoundationTool(),
     jobEventsAttached: false,
 
     async refreshRuntime(force = false) {
@@ -408,6 +526,7 @@ export const useEegAnalysisStore = create<EegAnalysisState>((set, get) => {
         resultLoad: { loading: false, error: null, loaded: null },
         compare: emptyCompare(),
         exportState: emptyExport(),
+        foundationTool: emptyFoundationTool(),
         recipeDraft: { ...get().recipeDraft, excludedChannels: [] }
       })
     },
@@ -464,6 +583,7 @@ export const useEegAnalysisStore = create<EegAnalysisState>((set, get) => {
           resultLoad: isLoadedDerived ? get().resultLoad : { loading: false, error: null, loaded: null },
           compare: isLoadedDerived ? get().compare : emptyCompare(),
           exportState: emptyExport(),
+          foundationTool: emptyFoundationTool(),
           ...(isLoadedDerived
             ? {}
             : {
@@ -547,6 +667,101 @@ export const useEegAnalysisStore = create<EegAnalysisState>((set, get) => {
       const step: RecipeDraftStep = {
         id: nextStepId(),
         op: 'average_reference'
+      }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addResampleStep() {
+      const step: RecipeDraftStep = { id: nextStepId(), op: 'resample', targetSfreqHz: '128' }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addBipolarReferenceStep() {
+      const step: RecipeDraftStep = {
+        id: nextStepId(),
+        op: 'reference',
+        referenceType: 'bipolar',
+        bipolarPairs: 'Fz-Cz'
+      }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addReferenceChannelsStep() {
+      const step: RecipeDraftStep = {
+        id: nextStepId(),
+        op: 'reference',
+        referenceType: 'channels',
+        referenceChannels: 'Cz'
+      }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addReferencePlanStep(plan) {
+      const step: RecipeDraftStep = {
+        id: nextStepId(),
+        op: 'reference',
+        referenceType: plan.type,
+        referenceChannels: (plan.channels ?? []).join(','),
+        bipolarPairs: (plan.pairs ?? []).map((pair) => pair.join('-')).join(',')
+      }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addInterpolateBadsStep(channels = '') {
+      const step: RecipeDraftStep = {
+        id: nextStepId(),
+        op: 'interpolate_bads',
+        badChannels: channels,
+        interpolationMethod: 'regression'
+      }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addWaveletDenoiseStep() {
+      const step: RecipeDraftStep = { id: nextStepId(), op: 'wavelet_denoise', waveletLevel: '3' }
+      set((state) => ({
+        recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
+        recipeErrors: [],
+        preview: { ...state.preview, result: null, error: null }
+      }))
+      clearRecipeDerived()
+    },
+
+    addRegressReferenceStep() {
+      const step: RecipeDraftStep = {
+        id: nextStepId(),
+        op: 'regress_reference',
+        regressionRefs: 'Misc'
       }
       set((state) => ({
         recipeDraft: { ...state.recipeDraft, steps: [...state.recipeDraft.steps, step] },
@@ -1126,6 +1341,61 @@ export const useEegAnalysisStore = create<EegAnalysisState>((set, get) => {
       }
     },
 
+    async runFoundationTool(operation, params = {}) {
+      const state = get()
+      if (!state.source) {
+        set({
+          foundationTool: {
+            loading: false,
+            operation,
+            result: null,
+            error: '請先開啟 EEG 檔案'
+          }
+        })
+        return
+      }
+      const mia = getMia()
+      if (!mia) {
+        set({
+          foundationTool: {
+            loading: false,
+            operation,
+            result: null,
+            error: '分析服務無法使用'
+          }
+        })
+        return
+      }
+      set({
+        foundationTool: { loading: true, operation, result: null, error: null }
+      })
+      try {
+        const result = await mia.eegAnalysis.runFoundationTool({
+          sourcePath: state.source.path,
+          operation,
+          params
+        })
+        if (!result.ok) {
+          set({
+            foundationTool: { loading: false, operation, result: null, error: result.error.message }
+          })
+          return
+        }
+        set({
+          foundationTool: { loading: false, operation, result: result.data, error: null }
+        })
+      } catch (err) {
+        set({
+          foundationTool: {
+            loading: false,
+            operation,
+            result: null,
+            error: err instanceof Error ? err.message : String(err)
+          }
+        })
+      }
+    },
+
     attachJobEvents() {
       jobSubscriberCount += 1
       if (jobSubscriberCount > 1 && jobSubscription) {
@@ -1226,6 +1496,7 @@ export function resetEegAnalysisStoreForTests(): void {
     resultLoad: { loading: false, error: null, loaded: null },
     compare: emptyCompare(),
     exportState: emptyExport(),
+    foundationTool: emptyFoundationTool(),
     jobEventsAttached: false
   })
 }

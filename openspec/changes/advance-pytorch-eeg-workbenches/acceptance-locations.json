@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "tasks": {
+    "6.1": [
+      {
+        "label": "PyTorch 進階訓練選項、續訓與工作管理",
+        "path": "backend/pytorch_workbench/manager.py",
+        "symbol": "normalize_config / resume_training",
+        "note": "驗證進階訓練欄位（scheduler、early stopping、class weight、AMP、gradient accumulation/clipping、torch.compile）、resume_training、export_model、benchmark_job 與 adapt_model。"
+      },
+      {
+        "label": "Worker 訓練、續訓與匯出量測實作",
+        "path": "backend/pytorch_workbench/worker.py",
+        "symbol": "run_training / resume_state",
+        "note": "確認 LR scheduler、early stopping、AMP CPU reason、resume_state.pt 載入續訓、ONNX／TorchScript export parity 與 adapt（AdaBN／fine-tune）。"
+      },
+      {
+        "label": "單一超參數掃描與配對顯著性",
+        "path": "backend/pytorch_workbench/experiments.py",
+        "symbol": "normalize_sweep / paired_significance / summarize_sweep",
+        "note": "驗證 sweep 白名單參數、baseline 自動納入、paired t-test、bootstrap CI、Cohen's d、Holm 校正與小樣本限制。"
+      },
+      {
+        "label": "量測校準指標（ECE／Brier／ROC／混淆矩陣）",
+        "path": "backend/pytorch_workbench/metrics.py",
+        "note": "確認 calibration bins、ECE、Brier、ROC 與 normalized confusion matrix 寫入驗收報告。"
+      },
+      {
+        "label": "Artifact Registry 不可變登錄",
+        "path": "backend/model_trust/registry.py",
+        "symbol": "ArtifactRegistry",
+        "note": "匯出模型登錄為不可變、可驗證紀錄，重複衝突與 tamper 偵測，分類維持 source_unverified／restricted_governance／local_only。"
+      },
+      {
+        "label": "服務角色分離與 scoped token",
+        "path": "backend/server/service_roles.py",
+        "note": "驗證 MIA_BACKEND_SERVICE_ROLE=training|evaluation、training_service.py／evaluation_service.py 入口、403 SERVICE_ROLE_FORBIDDEN 與 401 token 錯誤。"
+      },
+      {
+        "label": "串流即時推論與視窗模擬",
+        "path": "backend/streaming/inference.py",
+        "symbol": "InferenceSession / WindowOfflinePreprocessor",
+        "note": "驗證 causal IIR 與明示 offline_window_emulation、滑動窗 metrics／predictions、人工／模擬標註與 preprocessingWarning。"
+      },
+      {
+        "label": "EEG 進階分析工具（ERP／TFR／ICA／Source／Causal／SNIRF）",
+        "path": "backend/eeg_analysis/advanced.py",
+        "note": "驗證 ERP、TFR、topomap、ICA apply、source localization、causal、SNIRF／fNIRS 與 Montage mode／referenceChannels／pairs。"
+      },
+      {
+        "label": "PyTorch 進階 UI／runtime／匯出與本機 LLM 導讀",
+        "path": "src/renderer/src/modules/PyTorchRuntimePanel.tsx",
+        "symbol": "PyTorchRuntimePanel",
+        "note": "確認前端進階訓練選項、續訓、sweep／paired 統計、calibration chart／normalized confusion、runtime 操作面板與本機 LLM 導讀。"
+      },
+      {
+        "label": "EEG 進階分析 UI 與報告匯出",
+        "path": "src/renderer/src/modules/EegAdvancedPanel.tsx",
+        "symbol": "EegAdvancedPanel",
+        "note": "確認互動 Montage 編輯器、ERP／TFR／topomap、ICA、source localization、causal、SNIRF／fNIRS 與 JSON／SVG／PNG 報告匯出。"
+      },
+      {
+        "label": "串流即時推論看板",
+        "path": "src/renderer/src/modules/EegInferencePanel.tsx",
+        "symbol": "EegInferencePanel",
+        "note": "確認建立推論工作階段、選擇已完成模型工作、滑動窗看板與模擬／人工標註狀態。"
+      },
+      {
+        "label": "封裝版 bundled Python runtime",
+        "path": "src/main/eeg/interpreter.ts",
+        "symbol": "resolvePython",
+        "note": "驗證 bundled 來源解析順序與 fallback；另見 backend/requirements-bundled.txt 與 scripts/prepare-bundled-python.sh。"
+      },
+      {
+        "label": "本機 LLM 設定與快取",
+        "path": "src/main/pytorch/local-llm.ts",
+        "note": "僅允許 loopback OpenAI 相容端點；未設定不影響規則 tooltip，結果標示 AI 生成並依來源 hash／模型快取。"
+      },
+      {
+        "label": "進階功能回歸測試",
+        "path": "tests/renderer/pytorch-advanced.test.tsx",
+        "note": "另見 backend/tests/test_pytorch_advanced.py、test_service_isolation_registry.py、test_streaming_inference.py、test_eeg_advanced_tools.py 與前端相關 renderer／unit 測試。"
+      },
+      {
+        "label": "文件與治理邊界",
+        "path": "docs/pytorch-workbench-runtime.md",
+        "note": "確認 README、pytorch-workbench-runtime.md、eeg-analysis-foundation.md、eeg-streaming-foundation.md 與 delta specs 反映功能、限制與研究用途／非臨床聲明。"
+      }
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+import { resetAcceptanceRecordsStoreForTests } from '../../../src/renderer/src/store/acceptance-records-store'
 import { resetAcceptanceStoreForTests } from '../../../src/renderer/src/store/acceptance-store'
 import { resetAccountStoreForTests } from '../../../src/renderer/src/store/account-store'
 import { resetAppStoreForTests } from '../../../src/renderer/src/store/app-store'
@@ -18,6 +19,7 @@ import { resetUpdateStoreForTests } from '../../../src/renderer/src/store/update
 import { resetStreamStoreForTests } from '../../../src/renderer/src/store/stream-store'
 
 export function resetAllStores(): void {
+  resetAcceptanceRecordsStoreForTests()
   resetAcceptanceStoreForTests()
   resetAccountStoreForTests()
   resetAppStoreForTests()

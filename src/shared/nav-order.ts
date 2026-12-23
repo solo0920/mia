@@ -4,6 +4,7 @@ import type { ModuleId } from './types'
 export const DEFAULT_NAV_ORDER: ModuleId[] = [
   'openspec',
   'acceptance',
+  'acceptance-records',
   'home',
   'dicom',
   'pacs',

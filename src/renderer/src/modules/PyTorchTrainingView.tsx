@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PyTorchWorkbenchConfig } from '../../../shared/types'
 import {
+  BUILTIN_TRAINING_PRESET_LABEL,
   PYTORCH_MODE_LABELS,
   defaultTrainingConfig,
   isActiveTrainingJob,
-  shortSha
+  shortSha,
+  type PyTorchTrainingNumericKey,
+  type PyTorchTrainingValues
 } from '../lib/pytorch-workbench'
 import { useAppStore } from '../store/app-store'
 import { usePyTorchStore } from '../store/pytorch-store'
 import { useHoverTooltip } from '../components/HoverTooltip'
 
-type NumericField = Exclude<keyof PyTorchWorkbenchConfig, 'datasetId' | 'version'>
+type NumericField = PyTorchTrainingNumericKey
 
 const CONFIG_FIELDS: Array<{
   key: NumericField
@@ -34,6 +37,62 @@ const CONFIG_FIELDS: Array<{
   { key: 'maxEpochsPerRecording', label: '每檔最多 epochs', hint: '1–512', step: 1, min: 1, max: 512, integer: true }
 ]
 
+function pickNumericValues(config: PyTorchWorkbenchConfig): PyTorchTrainingValues {
+  const values = {} as PyTorchTrainingValues
+  for (const field of CONFIG_FIELDS) values[field.key] = config[field.key] as number
+  return values
+}
+
+function ConfigFieldGrid({
+  values,
+  onChange
+}: {
+  values: PyTorchTrainingValues
+  onChange: (key: NumericField, value: number) => void
+}): React.JSX.Element {
+  return (
+    <div className="pytorch-config-grid">
+      {CONFIG_FIELDS.map((field) => {
+        const raw = values[field.key]
+        const valid = Number.isFinite(raw)
+        const sliderValue = valid ? Math.min(field.max, Math.max(field.min, raw)) : field.min
+        return (
+          <div key={field.key} className="field pytorch-config-field">
+            <div className="pytorch-config-field-head">
+              <span>{field.label}</span>
+              <span className="pytorch-config-value" aria-live="polite">
+                {valid ? raw : '—'}
+              </span>
+            </div>
+            <input
+              type="range"
+              className="pytorch-config-slider"
+              aria-label={`${field.label} 滑桿`}
+              min={field.min}
+              max={field.max}
+              step={field.step}
+              value={sliderValue}
+              onChange={(event) => onChange(field.key, Number(event.target.value))}
+            />
+            <input
+              type="number"
+              aria-label={field.label}
+              min={field.min}
+              max={field.max}
+              step={field.step}
+              value={valid ? raw : ''}
+              onChange={(event) => {
+                onChange(field.key, event.target.value === '' ? Number.NaN : Number(event.target.value))
+              }}
+            />
+            <span className="muted small">{field.hint}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function PyTorchTrainingView(): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
   const setActiveModule = useAppStore((s) => s.setActiveModule)
@@ -51,11 +110,89 @@ export function PyTorchTrainingView(): React.JSX.Element {
   const ensureWorkbench = usePyTorchStore((s) => s.ensureWorkbench)
   const loadWorkbench = usePyTorchStore((s) => s.loadWorkbench)
   const submitTraining = usePyTorchStore((s) => s.submitTraining)
+  const trainingPresets = usePyTorchStore((s) => s.trainingPresets)
+  const saveTrainingPreset = usePyTorchStore((s) => s.saveTrainingPreset)
 
   const model = overview?.models.find((item) => item.id === selectedModelId) ?? null
   const datasets = workbench?.datasets ?? []
   const [config, setConfig] = useState<PyTorchWorkbenchConfig>(() => defaultTrainingConfig())
   const [notes, setNotes] = useState('')
+  const [presetDialog, setPresetDialog] = useState<'save' | 'restore' | null>(null)
+  const [presetName, setPresetName] = useState('')
+  const [presetDraft, setPresetDraft] = useState<PyTorchTrainingValues | null>(null)
+  const [selectedPresetName, setSelectedPresetName] = useState<string | null>(null)
+  const [builtinPresetSelected, setBuiltinPresetSelected] = useState(false)
+  const [presetError, setPresetError] = useState<string | null>(null)
+
+  const closePresetDialog = (): void => {
+    setPresetDialog(null)
+    setPresetName('')
+    setPresetDraft(null)
+    setSelectedPresetName(null)
+    setBuiltinPresetSelected(false)
+    setPresetError(null)
+  }
+
+  const openSavePresetDialog = (): void => {
+    setPresetName('')
+    setPresetDraft(pickNumericValues(config))
+    setSelectedPresetName(null)
+    setBuiltinPresetSelected(false)
+    setPresetError(null)
+    setPresetDialog('save')
+  }
+
+  const openRestorePresetDialog = (): void => {
+    const first = trainingPresets[0] ?? null
+    setPresetName('')
+    setSelectedPresetName(first?.name ?? null)
+    setBuiltinPresetSelected(!first)
+    setPresetDraft(first ? { ...first.values } : pickNumericValues(defaultTrainingConfig()))
+    setPresetError(null)
+    setPresetDialog('restore')
+  }
+
+  const selectPreset = (name: string): void => {
+    const preset = trainingPresets.find((item) => item.name === name)
+    if (!preset) return
+    setSelectedPresetName(preset.name)
+    setBuiltinPresetSelected(false)
+    setPresetDraft({ ...preset.values })
+    setPresetError(null)
+  }
+
+  const selectBuiltinPreset = (): void => {
+    setSelectedPresetName(null)
+    setBuiltinPresetSelected(true)
+    setPresetDraft(pickNumericValues(defaultTrainingConfig()))
+    setPresetError(null)
+  }
+
+  const confirmSavePreset = (): void => {
+    if (!presetDraft) return
+    const trimmed = presetName.trim()
+    if (!trimmed) {
+      setPresetError('請輸入設定名稱')
+      return
+    }
+    saveTrainingPreset(trimmed, presetDraft)
+    closePresetDialog()
+  }
+
+  const applyPreset = (): void => {
+    if (!presetDraft) return
+    setConfig((current) => ({ ...current, ...presetDraft }))
+    closePresetDialog()
+  }
+
+  useEffect(() => {
+    if (!presetDialog) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') closePresetDialog()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [presetDialog])
   const datasetInfoTip = useHoverTooltip(
     '從後端資料根目錄讀取實際 EEG，依受試者排序切分；保留 test 受試者只供驗收，不進訓練 worker。',
     'hover-tooltip pytorch-dataset-tooltip'
@@ -107,6 +244,30 @@ export function PyTorchTrainingView(): React.JSX.Element {
         return `${field.label} 必須介於 ${field.min}–${field.max}`
       }
       if (field.integer && !Number.isInteger(value)) return `${field.label} 必須是整數`
+    }
+    const advancedIntegerFields: Array<[keyof PyTorchWorkbenchConfig, string, number, number]> = [
+      ['lrSchedulerStepSize', 'LR scheduler step size', 1, 50],
+      ['earlyStoppingPatience', 'Early stopping patience', 0, 20],
+      ['gradientAccumulationSteps', 'Gradient accumulation steps', 1, 16]
+    ]
+    for (const [key, label, min, max] of advancedIntegerFields) {
+      const value = config[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+        return `${label} 必須是 ${min}–${max} 的整數`
+      }
+    }
+    const advancedFloatFields: Array<[keyof PyTorchWorkbenchConfig, string, number, number]> = [
+      ['lrSchedulerGamma', 'LR scheduler gamma', 0.01, 0.99],
+      ['earlyStoppingMinDelta', 'Early stopping min delta', 0, 0.5],
+      ['gradientClipNorm', 'Gradient clip norm', 0, 100]
+    ]
+    for (const [key, label, min, max] of advancedFloatFields) {
+      const value = config[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+        return `${label} 必須介於 ${min}–${max}`
+      }
     }
     return null
   }, [config, selectedDataset])
@@ -191,6 +352,22 @@ export function PyTorchTrainingView(): React.JSX.Element {
           <span className="muted small">
             模型 {model.name} v{model.version} · 使用已儲存原始碼（SHA-256 {shortSha(source?.sha256)}）
           </span>
+          {workbench?.workerRuntime ? (
+            <span
+              className="pytorch-worker-runtime muted small"
+              aria-label="後端 worker runtime"
+              title={
+                workbench.workerRuntime === 'docker' && workbench.workerImageDigest
+                  ? `Docker worker 固定 digest：${workbench.workerImageDigest}`
+                  : undefined
+              }
+            >
+              後端 worker：
+              {workbench.workerRuntime === 'docker'
+                ? `Docker 固定 digest${workbench.workerImageDigest ? `（${shortSha(workbench.workerImageDigest)}）` : '（未設定）'}`
+                : '本機受限子程序'}
+            </span>
+          ) : null}
         </div>
         <div className="pytorch-code-actions">
           <button
@@ -320,34 +497,193 @@ export function PyTorchTrainingView(): React.JSX.Element {
           </section>
 
           <section className="settings-section" aria-label="模型與訓練超參數">
-            <h4 {...configInfoTip.triggerProps} className="pytorch-has-tooltip" tabIndex={0}>
-              模型與訓練超參數
-              <span className="pytorch-config-model-name">
-                <span className="muted">模型名稱</span>
-                {model.name}
-              </span>
-              <span className="muted small">v{model.version}</span>
-            </h4>
+            <div className="pytorch-config-head">
+              <h4 {...configInfoTip.triggerProps} className="pytorch-has-tooltip" tabIndex={0}>
+                模型與訓練超參數
+                <span className="pytorch-config-model-name">
+                  <span className="muted">模型名稱</span>
+                  {model.name}
+                </span>
+                <span className="muted small">v{model.version}</span>
+              </h4>
+              <div className="pytorch-config-actions">
+                <button type="button" className="btn btn-small" onClick={openSavePresetDialog}>
+                  儲存設定值
+                </button>
+                <button type="button" className="btn btn-small" onClick={openRestorePresetDialog}>
+                  回復設定值
+                </button>
+              </div>
+            </div>
             {configInfoTip.tooltip}
-            <div className="pytorch-config-grid">
-              {CONFIG_FIELDS.map((field) => (
-                <label key={field.key} className="field pytorch-config-field">
-                  <span>{field.label}</span>
+            <ConfigFieldGrid
+              values={pickNumericValues(config)}
+              onChange={(key, value) => setConfig((current) => ({ ...current, [key]: value }))}
+            />
+            <div className="pytorch-advanced-training" aria-label="進階訓練選項">
+              <h5>進階訓練選項（研究）</h5>
+              <p className="muted small">
+                LR scheduler、early stopping、class weight、AMP、gradient accumulation、gradient clipping、torch.compile 與 checkpoint resume；
+                實際生效狀態會記錄於 job 與 training history（CPU 上 AMP 會標示未生效）。
+              </p>
+              <div className="pytorch-config-grid">
+                <label className="field">
+                  <span>LR scheduler</span>
+                  <select
+                    aria-label="進階訓練 LR scheduler"
+                    value={config.lrScheduler ?? 'none'}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        lrScheduler: event.target.value as NonNullable<PyTorchWorkbenchConfig['lrScheduler']>
+                      }))
+                    }
+                  >
+                    <option value="none">無</option>
+                    <option value="step">StepLR</option>
+                    <option value="cosine">CosineAnnealingLR</option>
+                    <option value="plateau">ReduceLROnPlateau</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Scheduler step／patience</span>
                   <input
                     type="number"
-                    aria-label={field.label}
-                    min={field.min}
-                    max={field.max}
-                    step={field.step}
-                    value={Number.isFinite(config[field.key] as number) ? (config[field.key] as number) : ''}
-                    onChange={(event) => {
-                      const value = event.target.value === '' ? Number.NaN : Number(event.target.value)
-                      setConfig((current) => ({ ...current, [field.key]: value }))
-                    }}
+                    aria-label="進階訓練 scheduler step"
+                    min={1}
+                    max={50}
+                    step={1}
+                    value={config.lrSchedulerStepSize ?? 5}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        lrSchedulerStepSize: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
                   />
-                  <span className="muted small">{field.hint}</span>
                 </label>
-              ))}
+                <label className="field">
+                  <span>Scheduler gamma</span>
+                  <input
+                    type="number"
+                    aria-label="進階訓練 scheduler gamma"
+                    min={0.01}
+                    max={0.99}
+                    step={0.05}
+                    value={config.lrSchedulerGamma ?? 0.5}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        lrSchedulerGamma: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Early stopping patience（0=關閉）</span>
+                  <input
+                    type="number"
+                    aria-label="進階訓練 early stopping patience"
+                    min={0}
+                    max={20}
+                    step={1}
+                    value={config.earlyStoppingPatience ?? 0}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        earlyStoppingPatience: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Early stopping min delta</span>
+                  <input
+                    type="number"
+                    aria-label="進階訓練 early stopping min delta"
+                    min={0}
+                    max={0.5}
+                    step={0.005}
+                    value={config.earlyStoppingMinDelta ?? 0}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        earlyStoppingMinDelta: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Class weight</span>
+                  <select
+                    aria-label="進階訓練 class weight"
+                    value={config.classWeight ?? 'none'}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        classWeight: event.target.value as NonNullable<PyTorchWorkbenchConfig['classWeight']>
+                      }))
+                    }
+                  >
+                    <option value="none">無</option>
+                    <option value="balanced">balanced</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Gradient accumulation steps</span>
+                  <input
+                    type="number"
+                    aria-label="進階訓練 gradient accumulation steps"
+                    min={1}
+                    max={16}
+                    step={1}
+                    value={config.gradientAccumulationSteps ?? 1}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        gradientAccumulationSteps: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Gradient clip norm（0=關閉）</span>
+                  <input
+                    type="number"
+                    aria-label="進階訓練 gradient clip norm"
+                    min={0}
+                    max={100}
+                    step={0.1}
+                    value={config.gradientClipNorm ?? 0}
+                    onChange={(event) =>
+                      setConfig((current) => ({
+                        ...current,
+                        gradientClipNorm: event.target.value === '' ? Number.NaN : Number(event.target.value)
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+              <div className="pytorch-advanced-toggles">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    aria-label="進階訓練 AMP"
+                    checked={config.amp === true}
+                    onChange={(event) => setConfig((current) => ({ ...current, amp: event.target.checked }))}
+                  />
+                  <span>AMP（僅 CUDA 生效；CPU 會記錄未生效原因）</span>
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    aria-label="進階訓練 torch.compile"
+                    checked={config.torchCompile === true}
+                    onChange={(event) => setConfig((current) => ({ ...current, torchCompile: event.target.checked }))}
+                  />
+                  <span>torch.compile（失敗時回退並記錄原因）</span>
+                </label>
+              </div>
             </div>
             <label className="field">
               <span>訓練備註（選填）</span>
@@ -384,6 +720,102 @@ export function PyTorchTrainingView(): React.JSX.Element {
           </div>
         </form>
       </div>
+
+      {presetDialog ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="pytorch-preset-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pytorch-preset-dialog-title"
+          >
+            <h2 id="pytorch-preset-dialog-title">
+              {presetDialog === 'save' ? '儲存設定值' : '回復設定值'}
+            </h2>
+            {presetDialog === 'save' ? (
+              <label className="field">
+                <span>設定名稱</span>
+                <input
+                  type="text"
+                  aria-label="設定名稱"
+                  maxLength={80}
+                  value={presetName}
+                  onChange={(event) => {
+                    setPresetName(event.target.value)
+                    setPresetError(null)
+                  }}
+                  placeholder="例如：dropout 0.1 對照組"
+                  autoFocus
+                />
+              </label>
+            ) : (
+              <div className="pytorch-preset-list" role="group" aria-label="已儲存的設定值">
+                <div className="pytorch-preset-buttons">
+                  <button
+                    type="button"
+                    className={`btn btn-small${builtinPresetSelected ? ' btn-primary' : ''}`}
+                    aria-pressed={builtinPresetSelected}
+                    onClick={selectBuiltinPreset}
+                  >
+                    {BUILTIN_TRAINING_PRESET_LABEL}
+                  </button>
+                  {trainingPresets.map((preset) => {
+                    const selected = !builtinPresetSelected && preset.name === selectedPresetName
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        className={`btn btn-small${selected ? ' btn-primary' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => selectPreset(preset.name)}
+                      >
+                        {preset.name}
+                      </button>
+                    )
+                  })}
+                </div>
+                {trainingPresets.length === 0 ? (
+                  <p className="muted small">尚未儲存任何自訂設定值，請先按「儲存設定值」。</p>
+                ) : null}
+              </div>
+            )}
+            {presetDraft ? (
+              <ConfigFieldGrid
+                values={presetDraft}
+                onChange={(key, value) =>
+                  setPresetDraft((current) => (current ? { ...current, [key]: value } : current))
+                }
+              />
+            ) : presetDialog === 'restore' ? (
+              <p className="muted small">選擇上方已儲存的設定值以載入參數。</p>
+            ) : null}
+            {presetError ? (
+              <p className="form-error" role="alert">
+                {presetError}
+              </p>
+            ) : null}
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={closePresetDialog}>
+                取消
+              </button>
+              {presetDialog === 'save' ? (
+                <button type="button" className="btn btn-primary" onClick={confirmSavePreset}>
+                  儲存
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!presetDraft}
+                  onClick={applyPreset}
+                >
+                  套用
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

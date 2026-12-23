@@ -3,6 +3,8 @@ import { isAbsolute, resolve as resolvePath } from 'node:path'
 import type {
   EegFileFingerprintResult,
   EegMetadata,
+  EegPatternArtifactRequest,
+  EegPatternArtifactResult,
   EegPatternCancelResult,
   EegPatternEvent,
   EegPatternSearchResult,
@@ -13,11 +15,13 @@ import type {
 } from '../../shared/types'
 import {
   validateEegFileId,
+  validateEegPatternArtifactRequest,
   validateEegPatternSearchId,
   validateEegPatternSearchRequest,
   validateEegSignalRequest
 } from '../../shared/validation'
 import { EegEngine, EegEngineError } from './engine'
+import { writePatternArtifact } from './pattern-artifacts'
 import { resolvePython, type PythonResolution } from './interpreter'
 
 export const EEG_PATTERN_SEARCH_TIMEOUT_MS = 120_000
@@ -54,6 +58,8 @@ export interface EegServiceOptions {
   }
   /** Dedicated timeout for detect_patterns requests (ms); timeout sends cancel_search. */
   patternSearchTimeoutMs?: number
+  /** Application data root used for derived pattern annotations/exports. */
+  dataRoot?: string
 }
 
 /**
@@ -357,6 +363,9 @@ export class EegService {
       }
       if (request.kinds !== undefined) payload.kinds = request.kinds
       if (request.topN !== undefined) payload.topN = request.topN
+      if (request.profile !== undefined) payload.profile = request.profile
+      if (request.sensitivity !== undefined) payload.sensitivity = request.sensitivity
+      if (request.engine !== undefined) payload.engine = request.engine
       return await this.engine.request<EegPatternSearchResult>(
         'detect_patterns',
         payload,
@@ -415,6 +424,27 @@ export class EegService {
       )
     } catch (err) {
       throw this.mapEngineError(err)
+    }
+  }
+
+  async savePatternArtifact(rawRequest: unknown): Promise<EegPatternArtifactResult> {
+    const validation = validateEegPatternArtifactRequest(rawRequest)
+    if (!validation.ok) {
+      throw new EegServiceError(
+        'VALIDATION_ERROR',
+        validation.errors.map((entry) => entry.message).join('；')
+      )
+    }
+    if (!this.options.dataRoot) {
+      throw new EegServiceError('ARTIFACT_SAVE_FAILED', '尚未設定資料根目錄，無法儲存衍生檔案')
+    }
+    try {
+      return writePatternArtifact(this.options.dataRoot, validation.value as EegPatternArtifactRequest)
+    } catch (err) {
+      throw new EegServiceError(
+        'ARTIFACT_SAVE_FAILED',
+        err instanceof Error ? err.message : '無法儲存衍生檔案'
+      )
     }
   }
 

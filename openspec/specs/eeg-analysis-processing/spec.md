@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 原始輸入唯讀與 Foundation Operator 範圍
-分析 MUST 以唯讀方式載入來源，於開始處理前與處理完成前各計算一次來源 SHA-256，兩者不符時 MUST 以 `INPUT_CHANGED_DURING_RUN` 失敗；所有處理 MUST 在 `raw.copy()` 上執行。本階段 operator catalog 只支援 `filter`（High-pass／Low-pass／Band-pass／Notch）與 `average_reference`；其他 operator MUST NOT 被接受或暗中介入第一階段流程。
+分析 MUST 以唯讀方式載入來源，於開始處理前與處理完成前各計算一次來源 SHA-256，兩者不符時 MUST 以 `INPUT_CHANGED_DURING_RUN` 失敗；所有處理 MUST 在 `raw.copy()` 上執行。Operator catalog v1 支援 `filter`（High-pass／Low-pass／Band-pass／Notch）與 `average_reference`；v2 additive catalog 額外支援 `resample`、`reference`（average／channels／bipolar）、`interpolate_bads`、`wavelet_denoise` 與 `regress_reference`；未列於所選版本 catalog 的 operator MUST NOT 被接受或暗中介入流程。
 
 #### Scenario: 載入並驗證來源後不改原始檔
 - **WHEN** 使用者對已開啟的本機 EDF 或已治理資料集執行 Preview／Run
@@ -17,9 +17,13 @@
 - **WHEN** 處理期間來源檔案被替換、截斷或位元組改變（即使檔案大小相同）
 - **THEN** 完成前再次計算之 SHA-256 與初始值不符，回傳 `INPUT_CHANGED_DURING_RUN`，清理 staging、不發布 Artifact、不寫 completed audit
 
-#### Scenario: 拒絕第一階段範圍外 Operator
-- **WHEN** Recipe 包含 `resample`、`interpolate_bads`、`bipolar_reference`、`ica`、`epochs` 或其他未列於 Foundation catalog 的 op
-- **THEN** 驗證失敗回傳 `UNSUPPORTED_OPERATOR` 並拒絕執行，不產生部分輸出
+#### Scenario: 拒絕未列於所選 catalog 的 Operator
+- **WHEN** v1 Recipe 包含 `resample`、`interpolate_bads`、`bipolar_reference`、`ica`、`epochs` 或其他未列於該版本 Foundation catalog 的 op
+- **THEN** 驗證失敗回傳 `UNSUPPORTED_OPERATOR` 並拒絕執行，不產生部分輸出；v2 Recipe 依其 additive catalog 驗證並執行允許的 operator
+
+#### Scenario: V2 重取樣與 bipolar reference
+- **WHEN** v2 Recipe 指定 `resample` 目標取樣率與 bipolar `reference` pairs
+- **THEN** 處理在副本上重取樣並依 pairs 產生雙極衍生通道，結果及 resolved 參數記錄於 Preview／Run Manifest，來源檔不變
 
 ### Requirement: Filter Operator（HP／LP／Band-pass／Notch）
 `filter` operator MUST 支援 high-pass、low-pass、band-pass（同時指定 high／low）與 notch（一或多個頻率）並使用 MNE offline zero-phase 濾波；參數 MUST 先經 schema 驗證：至少一項有效參數、所有頻率有限且 >0、低於 Nyquist、high-pass < low-pass、notch 清單元素不重複且未逾界，拒絕未知欄位與非法型別。Filter MUST 只對未列於 `excluded_channels` 的 EEG 類型通道套用；`excluded_channels`、非 EEG 通道（如 stim／misc／eog 等）MUST 保持原值、名稱、順序、型別與單位不變。MNE 實際 resolved 參數（例如 filter length／transition bandwidth／phase／notch 設定）與耗時 MUST 記錄於 Run Manifest；filter 為離線零相位分析，不得宣稱可用於即時因果串流。

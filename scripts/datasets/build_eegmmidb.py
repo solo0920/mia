@@ -31,7 +31,7 @@ DOI = "10.13026/C28G6P"
 LICENSE_ID = "ODC-By-1.0"
 LICENSE_URL = "https://opendatacommons.org/licenses/by/1-0/"
 LICENSE_PAGE = "https://physionet.org/content/eegmmidb/view-license/1.0.0/"
-DEFAULT_SUBJECTS = [f"S{index:03d}" for index in range(1, 11)]
+DEFAULT_SUBJECTS = [f"S{index:03d}" for index in range(1, 31)]
 DEFAULT_RUNS = ["04", "06", "08", "10", "12", "14"]
 
 

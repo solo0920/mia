@@ -14,6 +14,9 @@ import { Toasts } from './components/Toasts'
 import { UpdateDialog } from './components/UpdateDialog'
 import { AcceptanceAside } from './modules/AcceptanceAside'
 import { AcceptanceModule } from './modules/AcceptanceModule'
+import { AcceptanceRecordsAside } from './modules/AcceptanceRecordsAside'
+import { AcceptanceRecordsModule } from './modules/AcceptanceRecordsModule'
+import { AcceptanceRecordsSidePane } from './modules/AcceptanceRecordsSidePane'
 import { AcceptanceSidePane } from './modules/AcceptanceSidePane'
 import { DicomAside } from './modules/DicomAside'
 import { DicomModule } from './modules/DicomModule'
@@ -65,6 +68,7 @@ function applyMenuAction(action: MenuAction): void {
         payload === 'library' ||
         payload === 'openspec' ||
         payload === 'acceptance' ||
+        payload === 'acceptance-records' ||
         payload === 'settings'
       ) {
         app.setActiveModule(payload)
@@ -114,6 +118,8 @@ function ModuleAsideContent({ moduleId }: { moduleId: string }): React.JSX.Eleme
       return <OpenSpecAside />
     case 'acceptance':
       return <AcceptanceAside />
+    case 'acceptance-records':
+      return <AcceptanceRecordsAside />
     case 'settings':
       return <SettingsAside />
     default:
@@ -143,6 +149,8 @@ function SidePaneContent(): React.JSX.Element {
       return <OpenSpecSidePane />
     case 'acceptance':
       return <AcceptanceSidePane />
+    case 'acceptance-records':
+      return <AcceptanceRecordsSidePane />
     case 'settings':
       return <SettingsSidePane />
     default:
@@ -290,6 +298,13 @@ export function App(): React.JSX.Element {
             hidden={activeModule !== 'acceptance'}
           >
             <AcceptanceModule />
+          </section>
+          <section
+            className="module-host"
+            data-module="acceptance-records"
+            hidden={activeModule !== 'acceptance-records'}
+          >
+            <AcceptanceRecordsModule />
           </section>
           <section className="module-host" data-module="settings" hidden={activeModule !== 'settings'}>
             <SettingsModule />

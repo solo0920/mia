@@ -20,11 +20,87 @@ PATTERN_ALGORITHM_VERSION = "2.2.0-worker"
 PATTERN_WORKER_MODE = "per-job-process"
 
 MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
+MAX_SNAPSHOT_BYTES_ENV = "MIA_PATTERN_MAX_SNAPSHOT_BYTES"
+PATTERN_SEGMENT_OVERLAP_SEC = 2.0
 SNAPSHOT_BLOCK_CHANNELS = 2
 SNAPSHOT_TRANSIENT_BUDGET_BYTES = 64 * 1024 * 1024
 SNAPSHOT_ESTIMATED_BYTES_PER_SAMPLE = 20
 PATTERN_RESPONSE_MAX_BYTES = 4 * 1024 * 1024
 MAX_BLOCK_CHANNELS = 64
+
+def max_snapshot_bytes() -> int:
+    """Configured maximum snapshot bytes; tests may override via env var."""
+
+    override = os.environ.get(MAX_SNAPSHOT_BYTES_ENV)
+    if override is not None and override.strip() != "":
+        try:
+            value = int(override)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return MAX_SNAPSHOT_BYTES
+
+
+def plan_segmentation(
+    n_channels: int,
+    n_times: int,
+    sfreq: float,
+    *,
+    max_snapshot_bytes_value: int | None = None,
+    overlap_seconds: float = PATTERN_SEGMENT_OVERLAP_SEC,
+) -> dict[str, Any]:
+    """Plan single-snapshot or overlapping time-segment processing.
+
+    Each segment stays within the snapshot byte limit while consecutive
+    segments overlap by enough context to preserve boundary events.
+    """
+
+    if n_channels <= 0 or n_times <= 0:
+        raise PatternError("BAD_REQUEST", "通道數與取樣點數必須大於 0")
+    limit = int(max_snapshot_bytes_value if max_snapshot_bytes_value is not None else max_snapshot_bytes())
+    full_bytes = snapshot_byte_size(n_channels, n_times)
+    if full_bytes <= limit:
+        return {
+            "mode": "single",
+            "fullSnapshotBytes": full_bytes,
+            "maxSnapshotBytes": limit,
+            "segmentSamples": n_times,
+            "overlapSamples": 0,
+            "overlapSeconds": 0.0,
+            "stepSamples": n_times,
+            "segmentCount": 1,
+        }
+    bytes_per_sample = max(1, n_channels * 4)
+    segment_samples = limit // bytes_per_sample
+    if segment_samples < 1:
+        raise PatternError(
+            "PATTERN_INPUT_TOO_LARGE",
+            f"單一取樣點超過分段快照上限（每點 {bytes_per_sample} bytes，上限 {limit} bytes）",
+            details={
+                "snapshotBytes": full_bytes,
+                "maxSnapshotBytes": limit,
+                "channels": n_channels,
+                "samples": n_times,
+            },
+        )
+    if sfreq > 0:
+        wanted_overlap = max(0, int(round(overlap_seconds * sfreq)))
+    else:
+        wanted_overlap = 0
+    overlap_samples = min(max(0, segment_samples - 1), wanted_overlap)
+    step_samples = max(1, segment_samples - overlap_samples)
+    segment_count = ((n_times - 1) // step_samples) + 1
+    return {
+        "mode": "overlapping-segments",
+        "fullSnapshotBytes": full_bytes,
+        "maxSnapshotBytes": limit,
+        "segmentSamples": segment_samples,
+        "overlapSamples": overlap_samples,
+        "overlapSeconds": round(overlap_samples / sfreq, 6) if sfreq > 0 else 0.0,
+        "stepSamples": step_samples,
+        "segmentCount": int(segment_count),
+    }
 
 WORKER_BASE_ESTIMATE_BYTES = 96 * 1024 * 1024
 PARENT_BASE_ESTIMATE_BYTES = 64 * 1024 * 1024
@@ -398,10 +474,11 @@ def nms_parameters(
 
 
 def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
-    from . import profiles
+    from . import profiles, pytorch_ranker
 
     resolved = profiles.resolve_profile(spec.get("profile"), spec.get("sensitivity"))
-    return {
+    engine = pytorch_ranker.normalize_engine(spec.get("engine"))
+    parameters: dict[str, Any] = {
         "topN": int(spec.get("topN", DEFAULT_TOP_N)),
         "blockChannels": int(spec.get("blockChannels", SNAPSHOT_BLOCK_CHANNELS)),
         "transientBudgetBytes": int(
@@ -411,11 +488,17 @@ def pattern_parameters(spec: dict[str, Any]) -> dict[str, Any]:
         "sensitivity": resolved["sensitivity"],
         "profileVersion": resolved["profileVersion"],
         "thresholdScale": resolved["thresholdScale"],
+        "engine": engine,
+        "ranker": pytorch_ranker.static_metadata(engine),
         "quality": quality_parameters(),
         "spatial": spatial_parameters(),
         "detectors": detector_parameters(resolved["profile"], resolved["sensitivity"]),
         "nms": nms_parameters(resolved["profile"], resolved["sensitivity"]),
     }
+    segmentation = spec.get("segmentation")
+    if isinstance(segmentation, dict):
+        parameters["segmentation"] = dict(segmentation)
+    return parameters
 
 
 def spatial_parameters() -> dict[str, Any]:

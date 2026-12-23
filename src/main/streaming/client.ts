@@ -1,4 +1,5 @@
 import {
+  decodeDspBinaryPacket,
   parseStreamServerFrame,
   STREAM_FIXTURE_DATASET_ID,
   STREAM_FIXTURE_DATASET_VERSION,
@@ -15,8 +16,17 @@ import {
   type StreamStatusFrame,
 } from '../../shared/streaming'
 import type {
+  DspChunkRequest,
+  DspCreateRequest,
+  DspDeleteResult,
+  DspPacketResult,
+  DspSessionResult,
   EegStreamChunkEvent,
   EegStreamConnectionState,
+  EegStreamInferenceChunkRequest,
+  EegStreamInferenceChunkResult,
+  EegStreamInferenceDeleteResult,
+  EegStreamInferenceSession,
   EegStreamSessionState,
   EegStreamStatus
 } from '../../shared/types'
@@ -334,6 +344,8 @@ export class StreamClient {
   private terminated = false
   private disposed = false
   private operationGeneration = 0
+  private dspSessions = new Set<string>()
+  private inferenceSessions = new Set<string>()
   private userPauseIntent = false
   private pausePending = false
   private explicitResumePending = false
@@ -540,6 +552,255 @@ export class StreamClient {
       throw new StreamClientError(code, message, response.status)
     }
     return payload as T
+  }
+
+  private async requestBinary(
+    path: string,
+    init: { method: string; body?: unknown; timeoutMs?: number } = { method: 'GET' }
+  ): Promise<{ bytes: ArrayBuffer; headers: Record<string, string> }> {
+    const fetchImpl = this.options.fetchImpl ?? (globalThis as { fetch?: typeof fetch }).fetch
+    if (typeof fetchImpl !== 'function') {
+      throw new StreamClientError('STREAM_NETWORK_UNAVAILABLE', '無法使用主程序 HTTP 用戶端')
+    }
+    const base = this.options.getBaseUrl().replace(/\/+$/, '')
+    const token = this.options.getToken()
+    const controller = new AbortController()
+    const timeoutMs = init.timeoutMs ?? this.config.commandTimeoutMs
+    const timer = this.setTimer(() => controller.abort(), timeoutMs)
+    const headers: Record<string, string> = {
+      Accept: 'application/octet-stream',
+      Authorization: `Bearer ${token}`
+    }
+    let body: string | undefined
+    if (init.body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      body = JSON.stringify(init.body)
+    }
+    let response: Response
+    try {
+      response = await fetchImpl(`${base}${path}`, {
+        method: init.method,
+        headers,
+        ...(body !== undefined ? { body } : {}),
+        signal: controller.signal
+      })
+    } catch (err) {
+      const aborted =
+        err instanceof Error && (err.name === 'AbortError' || /aborted/i.test(err.message))
+      throw new StreamClientError(
+        aborted ? 'STREAM_TIMEOUT' : 'STREAM_NETWORK_ERROR',
+        aborted ? '本機串流服務回應逾時' : '無法連線本機串流服務'
+      )
+    } finally {
+      this.clearTimer(timer)
+    }
+    if (!response.ok) {
+      let payload: unknown = null
+      try {
+        const text = await response.text()
+        if (text !== '') payload = JSON.parse(text)
+      } catch {
+        payload = null
+      }
+      const record =
+        payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
+      const code = typeof record.code === 'string' ? record.code : `HTTP_${response.status}`
+      const message =
+        typeof record.message === 'string' && record.message !== ''
+          ? record.message
+          : `本機串流服務回應 HTTP ${response.status}`
+      throw new StreamClientError(code, message, response.status)
+    }
+    const headerNames = ['x-dsp-ready', 'x-dsp-total-samples', 'x-dsp-reset']
+    const responseHeaders: Record<string, string> = {}
+    for (const name of headerNames) {
+      const value = response.headers?.get?.(name)
+      if (typeof value === 'string') responseHeaders[name] = value
+    }
+    let bytes: ArrayBuffer
+    try {
+      bytes = await response.arrayBuffer()
+    } catch {
+      throw new StreamClientError('STREAM_BINARY_READ_FAILED', '無法讀取本機串流二進位封包')
+    }
+    return { bytes, headers: responseHeaders }
+  }
+
+  async createDspSession(request: DspCreateRequest): Promise<DspSessionResult> {
+    if (this.disposed) {
+      throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    }
+    const body: Record<string, unknown> = { contract: request.contract }
+    if (request.normalizationStats !== undefined) {
+      body.normalization_stats = request.normalizationStats
+    }
+    if (request.eaMatrix !== undefined) body.ea_matrix = request.eaMatrix
+    const payload = await this.requestJson<{ dsp_session_id?: unknown }>(
+      '/api/v1/eeg/stream/dsp/sessions',
+      { method: 'POST', body }
+    )
+    if (!payload || typeof payload.dsp_session_id !== 'string' || payload.dsp_session_id === '') {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機串流服務回傳無效的 DSP 工作階段')
+    }
+    if (!/^dsp-[a-f0-9]{1,32}$/.test(payload.dsp_session_id)) {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機串流服務回傳無效的 DSP 工作階段 ID')
+    }
+    this.dspSessions.add(payload.dsp_session_id)
+    return { dspSessionId: payload.dsp_session_id }
+  }
+
+  async processDspChunk(request: DspChunkRequest): Promise<DspPacketResult> {
+    if (this.disposed) {
+      throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    }
+    if (!/^dsp-[a-f0-9]{1,32}$/.test(request.dspSessionId)) {
+      throw new StreamClientError('VALIDATION_ERROR', 'dspSessionId 無效')
+    }
+    const body: Record<string, unknown> = {
+      samples: request.samples,
+      timestamp: request.timestamp
+    }
+    if (request.probs !== undefined) body.probs = request.probs
+    const { bytes, headers } = await this.requestBinary(
+      `/api/v1/eeg/stream/dsp/sessions/${encodeURIComponent(request.dspSessionId)}/chunks`,
+      { method: 'POST', body, timeoutMs: this.config.commandTimeoutMs }
+    )
+    let packet
+    try {
+      packet = decodeDspBinaryPacket(bytes)
+    } catch (err) {
+      throw new StreamClientError(
+        'STREAM_INVALID_PACKET',
+        err instanceof Error ? err.message : 'DSP 二進位封包格式無效'
+      )
+    }
+    const headerReady =
+      headers['x-dsp-ready'] === '1'
+        ? true
+        : headers['x-dsp-ready'] === '0'
+          ? false
+          : packet.ready
+    const totalRaw = headers['x-dsp-total-samples']
+    const parsedTotal = totalRaw === undefined ? 0 : Number.parseInt(totalRaw, 10)
+    if (!Number.isInteger(parsedTotal) || parsedTotal < 0) {
+      throw new StreamClientError('STREAM_INVALID_PACKET', 'DSP 封包 total-samples header 無效')
+    }
+    return {
+      ...packet,
+      headerReady,
+      totalSamples: parsedTotal,
+      resetForGap: headers['x-dsp-reset'] === '1'
+    }
+  }
+
+  async deleteDspSession(dspSessionId: string): Promise<DspDeleteResult> {
+    if (this.disposed) {
+      throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    }
+    if (!/^dsp-[a-f0-9]{1,32}$/.test(dspSessionId)) {
+      throw new StreamClientError('VALIDATION_ERROR', 'dspSessionId 無效')
+    }
+    const payload = await this.requestJson<{ deleted?: unknown; dsp_session_id?: unknown }>(
+      `/api/v1/eeg/stream/dsp/sessions/${encodeURIComponent(dspSessionId)}`,
+      { method: 'DELETE' }
+    )
+    if (!payload || payload.deleted !== true || payload.dsp_session_id !== dspSessionId) {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機串流服務回傳無效的 DSP 刪除結果')
+    }
+    this.dspSessions.delete(dspSessionId)
+    return { deleted: true, dspSessionId }
+  }
+
+  async createInferenceSession(request: {
+    modelBase64: string
+    contract: Record<string, unknown>
+    normalizationStats?: Record<string, unknown>
+    classNames?: string[]
+    labelSource?: string
+    historySize?: number
+  }): Promise<EegStreamInferenceSession> {
+    if (this.disposed) throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    if (typeof request.modelBase64 !== 'string' || request.modelBase64 === '') {
+      throw new StreamClientError('VALIDATION_ERROR', '需要 modelBase64')
+    }
+    const body: Record<string, unknown> = {
+      modelBase64: request.modelBase64,
+      contract: request.contract
+    }
+    if (request.normalizationStats !== undefined) body.normalizationStats = request.normalizationStats
+    if (request.classNames !== undefined) body.classNames = request.classNames
+    if (request.labelSource !== undefined) body.labelSource = request.labelSource
+    if (request.historySize !== undefined) body.historySize = request.historySize
+    const payload = await this.requestJson<Record<string, unknown>>(
+      '/api/v1/eeg/stream/inference/sessions',
+      { method: 'POST', body, timeoutMs: Math.max(this.config.commandTimeoutMs, 60000) }
+    )
+    if (
+      !payload ||
+      typeof payload.inferenceSessionId !== 'string' ||
+      !/^inf-[a-f0-9]{1,32}$/.test(payload.inferenceSessionId) ||
+      typeof payload.modelSha256 !== 'string' ||
+      !Array.isArray(payload.modelInputShape) ||
+      !Array.isArray(payload.classNames)
+    ) {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機推論服務回傳無效的工作階段資訊')
+    }
+    this.inferenceSessions.add(payload.inferenceSessionId)
+    return {
+      inferenceSessionId: payload.inferenceSessionId,
+      dspSessionId: typeof payload.dspSessionId === 'string' ? payload.dspSessionId : undefined,
+      modelSha256: payload.modelSha256,
+      contractSha256: typeof payload.contractSha256 === 'string' ? payload.contractSha256 : '',
+      modelInputShape: payload.modelInputShape as number[],
+      classNames: payload.classNames as string[],
+      labelSource:
+        payload.labelSource === 'simulated' || payload.labelSource === 'none' || payload.labelSource === 'manual'
+          ? payload.labelSource
+          : 'manual',
+      ...(payload.processingMode === 'offline_window_emulation' || payload.processingMode === 'causal_iir'
+        ? { processingMode: payload.processingMode }
+        : {}),
+      preprocessingWarning:
+        typeof payload.preprocessingWarning === 'string' ? payload.preprocessingWarning : null,
+      windowCount: typeof payload.windowCount === 'number' ? payload.windowCount : 0,
+      researchOnly: payload.researchOnly === true,
+      note: typeof payload.note === 'string' ? payload.note : undefined
+    }
+  }
+
+  async processInferenceChunk(request: EegStreamInferenceChunkRequest): Promise<EegStreamInferenceChunkResult> {
+    if (this.disposed) throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    if (!/^inf-[a-f0-9]{1,32}$/.test(request.inferenceSessionId)) {
+      throw new StreamClientError('VALIDATION_ERROR', 'inferenceSessionId 無效')
+    }
+    const body: Record<string, unknown> = { samples: request.samples }
+    if (request.timestamp !== undefined) body.timestamp = request.timestamp
+    if (request.samplingRate !== undefined) body.samplingRate = request.samplingRate
+    if (request.truth !== undefined) body.truth = request.truth
+    const payload = await this.requestJson<Record<string, unknown>>(
+      `/api/v1/eeg/stream/inference/sessions/${encodeURIComponent(request.inferenceSessionId)}/chunks`,
+      { method: 'POST', body, timeoutMs: Math.max(this.config.commandTimeoutMs, 30000) }
+    )
+    if (!payload || typeof payload.ready !== 'boolean' || !Array.isArray(payload.classNames)) {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機推論服務回傳無效的推論結果')
+    }
+    return payload as unknown as EegStreamInferenceChunkResult
+  }
+
+  async deleteInferenceSession(inferenceSessionId: string): Promise<EegStreamInferenceDeleteResult> {
+    if (this.disposed) throw new StreamClientError('STREAM_DISPOSED', '本機串流代理已關閉')
+    if (!/^inf-[a-f0-9]{1,32}$/.test(inferenceSessionId)) {
+      throw new StreamClientError('VALIDATION_ERROR', 'inferenceSessionId 無效')
+    }
+    const payload = await this.requestJson<{ deleted?: unknown; inferenceSessionId?: unknown }>(
+      `/api/v1/eeg/stream/inference/sessions/${encodeURIComponent(inferenceSessionId)}`,
+      { method: 'DELETE' }
+    )
+    if (!payload || payload.deleted !== true || payload.inferenceSessionId !== inferenceSessionId) {
+      throw new StreamClientError('STREAM_INVALID_RESPONSE', '本機推流服務回傳無效的推論刪除結果')
+    }
+    this.inferenceSessions.delete(inferenceSessionId)
+    return { deleted: true, inferenceSessionId }
   }
 
   private createStreamWebSocket(): (url: string, ticket: string) => StreamWebSocketLike {
@@ -1912,6 +2173,21 @@ export class StreamClient {
     this.closeWebSocketSilently()
     this.ws = null
     this.ticketValue = null
+    const dspSessions = [...this.dspSessions]
+    this.dspSessions.clear()
+    for (const inferenceSessionId of [...this.inferenceSessions]) {
+      void this.requestJson(`/api/v1/eeg/stream/inference/sessions/${encodeURIComponent(inferenceSessionId)}`, {
+        method: 'DELETE',
+        timeoutMs: 1000
+      }).catch(() => {})
+    }
+    this.inferenceSessions.clear()
+    for (const dspSessionId of dspSessions) {
+      void this.requestJson(`/api/v1/eeg/stream/dsp/sessions/${encodeURIComponent(dspSessionId)}`, {
+        method: 'DELETE',
+        timeoutMs: 1000
+      }).catch(() => {})
+    }
   }
 }
 

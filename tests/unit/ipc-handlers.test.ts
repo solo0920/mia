@@ -22,7 +22,12 @@ import { SettingsStore } from '../../src/main/store/settings-store'
 import { makeTestUpdateService } from '../helpers/fake-update-service'
 import { INVOKE_CHANNELS, IPC } from '../../src/shared/channels'
 import { fieldErrorsFromError } from '../../src/shared/errors'
-import type { AppInfo, QualityReport, Result } from '../../src/shared/types'
+import type {
+  AppInfo,
+  OpenSpecAcceptanceRecordDetail,
+  QualityReport,
+  Result
+} from '../../src/shared/types'
 
 const FIXTURE = join(__dirname, '..', 'fixtures', 'dicom', 'ct_gray_1.dcm')
 
@@ -931,5 +936,66 @@ describe('EEG Analysis IPC handlers', () => {
     const handlers = createIpcHandlers(ctx.deps)
     const result = await handlers[IPC.eegAnalysisGetRuntimeStatus]()
     await expectFail(result, 'ANALYSIS_UNAVAILABLE')
+  })
+
+  it('validates and forwards acceptance record queries', async () => {
+    const { handlers, deps } = makeDeps()
+    const recordsOverview = {
+      workspaceRoot: '/tmp/mia',
+      workspaceFound: true,
+      records: [],
+      generatedAt: '2026-12-20T00:00:00.000Z'
+    }
+    const detail: OpenSpecAcceptanceRecordDetail = {
+      change: 'add-alpha',
+      workspacePath: 'openspec/changes/add-alpha',
+      title: 'add-alpha',
+      summary: '',
+      archivedPath: null,
+      archivedAt: null,
+      updatedAt: '2026-12-20T00:00:00.000Z',
+      acceptanceTask: null,
+      items: [],
+      documents: [],
+      acceptedItems: 0,
+      totalItems: 0,
+      allItemsAccepted: false,
+      acceptedCount: 0,
+      totalDocuments: 0,
+      allDocumentsAccepted: false,
+      manualAcceptancePassed: false,
+      completedTasks: 0,
+      totalTasks: 0,
+      validateValid: true,
+      validationMessage: '',
+      archiveReady: false,
+      archiveBlocked: false,
+      archiveBlockers: [],
+      history: []
+    }
+    const recordsSpy = vi
+      .spyOn(deps.openspecService, 'acceptanceRecords')
+      .mockResolvedValue(recordsOverview)
+    const readSpy = vi
+      .spyOn(deps.openspecService, 'readAcceptanceRecord')
+      .mockResolvedValue(detail)
+
+    expect(await handlers[IPC.openspecAcceptanceRecords]()).toEqual({
+      ok: true,
+      data: recordsOverview
+    })
+    expect(recordsSpy).toHaveBeenCalledTimes(1)
+
+    await expectFail(await handlers[IPC.openspecReadAcceptanceRecord](null))
+    await expectFail(await handlers[IPC.openspecReadAcceptanceRecord]('add-alpha'))
+    await expectFail(await handlers[IPC.openspecReadAcceptanceRecord]({ change: '   ' }))
+    await expectFail(await handlers[IPC.openspecReadAcceptanceRecord]({ change: 'x'.repeat(257) }))
+    expect(readSpy).not.toHaveBeenCalled()
+
+    expect(await handlers[IPC.openspecReadAcceptanceRecord]({ change: ' add-alpha ' })).toEqual({
+      ok: true,
+      data: detail
+    })
+    expect(readSpy).toHaveBeenCalledWith({ change: 'add-alpha' })
   })
 })

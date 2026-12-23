@@ -23,6 +23,15 @@ COPY backend/ai_platform /app/backend/ai_platform
 COPY backend/pytorch_models /app/backend/pytorch_models
 COPY backend/pytorch_workbench /app/backend/pytorch_workbench
 COPY backend/training /app/backend/training
+COPY backend/eeg_analysis /app/backend/eeg_analysis
+COPY backend/eeg_offline_foundation /app/backend/eeg_offline_foundation
+COPY backend/denoising /app/backend/denoising
+COPY backend/deployment /app/backend/deployment
+COPY backend/preprocessing_contract /app/backend/preprocessing_contract
+COPY backend/interpretability /app/backend/interpretability
+COPY backend/model_trust /app/backend/model_trust
+COPY backend/eeg_patterns /app/backend/eeg_patterns
+COPY backend/streaming /app/backend/streaming
 COPY models /app/models
 COPY datasets /app/datasets
 

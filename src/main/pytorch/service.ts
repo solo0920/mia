@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import { parseJsonc, parseVsCodeTheme } from '../../shared/code-theme'
+import { LocalLlmError, LocalLlmStore } from './local-llm'
 import {
   PYTORCH_ANALYZER_VERSION,
   analyzePyTorchSource
@@ -20,12 +21,44 @@ import {
 import type {
   ImportedCodeTheme,
   PyTorchAcceptanceDataset,
+  PyTorchAutomationContext,
+  PyTorchAutomationEvaluationInput,
+  PyTorchAutomationEvaluationReport,
+  PyTorchAutomationHpoInput,
+  PyTorchAutomationPromotionInput,
+  PyTorchAutomationProvenanceInput,
+  PyTorchAutomationProvenanceResult,
+  PyTorchAutomationProvenanceVerifyInput,
+  PyTorchAutomationQualityInput,
+  PyTorchAutomationQualityReport,
+  PyTorchAutomationReloadInput,
+  PyTorchAutomationTriggerInput,
+  PyTorchAutomationVerifyResult,
   PyTorchComparisonReport,
+  PyTorchAdaptInput,
+  PyTorchAdaptReport,
+  PyTorchBenchmarkReport,
+  PyTorchDeploymentActionResult,
   PyTorchEvaluationReport,
   PyTorchEvaluationRequest,
+  PyTorchExperimentReport,
+  PyTorchExportReport,
+  PyTorchHpoStudy,
+  PyTorchPromotionResult,
+  PyTorchRetrainTriggerReport,
+  PyTorchExperimentSubmitInput,
+  PyTorchGateReport,
+  PyTorchInterpretabilityReport,
+  PyTorchLifecycleCreateInput,
+  PyTorchLocalLlmConfig,
+  PyTorchLocalLlmConfigInput,
+  PyTorchLocalLlmGuide,
+  PyTorchLifecycleTransitionInput,
   PyTorchMetric,
+  PyTorchModelLifecycleVersion,
   PyTorchModelIO,
   PyTorchModelOverview,
+  PyTorchModelCard,
   PyTorchModelRecord,
   PyTorchModelSource,
   PyTorchModelSummary,
@@ -36,6 +69,9 @@ import type {
   PyTorchSourceAnalysis,
   PyTorchTrainingJob,
   PyTorchTrainingSubmitInput,
+  PyTorchThresholdConfirmInput,
+  PyTorchThresholdPolicy,
+  PyTorchTrustAuditEvent,
   PyTorchWorkbenchConfig,
   PyTorchWorkbenchContext
 } from '../../shared/types'
@@ -95,6 +131,8 @@ export interface PyTorchServiceOptions {
   cacheDir?: string
   /** Main-process transport to the remote FastAPI workbench runtime. */
   backend?: PyTorchBackendTransport
+  /** Optional local LLM guide store (loopback OpenAI-compatible endpoint). */
+  localLlm?: LocalLlmStore
   now?: () => Date
 }
 
@@ -305,6 +343,7 @@ export class PyTorchService {
   private readonly pickThemeFile?: () => Promise<string | null>
   private readonly cacheDir: string
   private readonly backend?: PyTorchBackendTransport
+  private readonly localLlm?: LocalLlmStore
   private readonly now: () => Date
 
   constructor(options: PyTorchServiceOptions) {
@@ -315,6 +354,7 @@ export class PyTorchService {
     this.pickThemeFile = options.pickThemeFile
     this.cacheDir = resolve(options.cacheDir ?? resolve(workspaceRoot, 'var', 'mia-cache', 'pytorch-analysis'))
     this.backend = options.backend
+    this.localLlm = options.localLlm
     this.now = options.now ?? (() => new Date())
   }
 
@@ -833,7 +873,10 @@ export class PyTorchService {
         datasets: [],
         jobs: [],
         evaluations: [],
-        comparison: emptyComparisonReport(generatedAt)
+        comparison: emptyComparisonReport(generatedAt),
+        gateReports: [],
+        gateReportsError: null,
+        experiments: []
       }
     }
     try {
@@ -847,7 +890,23 @@ export class PyTorchService {
         evaluations: Array.isArray(payload.evaluations) ? (payload.evaluations as PyTorchEvaluationReport[]) : [],
         comparison: isRecord(payload.comparison)
           ? (payload.comparison as unknown as PyTorchComparisonReport)
-          : emptyComparisonReport(generatedAt)
+          : emptyComparisonReport(generatedAt),
+        gateReports: Array.isArray(payload.gateReports) ? (payload.gateReports as PyTorchGateReport[]) : [],
+        gateReportsError: typeof payload.gateReportsError === 'string' ? payload.gateReportsError : null,
+        workerRuntime: payload.workerRuntime === 'docker' ? 'docker' : 'local',
+        workerImageDigest: typeof payload.workerImageDigest === 'string' ? payload.workerImageDigest : null,
+        experiments: Array.isArray(payload.experiments)
+          ? (payload.experiments as PyTorchExperimentReport[])
+          : [],
+        artifacts: Array.isArray(payload.artifacts) ? (payload.artifacts as import('../../shared/types').PyTorchArtifactRecord[]) : [],
+        artifactsError: typeof payload.artifactsError === 'string' ? payload.artifactsError : null,
+        serviceDeployment: isRecord(payload.serviceDeployment)
+          ? (payload.serviceDeployment as unknown as import('../../shared/types').PyTorchServiceDeploymentStatus)
+          : null,
+        automation: isRecord(payload.automation)
+          ? (payload.automation as unknown as PyTorchAutomationContext)
+          : null,
+        automationError: typeof payload.automationError === 'string' ? payload.automationError : null
       }
     } catch (err) {
       return {
@@ -857,9 +916,301 @@ export class PyTorchService {
         datasets: [],
         jobs: [],
         evaluations: [],
-        comparison: emptyComparisonReport(generatedAt)
+        comparison: emptyComparisonReport(generatedAt),
+        gateReports: [],
+        gateReportsError: null,
+        experiments: []
       }
     }
+  }
+
+  async automationContext(): Promise<PyTorchAutomationContext> {
+    const payload = await this.backendJson(
+      'GET',
+      '/api/v1/pytorch/workbench/automation/context',
+      undefined,
+      30000
+    )
+    const context = isRecord(payload.automation) ? payload.automation : isRecord(payload.context) ? payload.context : null
+    if (!isRecord(context)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳自動化狀態')
+    }
+    return context as unknown as PyTorchAutomationContext
+  }
+
+  async recordAutomationProvenance(
+    rawInput: PyTorchAutomationProvenanceInput
+  ): Promise<PyTorchAutomationProvenanceResult> {
+    const datasetId = cleanString(rawInput?.datasetId)
+    const version = cleanString(rawInput?.version)
+    if (!datasetId || !isSafePyTorchSegment(datasetId) || !version || !isSafePyTorchSegment(version)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'datasetId 與 version 必須是有效字串')
+    }
+    const body: Record<string, unknown> = { datasetId, version }
+    if (rawInput.holdoutSubjects !== undefined) {
+      if (
+        !Array.isArray(rawInput.holdoutSubjects) ||
+        rawInput.holdoutSubjects.some((item) => typeof item !== 'string' || item.trim() === '')
+      ) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'holdoutSubjects 必須是受試者字串陣列')
+      }
+      body.holdoutSubjects = rawInput.holdoutSubjects
+    }
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/provenance',
+      body,
+      120000
+    )
+    if (!isRecord(payload.provenance)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳 provenance 快照')
+    }
+    return payload as unknown as PyTorchAutomationProvenanceResult
+  }
+
+  async verifyAutomationProvenance(
+    rawInput: PyTorchAutomationProvenanceVerifyInput
+  ): Promise<PyTorchAutomationVerifyResult> {
+    const datasetId = cleanString(rawInput?.datasetId)
+    const version = cleanString(rawInput?.version)
+    if (!datasetId || !version) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'datasetId 與 version 必須是非空字串')
+    }
+    const body: Record<string, unknown> = { datasetId, version }
+    if (rawInput.manifestSha256 !== undefined) {
+      if (typeof rawInput.manifestSha256 !== 'string' || !SHA256_RE.test(rawInput.manifestSha256)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'manifestSha256 必須是 64 位 hex')
+      }
+      body.manifestSha256 = rawInput.manifestSha256
+    }
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/provenance/verify',
+      body,
+      120000
+    )
+    return payload as unknown as PyTorchAutomationVerifyResult
+  }
+
+  async checkAutomationQuality(
+    rawInput: PyTorchAutomationQualityInput
+  ): Promise<PyTorchAutomationQualityReport> {
+    const body: Record<string, unknown> = {}
+    if (rawInput?.jobId !== undefined) {
+      if (typeof rawInput.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawInput.jobId)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 格式無效')
+      }
+      body.jobId = rawInput.jobId
+    }
+    const datasetId = cleanString(rawInput?.datasetId)
+    const version = cleanString(rawInput?.version)
+    if (datasetId) body.datasetId = datasetId
+    if (version) body.version = version
+    if (rawInput?.subjects !== undefined) {
+      if (!Array.isArray(rawInput.subjects) || rawInput.subjects.some((item) => typeof item !== 'string')) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'subjects 必須是字串陣列')
+      }
+      body.subjects = rawInput.subjects
+    }
+    if (rawInput?.split !== undefined) body.split = rawInput.split
+    for (const key of ['maxFilesPerSubject', 'maxEpochsPerRecording'] as const) {
+      const value = rawInput?.[key]
+      if (value !== undefined) {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 512) {
+          throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是正整數`)
+        }
+        body[key] = value
+      }
+    }
+    for (const key of ['flatlineStdUv', 'iqrK'] as const) {
+      const value = rawInput?.[key]
+      if (value !== undefined) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+          throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是非負有限數`)
+        }
+        body[key] = value
+      }
+    }
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/quality',
+      body,
+      300000
+    )
+    const report = isRecord(payload.quality) ? payload.quality : isRecord(payload.report) ? payload.report : null
+    if (!isRecord(report)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳資料品質報告')
+    }
+    return report as unknown as PyTorchAutomationQualityReport
+  }
+
+  async runAutomationHpo(rawInput: PyTorchAutomationHpoInput): Promise<PyTorchHpoStudy> {
+    if (typeof rawInput?.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawInput.jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 格式無效')
+    }
+    const body: Record<string, unknown> = { jobId: rawInput.jobId }
+    if (rawInput.parameterSpace !== undefined) body.parameterSpace = rawInput.parameterSpace
+    for (const key of ['maxTrials', 'stages', 'epochs'] as const) {
+      const value = rawInput[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是正整數`)
+      }
+      body[key] = value
+    }
+    if (rawInput.epochsPerStage !== undefined) {
+      if (
+        !Array.isArray(rawInput.epochsPerStage) ||
+        rawInput.epochsPerStage.some((item) => typeof item !== 'number' || !Number.isInteger(item) || item < 1)
+      ) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'epochsPerStage 必須是正整數陣列')
+      }
+      body.epochsPerStage = rawInput.epochsPerStage
+    }
+    const payload = await this.backendJson('POST', '/api/v1/pytorch/workbench/automation/hpo', body, 600000)
+    const study = isRecord(payload.study) ? payload.study : isRecord(payload.hpo) ? payload.hpo : null
+    if (!isRecord(study)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳 HPO study')
+    }
+    return study as unknown as PyTorchHpoStudy
+  }
+
+  async evaluateAutomation(
+    rawInput: PyTorchAutomationEvaluationInput
+  ): Promise<PyTorchAutomationEvaluationReport> {
+    if (typeof rawInput?.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawInput.jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 格式無效')
+    }
+    const body: Record<string, unknown> = { jobId: rawInput.jobId }
+    for (const key of ['datasetId', 'version', 'operator', 'notes'] as const) {
+      const value = rawInput[key]
+      if (typeof value === 'string' && value.trim() !== '') body[key] = value.trim()
+    }
+    if (rawInput.gatePolicy !== undefined) body.gatePolicy = rawInput.gatePolicy
+    for (const key of ['atol', 'latencyWarmup', 'latencyIterations', 'maxEpochsPerRecording'] as const) {
+      const value = rawInput[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是數值`)
+      }
+      body[key] = value
+    }
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/evaluations',
+      body,
+      600000
+    )
+    const report = isRecord(payload.evaluation) ? payload.evaluation : isRecord(payload.report) ? payload.report : null
+    if (!isRecord(report)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳自動化評測報告')
+    }
+    return report as unknown as PyTorchAutomationEvaluationReport
+  }
+
+  async promoteAutomation(rawInput: PyTorchAutomationPromotionInput): Promise<PyTorchPromotionResult> {
+    if (typeof rawInput?.evaluationId !== 'string' || !/^PTEVAL-[0-9]{4,}$/.test(rawInput.evaluationId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'evaluationId 格式無效')
+    }
+    const body: Record<string, unknown> = { evaluationId: rawInput.evaluationId }
+    if (rawInput.minImprovement !== undefined) {
+      if (typeof rawInput.minImprovement !== 'number' || !Number.isFinite(rawInput.minImprovement)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'minImprovement 必須是數值')
+      }
+      body.minImprovement = rawInput.minImprovement
+    }
+    if (rawInput.autoReload !== undefined) body.autoReload = rawInput.autoReload
+    if (rawInput.operator !== undefined) body.operator = rawInput.operator
+    if (rawInput.notes !== undefined) body.notes = rawInput.notes
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/promotions',
+      body,
+      300000
+    )
+    if (!isRecord(payload.promotion)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳晉升紀錄')
+    }
+    return payload as unknown as PyTorchPromotionResult
+  }
+
+  async reloadAutomation(input?: PyTorchAutomationReloadInput): Promise<PyTorchDeploymentActionResult> {
+    const body: Record<string, unknown> = {}
+    if (input?.evaluationId !== undefined) {
+      if (typeof input.evaluationId !== 'string' || !/^PTEVAL-[0-9]{4,}$/.test(input.evaluationId)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'evaluationId 格式無效')
+      }
+      body.evaluationId = input.evaluationId
+    }
+    if (input?.operator !== undefined) body.operator = input.operator
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/deploy/reload',
+      body,
+      300000
+    )
+    if (!isRecord(payload.reload)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳 reload 結果')
+    }
+    return payload as unknown as PyTorchDeploymentActionResult
+  }
+
+  async rollbackAutomation(input?: PyTorchAutomationReloadInput): Promise<PyTorchDeploymentActionResult> {
+    const body: Record<string, unknown> = {}
+    if (input?.operator !== undefined) body.operator = input.operator
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/deploy/rollback',
+      body,
+      300000
+    )
+    if (!isRecord(payload.rollback) && !isRecord(payload.reload)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳 rollback 結果')
+    }
+    return payload as unknown as PyTorchDeploymentActionResult
+  }
+
+  async checkAutomationTriggers(
+    rawInput: PyTorchAutomationTriggerInput
+  ): Promise<PyTorchRetrainTriggerReport> {
+    if (typeof rawInput?.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(rawInput.jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 格式無效')
+    }
+    const body: Record<string, unknown> = { jobId: rawInput.jobId }
+    for (const key of ['driftThreshold', 'driftChannelFraction'] as const) {
+      const value = rawInput[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是非負數值`)
+      }
+      body[key] = value
+    }
+    if (rawInput.autoSubmit !== undefined) body.autoSubmit = rawInput.autoSubmit
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/automation/triggers/check',
+      body,
+      300000
+    )
+    const report = isRecord(payload.report) ? payload.report : isRecord(payload.triggers) ? payload.triggers : null
+    if (!isRecord(report)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳重訓觸發報告')
+    }
+    return report as unknown as PyTorchRetrainTriggerReport
+  }
+
+  async submitExperiment(rawInput: PyTorchExperimentSubmitInput): Promise<PyTorchExperimentReport> {
+    const input = validateExperimentSubmitInput(rawInput)
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/pytorch/workbench/experiments',
+      input,
+      60000
+    )
+    if (!isRecord(payload.experiment)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳研究實驗報告')
+    }
+    return payload.experiment as unknown as PyTorchExperimentReport
   }
 
   async submitTraining(rawInput: PyTorchTrainingSubmitInput): Promise<PyTorchTrainingJob> {
@@ -907,6 +1258,327 @@ export class PyTorchService {
     }
     return payload.comparison as unknown as PyTorchComparisonReport
   }
+
+  async interpretabilityForJob(jobId: string): Promise<PyTorchInterpretabilityReport> {
+    if (!/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 格式無效')
+    }
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/interpretability/workbench/${encodeURIComponent(jobId)}`,
+      undefined,
+      60000
+    )
+    if (!isRecord(payload.report)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳可解釋性報告')
+    }
+    return payload.report as unknown as PyTorchInterpretabilityReport
+  }
+
+  async getModelTrustPolicy(): Promise<PyTorchThresholdPolicy> {
+    const payload = await this.backendJson('GET', '/api/v1/model-trust/policy', undefined, 30000)
+    if (!isRecord(payload.policy)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳門檻政策')
+    }
+    return payload.policy as unknown as PyTorchThresholdPolicy
+  }
+
+  async confirmModelTrustPolicy(rawInput: PyTorchThresholdConfirmInput): Promise<PyTorchThresholdPolicy> {
+    const input = validateThresholdConfirmInput(rawInput)
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/model-trust/policy/confirm',
+      input,
+      30000
+    )
+    if (!isRecord(payload.policy)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳確認後的門檻政策')
+    }
+    return payload.policy as unknown as PyTorchThresholdPolicy
+  }
+
+  async listModelCards(): Promise<PyTorchModelCard[]> {
+    const payload = await this.backendJson('GET', '/api/v1/model-trust/model-cards', undefined, 30000)
+    if (!Array.isArray(payload.modelCards)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端模型卡清單格式無效')
+    }
+    return payload.modelCards as PyTorchModelCard[]
+  }
+
+  async listModelTrustAudit(limit = 20): Promise<PyTorchTrustAuditEvent[]> {
+    const safeLimit = Number.isInteger(limit) && limit >= 1 && limit <= 200 ? limit : 20
+    const payload = await this.backendJson(
+      'GET',
+      `/api/v1/model-trust/audit?limit=${safeLimit}`,
+      undefined,
+      30000
+    )
+    if (!Array.isArray(payload.events)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端 audit 清單格式無效')
+    }
+    return payload.events as PyTorchTrustAuditEvent[]
+  }
+
+  async listModelLifecycleVersions(): Promise<PyTorchModelLifecycleVersion[]> {
+    const payload = await this.backendJson(
+      'GET',
+      '/api/v1/model-trust/lifecycle/versions',
+      undefined,
+      30000
+    )
+    if (!Array.isArray(payload.versions)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端模型生命週期清單格式無效')
+    }
+    return payload.versions as PyTorchModelLifecycleVersion[]
+  }
+
+  async createModelLifecycleVersion(
+    rawInput: PyTorchLifecycleCreateInput
+  ): Promise<PyTorchModelLifecycleVersion> {
+    const input = validateLifecycleCreateInput(rawInput)
+    const payload = await this.backendJson(
+      'POST',
+      '/api/v1/model-trust/lifecycle/versions',
+      input,
+      30000
+    )
+    if (!isRecord(payload.version)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳模型版本')
+    }
+    return payload.version as unknown as PyTorchModelLifecycleVersion
+  }
+
+  async transitionModelLifecycleVersion(
+    modelVersionId: string,
+    rawInput: PyTorchLifecycleTransitionInput
+  ): Promise<PyTorchModelLifecycleVersion> {
+    if (!/^PTMVER-[0-9]{4,}$/.test(modelVersionId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'modelVersionId 無效')
+    }
+    const input = validateLifecycleTransitionInput(rawInput)
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/model-trust/lifecycle/versions/${modelVersionId}/transition`,
+      input,
+      30000
+    )
+    if (!isRecord(payload.version)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳模型版本')
+    }
+    return payload.version as unknown as PyTorchModelLifecycleVersion
+  }
+
+  async resumeTraining(jobId: string): Promise<PyTorchTrainingJob> {
+    if (typeof jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/pytorch/workbench/training-jobs/${jobId}/resume`,
+      undefined,
+      300000
+    )
+    if (!isRecord(payload.job)) throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳續訓工作')
+    return payload.job as unknown as PyTorchTrainingJob
+  }
+
+  async exportModel(
+    jobId: string,
+    rawInput: { format: 'onnx' | 'torchscript'; atol?: number }
+  ): Promise<PyTorchExportReport> {
+    if (typeof jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    if (!rawInput || (rawInput.format !== 'onnx' && rawInput.format !== 'torchscript')) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'format 必須是 onnx 或 torchscript')
+    }
+    const body: Record<string, unknown> = { format: rawInput.format }
+    if (rawInput.atol !== undefined) {
+      if (typeof rawInput.atol !== 'number' || !Number.isFinite(rawInput.atol) || rawInput.atol <= 0 || rawInput.atol > 1) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'atol 必須介於 0 與 1 之間')
+      }
+      body.atol = rawInput.atol
+    }
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/pytorch/workbench/training-jobs/${jobId}/export`,
+      body,
+      300000
+    )
+    if (!isRecord(payload.export)) throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳模型匯出報告')
+    return payload.export as unknown as PyTorchExportReport
+  }
+
+  async benchmarkModel(
+    jobId: string,
+    rawInput?: { iterations?: number; warmup?: number; batchSize?: number }
+  ): Promise<PyTorchBenchmarkReport> {
+    if (typeof jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    const body: Record<string, unknown> = {}
+    const input = rawInput ?? {}
+    for (const [key, min, max] of [
+      ['iterations', 1, 200],
+      ['warmup', 0, 50],
+      ['batchSize', 1, 512]
+    ] as const) {
+      const value = input[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是 ${min}–${max} 整數`)
+      }
+      body[key] = value
+    }
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/pytorch/workbench/training-jobs/${jobId}/benchmark`,
+      body,
+      300000
+    )
+    if (!isRecord(payload.benchmark)) throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳量測報告')
+    return payload.benchmark as unknown as PyTorchBenchmarkReport
+  }
+
+  async adaptModel(jobId: string, rawInput: PyTorchAdaptInput): Promise<PyTorchAdaptReport> {
+    if (typeof jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    if (!rawInput || (rawInput.method !== 'adabn' && rawInput.method !== 'finetune')) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'method 必須是 adabn 或 finetune')
+    }
+    const body: Record<string, unknown> = { method: rawInput.method }
+    if (rawInput.steps !== undefined) {
+      if (typeof rawInput.steps !== 'number' || !Number.isInteger(rawInput.steps) || rawInput.steps < 1 || rawInput.steps > 200) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'steps 必須是 1–200 整數')
+      }
+      body.steps = rawInput.steps
+    }
+    if (rawInput.learningRate !== undefined) {
+      if (typeof rawInput.learningRate !== 'number' || !Number.isFinite(rawInput.learningRate) || rawInput.learningRate < 1e-6 || rawInput.learningRate > 0.1) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'learningRate 必須介於 1e-6–0.1')
+      }
+      body.learningRate = rawInput.learningRate
+    }
+    if (rawInput.momentum !== undefined) {
+      if (typeof rawInput.momentum !== 'number' || !Number.isFinite(rawInput.momentum) || rawInput.momentum < 0.01 || rawInput.momentum > 1) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'momentum 必須介於 0.01–1')
+      }
+      body.momentum = rawInput.momentum
+    }
+    if (rawInput.freezePrefixes !== undefined) {
+      if (!Array.isArray(rawInput.freezePrefixes) || rawInput.freezePrefixes.length > 32 || rawInput.freezePrefixes.some((item) => typeof item !== 'string' || item.trim() === '' || item.trim().length > 128)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'freezePrefixes 必須是最多 32 個非空字串')
+      }
+      body.freezePrefixes = rawInput.freezePrefixes.map((item) => item.trim())
+    }
+    if (rawInput.datasetId !== undefined) {
+      if (!isSafePyTorchSegment(rawInput.datasetId)) throw new PyTorchServiceError('VALIDATION_ERROR', 'datasetId 無效')
+      body.datasetId = rawInput.datasetId
+    }
+    if (rawInput.version !== undefined) {
+      if (!isSafePyTorchSegment(rawInput.version)) throw new PyTorchServiceError('VALIDATION_ERROR', 'version 無效')
+      body.version = rawInput.version
+    }
+    if (rawInput.calibrationSubjects !== undefined) {
+      if (!Array.isArray(rawInput.calibrationSubjects) || rawInput.calibrationSubjects.length === 0 || rawInput.calibrationSubjects.length > 64 || rawInput.calibrationSubjects.some((item) => typeof item !== 'string' || !isSafePyTorchSegment(item))) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'calibrationSubjects 必須是 1–64 個有效受試者')
+      }
+      body.calibrationSubjects = rawInput.calibrationSubjects
+    }
+    for (const [key, min, max] of [
+      ['maxFilesPerSubject', 1, 64],
+      ['maxEpochsPerRecording', 1, 512]
+    ] as const) {
+      const value = rawInput[key]
+      if (value === undefined) continue
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', `${key} 必須是 ${min}–${max} 整數`)
+      }
+      body[key] = value
+    }
+    const payload = await this.backendJson(
+      'POST',
+      `/api/v1/pytorch/workbench/training-jobs/${jobId}/adapt`,
+      body,
+      300000
+    )
+    if (!isRecord(payload.adaptation)) throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳校準報告')
+    return payload.adaptation as unknown as PyTorchAdaptReport
+  }
+
+  async getInferenceBundle(jobId: string): Promise<Record<string, unknown>> {
+    if (typeof jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    const payload = await this.backendJson(
+      'GET',
+      `/api/v1/pytorch/workbench/training-jobs/${jobId}/inference-bundle`,
+      undefined,
+      120000
+    )
+    if (!isRecord(payload.bundle) || typeof payload.bundle.base64 !== 'string' || !isRecord(payload.bundle.contract)) {
+      throw new PyTorchServiceError('INVALID_RESPONSE', '後端未回傳有效推論模型 bundle')
+    }
+    return payload.bundle
+  }
+
+  getLocalLlmConfig(): PyTorchLocalLlmConfig {
+    if (!this.localLlm) {
+      throw new PyTorchServiceError('LOCAL_LLM_UNAVAILABLE', '本機 LLM 設定服務尚未啟用')
+    }
+    return this.localLlm.getConfig()
+  }
+
+  saveLocalLlmConfig(rawInput: PyTorchLocalLlmConfigInput): PyTorchLocalLlmConfig {
+    if (!this.localLlm) {
+      throw new PyTorchServiceError('LOCAL_LLM_UNAVAILABLE', '本機 LLM 設定服務尚未啟用')
+    }
+    if (!isRecord(rawInput)) throw new PyTorchServiceError('VALIDATION_ERROR', 'LLM 設定必須是物件')
+    try {
+      return this.localLlm.saveConfig({
+        ...(rawInput.enabled !== undefined ? { enabled: rawInput.enabled === true } : {}),
+        ...(rawInput.endpoint !== undefined ? { endpoint: rawInput.endpoint as string | null } : {}),
+        ...(rawInput.model !== undefined ? { model: rawInput.model as string | null } : {})
+      })
+    } catch (err) {
+      if (err instanceof LocalLlmError) throw new PyTorchServiceError(err.code, err.message)
+      throw err
+    }
+  }
+
+  async explainBlock(
+    modelId: string,
+    blockId: string,
+    sourceSha256?: string
+  ): Promise<PyTorchLocalLlmGuide> {
+    if (!isSafePyTorchSegment(modelId)) throw new PyTorchServiceError('VALIDATION_ERROR', 'modelId 無效')
+    if (typeof blockId !== 'string' || !/^block-[A-Za-z0-9._-]{1,160}$/.test(blockId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'blockId 無效')
+    }
+    if (sourceSha256 !== undefined && !SHA256_RE.test(sourceSha256)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'sourceSha256 必須是 64 位 hex')
+    }
+    if (!this.localLlm) throw new PyTorchServiceError('LOCAL_LLM_UNAVAILABLE', '本機 LLM 導讀服務尚未啟用')
+    const source = this.getSource(modelId)
+    if (sourceSha256 !== undefined && sourceSha256 !== source.sha256) {
+      throw new PyTorchServiceError('SOURCE_CHANGED', '模型原始碼已變更，請重新載入後再要求 LLM 導讀')
+    }
+    const analysis = this.analyzeSource(modelId, source.sha256)
+    const block = analysis.blocks.find((item) => item.id === blockId)
+    if (!block) throw new PyTorchServiceError('BLOCK_NOT_FOUND', `找不到程式碼區塊：${blockId}`)
+    try {
+      return await this.localLlm.guide({
+        block,
+        modelId,
+        sourcePath: source.path,
+        sourceSha256: source.sha256
+      })
+    } catch (err) {
+      if (err instanceof LocalLlmError) throw new PyTorchServiceError(err.code, err.message)
+      throw new PyTorchServiceError('LOCAL_LLM_FAILED', err instanceof Error ? err.message : '本機 LLM 導讀失敗')
+    }
+  }
 }
 
 function emptyComparisonReport(generatedAt: string): PyTorchComparisonReport {
@@ -922,6 +1594,27 @@ function emptyComparisonReport(generatedAt: string): PyTorchComparisonReport {
     insights: [],
     recommendations: []
   }
+}
+
+function validateThresholdConfirmInput(raw: unknown): PyTorchThresholdConfirmInput {
+  if (!isRecord(raw)) throw new PyTorchServiceError('VALIDATION_ERROR', '門檻確認參數必須是物件')
+  const baselineModelId = cleanString(raw.baselineModelId)
+  const baselineEvidenceSha256 = cleanString(raw.baselineEvidenceSha256)
+  const confirmedBy = cleanString(raw.confirmedBy)
+  const confirmedAt = cleanString(raw.confirmedAt)
+  if (!baselineModelId || baselineModelId.length > 256) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'baselineModelId 必須是非空字串')
+  }
+  if (!baselineEvidenceSha256 || !SHA256_RE.test(baselineEvidenceSha256)) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'baselineEvidenceSha256 必須是 64 位 hex')
+  }
+  if (!confirmedBy || confirmedBy.length > 256) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'confirmedBy 必須是非空字串')
+  }
+  if (!confirmedAt || confirmedAt.length > 128 || Number.isNaN(Date.parse(confirmedAt))) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'confirmedAt 必須是有效時間字串')
+  }
+  return { baselineModelId, baselineEvidenceSha256, confirmedBy, confirmedAt }
 }
 
 function validateTrainingSubmitInput(raw: unknown): PyTorchTrainingSubmitInput {
@@ -955,6 +1648,193 @@ function validateTrainingSubmitInput(raw: unknown): PyTorchTrainingSubmitInput {
   return result
 }
 
+function validateExperimentSubmitInput(raw: unknown): PyTorchExperimentSubmitInput {
+  if (!isRecord(raw)) throw new PyTorchServiceError('VALIDATION_ERROR', '實驗參數必須是物件')
+  if (raw.kind !== 'multi_seed' && raw.kind !== 'k_fold' && raw.kind !== 'ablation' && raw.kind !== 'sweep') {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'kind 必須是 multi_seed、k_fold、ablation 或 sweep')
+  }
+  let result: PyTorchExperimentSubmitInput
+  if (raw.jobId !== undefined && raw.jobId !== null) {
+    if (typeof raw.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(raw.jobId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+    }
+    result = { jobId: raw.jobId, kind: raw.kind }
+    if (raw.notes !== undefined && raw.notes !== null) {
+      if (typeof raw.notes !== 'string') {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'notes 必須是字串')
+      }
+      if (raw.notes.trim() !== '') result.notes = raw.notes.trim().slice(0, 2000)
+    }
+  } else {
+    const base = validateTrainingSubmitInput(raw)
+    result = {
+      modelId: base.modelId,
+      version: base.version,
+      source: base.source,
+      config: base.config,
+      kind: raw.kind,
+      ...(typeof base.entryClass === 'string' ? { entryClass: base.entryClass } : {}),
+      ...(typeof base.notes === 'string' ? { notes: base.notes } : {})
+    }
+  }
+  if (raw.seeds !== undefined && raw.seeds !== null) {
+    if (!Array.isArray(raw.seeds) || raw.seeds.length === 0 || raw.seeds.length > 10) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'seeds 必須是 1–10 個整數')
+    }
+    const seeds: number[] = []
+    for (const value of raw.seeds) {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 2147483647) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'seeds 每個值必須是 0–2147483647 整數')
+      }
+      if (seeds.includes(value)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'seeds 不可重複')
+      }
+      seeds.push(value)
+    }
+    result.seeds = seeds
+  }
+  if (raw.folds !== undefined && raw.folds !== null) {
+    result.folds = requireBoundedNumber(raw.folds, 'folds', 2, 5, true)
+  }
+  if (raw.ablationChannels !== undefined && raw.ablationChannels !== null) {
+    if (
+      !Array.isArray(raw.ablationChannels) ||
+      raw.ablationChannels.length === 0 ||
+      raw.ablationChannels.length > 64
+    ) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'ablationChannels 必須是 1–64 個通道名稱')
+    }
+    const channels: string[] = []
+    for (const value of raw.ablationChannels) {
+      if (typeof value !== 'string' || value.trim() === '' || value.trim().length > 64) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'ablationChannels 通道名稱無效')
+      }
+      channels.push(value.trim())
+    }
+    result.ablationChannels = channels
+  }
+  if (raw.sweepParameter !== undefined && raw.sweepParameter !== null) {
+    if (typeof raw.sweepParameter !== 'string' || raw.sweepParameter.trim() === '' || raw.sweepParameter.length > 64) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'sweepParameter 必須是非空字串')
+    }
+    result.sweepParameter = raw.sweepParameter.trim()
+  }
+  if (raw.sweepValues !== undefined && raw.sweepValues !== null) {
+    if (!Array.isArray(raw.sweepValues) || raw.sweepValues.length === 0 || raw.sweepValues.length > 8) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'sweepValues 必須是 1–8 個數值')
+    }
+    const values: number[] = []
+    for (const value of raw.sweepValues) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new PyTorchServiceError('VALIDATION_ERROR', 'sweepValues 含無效數值')
+      }
+      if (!values.includes(value)) values.push(value)
+    }
+    result.sweepValues = values
+  }
+  return result
+}
+
+function optionalStringArray(
+  raw: unknown,
+  field: string,
+  maxItems: number,
+  maxLength: number
+): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!Array.isArray(raw) || raw.length > maxItems) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', `${field} 必須是最多 ${maxItems} 個字串的陣列`)
+  }
+  const values: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string' || item.trim() === '' || item.trim().length > maxLength) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', `${field} 含有無效字串`)
+    }
+    values.push(item.trim())
+  }
+  return values
+}
+
+function validateLifecycleCreateInput(raw: unknown): PyTorchLifecycleCreateInput {
+  if (!isRecord(raw)) throw new PyTorchServiceError('VALIDATION_ERROR', '模型版本參數必須是物件')
+  if (typeof raw.jobId !== 'string' || !/^PTJOB-[0-9]{4,}$/.test(raw.jobId)) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'jobId 無效')
+  }
+  if (typeof raw.evaluationId !== 'string' || !/^PTEVAL-[0-9]{4,}$/.test(raw.evaluationId)) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'evaluationId 無效')
+  }
+  if (
+    typeof raw.intendedUse !== 'string' ||
+    raw.intendedUse.trim() === '' ||
+    raw.intendedUse.trim().length > 2000
+  ) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'intendedUse 必須是非空字串（最多 2000 字元）')
+  }
+  const result: PyTorchLifecycleCreateInput = {
+    jobId: raw.jobId,
+    evaluationId: raw.evaluationId,
+    intendedUse: raw.intendedUse.trim()
+  }
+  if (raw.gateReportId !== undefined && raw.gateReportId !== null) {
+    if (typeof raw.gateReportId !== 'string' || !/^A1REPORT-[0-9]{4,}$/.test(raw.gateReportId)) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'gateReportId 無效')
+    }
+    result.gateReportId = raw.gateReportId
+  }
+  const limitations = optionalStringArray(raw.limitations, 'limitations', 32, 500)
+  if (limitations) result.limitations = limitations
+  const authors = optionalStringArray(raw.authors, 'authors', 32, 128)
+  if (authors) result.authors = authors
+  if (raw.actor !== undefined && raw.actor !== null) {
+    if (typeof raw.actor !== 'string' || raw.actor.trim() === '' || raw.actor.trim().length > 256) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'actor 必須是非空字串（最多 256 字元）')
+    }
+    result.actor = raw.actor.trim()
+  }
+  if (raw.reason !== undefined && raw.reason !== null) {
+    if (typeof raw.reason !== 'string' || raw.reason.trim() === '' || raw.reason.trim().length > 2000) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'reason 必須是非空字串（最多 2000 字元）')
+    }
+    result.reason = raw.reason.trim()
+  }
+  return result
+}
+
+function validateLifecycleTransitionInput(raw: unknown): PyTorchLifecycleTransitionInput {
+  if (!isRecord(raw)) throw new PyTorchServiceError('VALIDATION_ERROR', '生命週期轉換參數必須是物件')
+  if (
+    raw.toStatus !== 'candidate' &&
+    raw.toStatus !== 'reviewed' &&
+    raw.toStatus !== 'promoted' &&
+    raw.toStatus !== 'retired'
+  ) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'toStatus 必須是 candidate、reviewed、promoted 或 retired')
+  }
+  if (typeof raw.actor !== 'string' || raw.actor.trim() === '' || raw.actor.trim().length > 256) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'actor 必須是非空字串（最多 256 字元）')
+  }
+  if (typeof raw.reason !== 'string' || raw.reason.trim() === '' || raw.reason.trim().length > 2000) {
+    throw new PyTorchServiceError('VALIDATION_ERROR', 'reason 必須是非空字串（最多 2000 字元）')
+  }
+  const result: PyTorchLifecycleTransitionInput = {
+    toStatus: raw.toStatus,
+    actor: raw.actor.trim(),
+    reason: raw.reason.trim()
+  }
+  if (raw.timestamp !== undefined && raw.timestamp !== null) {
+    if (
+      typeof raw.timestamp !== 'string' ||
+      raw.timestamp.trim() === '' ||
+      raw.timestamp.trim().length > 64 ||
+      Number.isNaN(Date.parse(raw.timestamp.trim()))
+    ) {
+      throw new PyTorchServiceError('VALIDATION_ERROR', 'timestamp 必須是有效時間字串')
+    }
+    result.timestamp = raw.timestamp.trim()
+  }
+  return result
+}
+
 function requireBoundedNumber(value: unknown, field: string, min: number, max: number, integer: boolean): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || (integer && !Number.isInteger(value)) || value < min || value > max) {
     throw new PyTorchServiceError('VALIDATION_ERROR', `${field} 必須介於 ${min}–${max}`)
@@ -979,7 +1859,66 @@ function validateWorkbenchConfig(raw: unknown): PyTorchWorkbenchConfig {
     d: requireBoundedNumber(raw.d, 'd', 1, 8, true),
     f2: requireBoundedNumber(raw.f2, 'f2', 1, 256, true),
     kernelLength: requireBoundedNumber(raw.kernelLength, 'kernelLength', 3, 513, true),
-    dropout: requireBoundedNumber(raw.dropout, 'dropout', 0, 0.95, false)
+    dropout: requireBoundedNumber(raw.dropout, 'dropout', 0, 0.95, false),
+    ...(raw.lrScheduler !== undefined
+      ? {
+          lrScheduler: (() => {
+            if (
+              raw.lrScheduler !== 'none' &&
+              raw.lrScheduler !== 'step' &&
+              raw.lrScheduler !== 'cosine' &&
+              raw.lrScheduler !== 'plateau'
+            ) {
+              throw new PyTorchServiceError('VALIDATION_ERROR', 'lrScheduler 必須是 none、step、cosine 或 plateau')
+            }
+            return raw.lrScheduler
+          })()
+        }
+      : {}),
+    ...(raw.lrSchedulerStepSize !== undefined
+      ? { lrSchedulerStepSize: requireBoundedNumber(raw.lrSchedulerStepSize, 'lrSchedulerStepSize', 1, 50, true) }
+      : {}),
+    ...(raw.lrSchedulerGamma !== undefined
+      ? { lrSchedulerGamma: requireBoundedNumber(raw.lrSchedulerGamma, 'lrSchedulerGamma', 0.01, 0.99, false) }
+      : {}),
+    ...(raw.earlyStoppingPatience !== undefined
+      ? { earlyStoppingPatience: requireBoundedNumber(raw.earlyStoppingPatience, 'earlyStoppingPatience', 0, 20, true) }
+      : {}),
+    ...(raw.earlyStoppingMinDelta !== undefined
+      ? { earlyStoppingMinDelta: requireBoundedNumber(raw.earlyStoppingMinDelta, 'earlyStoppingMinDelta', 0, 0.5, false) }
+      : {}),
+    ...(raw.classWeight !== undefined
+      ? {
+          classWeight: (() => {
+            if (raw.classWeight !== 'none' && raw.classWeight !== 'balanced') {
+              throw new PyTorchServiceError('VALIDATION_ERROR', 'classWeight 必須是 none 或 balanced')
+            }
+            return raw.classWeight
+          })()
+        }
+      : {}),
+    ...(raw.amp !== undefined
+      ? {
+          amp: (() => {
+            if (typeof raw.amp !== 'boolean') throw new PyTorchServiceError('VALIDATION_ERROR', 'amp 必須是布林值')
+            return raw.amp
+          })()
+        }
+      : {}),
+    ...(raw.gradientAccumulationSteps !== undefined
+      ? { gradientAccumulationSteps: requireBoundedNumber(raw.gradientAccumulationSteps, 'gradientAccumulationSteps', 1, 16, true) }
+      : {}),
+    ...(raw.gradientClipNorm !== undefined
+      ? { gradientClipNorm: requireBoundedNumber(raw.gradientClipNorm, 'gradientClipNorm', 0, 100, false) }
+      : {}),
+    ...(raw.torchCompile !== undefined
+      ? {
+          torchCompile: (() => {
+            if (typeof raw.torchCompile !== 'boolean') throw new PyTorchServiceError('VALIDATION_ERROR', 'torchCompile 必須是布林值')
+            return raw.torchCompile
+          })()
+        }
+      : {})
   }
 }
 
@@ -1144,11 +2083,21 @@ export function createPyTorchService(options: {
     : options.userDataPath
       ? resolve(options.userDataPath, 'pytorch-analysis-cache')
       : resolve(paths.workspaceRoot, 'var', 'mia-cache', 'pytorch-analysis')
+  const localLlm = new LocalLlmStore({
+    configPath: options.userDataPath
+      ? resolve(options.userDataPath, 'mia-pytorch-local-llm.json')
+      : resolve(paths.workspaceRoot, 'var', 'mia-cache', 'mia-pytorch-local-llm.json'),
+    cacheDir: options.userDataPath
+      ? resolve(options.userDataPath, 'pytorch-llm-cache')
+      : resolve(paths.workspaceRoot, 'var', 'mia-cache', 'pytorch-llm-cache'),
+    env
+  })
   return new PyTorchService({
     modelsRoot: paths.modelsRoot,
     workspaceRoot: paths.workspaceRoot,
     sourceRoots: paths.sourceRoots,
     cacheDir,
+    localLlm,
     ...(options.pickThemeFile ? { pickThemeFile: options.pickThemeFile } : {}),
     ...(options.backend ? { backend: options.backend } : {})
   })

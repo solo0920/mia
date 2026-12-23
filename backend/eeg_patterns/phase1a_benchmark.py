@@ -588,8 +588,10 @@ class _Pending:
 
 
 class BenchmarkSidecarClient:
-    def __init__(self) -> None:
+    def __init__(self, env: dict[str, str] | None = None) -> None:
         child_env = os.environ.copy()
+        if env:
+            child_env.update(env)
         self.proc = subprocess.Popen(
             [sys.executable, "-u", str(SIDECAR_SCRIPT)],
             cwd=str(ROOT),

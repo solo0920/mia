@@ -142,7 +142,13 @@ describe('local EEG streaming security boundary', () => {
     })
     const stream = bridge.eegStream as unknown as Record<string, unknown>
     expect(Object.keys(stream).sort()).toEqual([
+      'dspChunk',
+      'dspCreate',
+      'dspDelete',
       'getStatus',
+      'inferenceChunk',
+      'inferenceCreateFromJob',
+      'inferenceDelete',
       'onChunk',
       'onStatus',
       'pause',
@@ -201,6 +207,8 @@ describe('local EEG analysis security boundary', () => {
       'onJobEvent',
       'preview',
       'retryJob',
+      'runFoundationTool',
+      'saveReport',
       'startJob'
     ])
     const names = Object.keys(analysis).join(' ').toLowerCase()
@@ -235,6 +243,8 @@ describe('local EEG pattern security boundary', () => {
     expect(INVOKE_CHANNELS).toContain(IPC.eegPatternCancel)
     expect(INVOKE_CHANNELS).toContain(IPC.eegPatternFingerprint)
     expect(EVENT_CHANNELS).toContain(IPC.eegPatternEvent)
+    expect(INVOKE_CHANNELS).toContain(IPC.openspecAcceptanceRecords)
+    expect(INVOKE_CHANNELS).toContain(IPC.openspecReadAcceptanceRecord)
     for (const forbidden of [
       'eeg:pattern-spawn',
       'eeg:pattern-exec',

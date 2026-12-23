@@ -62,9 +62,16 @@ def _format_mb(limit_bytes: int) -> str:
 
 
 def require_token(authorization: str | None = Header(default=None)) -> None:
-    """Validate the optional Bearer token for /api/v1/* endpoints."""
+    """Validate the optional Bearer token for /api/v1/* endpoints.
+
+    Global and per-service tokens are accepted here; the service role
+    middleware narrows which token may access a given path.
+    """
+    from .service_roles import all_configured_tokens
+
+    tokens = all_configured_tokens()
     expected = os.environ.get("MIA_BACKEND_API_TOKEN", "").strip()
-    if not expected:
+    if not expected and not tokens:
         return
     if not authorization:
         raise HTTPException(
@@ -80,12 +87,38 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
             detail="未授權：需要 Bearer API Token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+    if not any(hmac.compare_digest(provided.encode("utf-8"), token.encode("utf-8")) for token in tokens):
         raise HTTPException(
             status_code=401,
             detail="未授權：API Token 無效",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+@app.middleware("http")
+async def service_isolation_middleware(request, call_next):
+    from fastapi.responses import JSONResponse
+    from .service_roles import check_service_access
+
+    path = request.url.path
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    denied = check_service_access(path, request.headers.get("authorization"))
+    if denied is not None:
+        status, code, message = denied
+        return JSONResponse(
+            status_code=status,
+            content={"ok": False, "code": code, "message": message},
+            headers={"WWW-Authenticate": "Bearer"} if status == 401 else None,
+        )
+    return await call_next(request)
+
+
+@app.get("/api/v1/service/status")
+def service_status(_: None = Depends(require_token)) -> dict[str, Any]:
+    from .service_roles import service_status as _service_status
+
+    return {"ok": True, "service": _service_status()}
 
 
 @app.get("/updates/{filename}")
@@ -360,3 +393,15 @@ app.include_router(ai_platform_router, prefix="/api/v1/ai")
 from .pytorch_models import router as pytorch_models_router  # noqa: E402
 
 app.include_router(pytorch_models_router, prefix="/api/v1/pytorch")
+
+from .model_trust import router as model_trust_router  # noqa: E402
+
+app.include_router(model_trust_router, prefix="/api/v1/model-trust")
+
+from .advanced import router as advanced_router  # noqa: E402
+
+app.include_router(advanced_router, prefix="/api/v1")
+
+from .deployment_runtime import router as deployment_runtime_router  # noqa: E402
+
+app.include_router(deployment_runtime_router, prefix="/api/v1")

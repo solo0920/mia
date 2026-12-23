@@ -4,6 +4,8 @@ import { validateEegPatternEvent } from '../shared/validation'
 import type {
   AnalysisCancelJobResult,
   AnalysisExportResult,
+  AnalysisFoundationRequest,
+  AnalysisFoundationToolResult,
   AnalysisJob,
   AnalysisJobEvent,
   AnalysisLoadedResult,
@@ -12,6 +14,8 @@ import type {
   AnalysisRunDetail,
   AnalysisRunSummary,
   AnalysisRuntimeStatus,
+  AnalysisSaveReportInput,
+  AnalysisSaveReportResult,
   AnalysisSourceInfo,
   AnalysisStartJobRequest,
   AccountState,
@@ -20,16 +24,50 @@ import type {
   GoogleAuthConfigInput,
   GoogleAuthConfigState,
   ImportedCodeTheme,
+  PyTorchAdaptInput,
+  PyTorchAdaptReport,
+  PyTorchAutomationContext,
+  PyTorchAutomationEvaluationInput,
+  PyTorchAutomationEvaluationReport,
+  PyTorchAutomationHpoInput,
+  PyTorchAutomationPromotionInput,
+  PyTorchAutomationProvenanceInput,
+  PyTorchAutomationProvenanceResult,
+  PyTorchAutomationProvenanceVerifyInput,
+  PyTorchAutomationQualityInput,
+  PyTorchAutomationQualityReport,
+  PyTorchAutomationReloadInput,
+  PyTorchAutomationTriggerInput,
+  PyTorchAutomationVerifyResult,
+  PyTorchBenchmarkReport,
   PyTorchComparisonReport,
+  PyTorchDeploymentActionResult,
   PyTorchEvaluationReport,
   PyTorchEvaluationRequest,
+  PyTorchExperimentReport,
+  PyTorchExperimentSubmitInput,
+  PyTorchExportReport,
+  PyTorchHpoStudy,
+  PyTorchInterpretabilityReport,
+  PyTorchLifecycleCreateInput,
+  PyTorchLifecycleTransitionInput,
+  PyTorchLocalLlmConfig,
+  PyTorchLocalLlmConfigInput,
+  PyTorchLocalLlmGuide,
+  PyTorchModelCard,
+  PyTorchModelLifecycleVersion,
   PyTorchModelOverview,
   PyTorchModelSource,
+  PyTorchPromotionResult,
+  PyTorchRetrainTriggerReport,
   PyTorchSaveSourceInput,
   PyTorchSaveSourceResult,
   PyTorchSourceAnalysis,
   PyTorchTrainingJob,
   PyTorchTrainingSubmitInput,
+  PyTorchThresholdConfirmInput,
+  PyTorchThresholdPolicy,
+  PyTorchTrustAuditEvent,
   PyTorchWorkbenchContext,
   BackendConfigInput,
   BackendConnectionStatus,
@@ -40,7 +78,16 @@ import type {
   CreateDownloadJobInput,
   DataSourceCatalog,
   DevToolsState,
+  DeploymentParquetRecordRequest,
+  DeploymentParquetRecordResult,
   DownloadJob,
+  DspChunkRequest,
+  ExternalValidationReport,
+  ExternalValidationSelection,
+  DspCreateRequest,
+  DspDeleteResult,
+  DspPacketResult,
+  DspSessionResult,
   DicomImportResult,
   DicomInstanceMeta,
   DicomRenderRequest,
@@ -49,6 +96,8 @@ import type {
   DicomWaveformEnvelopeResult,
   EegFileFingerprintResult,
   EegMetadata,
+  EegPatternArtifactRequest,
+  EegPatternArtifactResult,
   EegPatternCancelResult,
   EegPatternEvent,
   EegPatternSearchRequest,
@@ -56,6 +105,11 @@ import type {
   EegPsdResult,
   EegSignalRequest,
   EegStreamChunkEvent,
+  EegStreamInferenceChunkRequest,
+  EegStreamInferenceChunkResult,
+  EegStreamInferenceCreateInput,
+  EegStreamInferenceDeleteResult,
+  EegStreamInferenceSession,
   EegStreamStatus,
   EegSignalResult,
   EngineStatus,
@@ -64,12 +118,21 @@ import type {
   LibraryTextPreview,
   MenuAction,
   MiaApi,
+  OpenSpecAcceptanceItemContent,
+  OpenSpecAcceptanceItemRequest,
   OpenSpecAcceptanceOverview,
+  OpenSpecAcceptanceRecordDetail,
+  OpenSpecAcceptanceRecordsOverview,
   OpenSpecApplyPreflight,
   OpenSpecApplyState,
   OpenSpecArchiveResult,
   OpenSpecDocument,
   OpenSpecOverview,
+  OpenSpecReadAcceptanceRecordInput,
+  OpenSpecSetAcceptanceItemInput,
+  OpenSpecSetAcceptanceItemNoteInput,
+  OpenSpecSetAcceptanceItemNoteResult,
+  OpenSpecSetAcceptanceItemResult,
   OpenSpecSetAllTasksInput,
   OpenSpecSetDocumentAcceptanceInput,
   OpenSpecSetDocumentAcceptanceResult,
@@ -265,6 +328,8 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
         invoke<EegPatternCancelResult>(IPC.eegPatternCancel, searchId),
       getFileFingerprint: (fileId: string) =>
         invoke<EegFileFingerprintResult>(IPC.eegPatternFingerprint, fileId),
+      savePatternArtifact: (request: EegPatternArtifactRequest) =>
+        invoke<EegPatternArtifactResult>(IPC.eegPatternArtifact, request),
       onStatusChanged: (callback: (status: EngineStatus) => void) =>
         subscribe<EngineStatus>(IPC.eegStatusChanged, callback),
       onPatternEvent: (callback: (event: EegPatternEvent) => void) =>
@@ -293,6 +358,10 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       loadResult: (runId: string) => invoke<AnalysisLoadedResult>(IPC.eegAnalysisLoadResult, runId),
       exportResult: (runId: string, kind: 'fif' | 'manifest') =>
         invoke<AnalysisExportResult>(IPC.eegAnalysisExportResult, runId, kind),
+      saveReport: (input: AnalysisSaveReportInput) =>
+        invoke<AnalysisSaveReportResult>(IPC.eegAnalysisSaveReport, input),
+      runFoundationTool: (request: AnalysisFoundationRequest) =>
+        invoke<AnalysisFoundationToolResult>(IPC.eegAnalysisRunFoundationTool, request),
       onJobEvent: (callback: (event: AnalysisJobEvent) => void) =>
         subscribe<AnalysisJobEvent>(IPC.eegAnalysisJobEvent, callback)
     },
@@ -315,17 +384,99 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       saveSource: (input: PyTorchSaveSourceInput) =>
         invoke<PyTorchSaveSourceResult>(IPC.pytorchSaveSource, input),
       workbenchContext: () => invoke<PyTorchWorkbenchContext>(IPC.pytorchWorkbenchContext),
+      automationContext: () => invoke<PyTorchAutomationContext>(IPC.pytorchAutomationContext),
+      recordAutomationProvenance: (input: PyTorchAutomationProvenanceInput) =>
+        invoke<PyTorchAutomationProvenanceResult>(IPC.pytorchAutomationRecordProvenance, input),
+      verifyAutomationProvenance: (input: PyTorchAutomationProvenanceVerifyInput) =>
+        invoke<PyTorchAutomationVerifyResult>(IPC.pytorchAutomationVerifyProvenance, input),
+      checkAutomationQuality: (input: PyTorchAutomationQualityInput) =>
+        invoke<PyTorchAutomationQualityReport>(IPC.pytorchAutomationQuality, input),
+      runAutomationHpo: (input: PyTorchAutomationHpoInput) =>
+        invoke<PyTorchHpoStudy>(IPC.pytorchAutomationRunHpo, input),
+      evaluateAutomation: (input: PyTorchAutomationEvaluationInput) =>
+        invoke<PyTorchAutomationEvaluationReport>(IPC.pytorchAutomationEvaluate, input),
+      promoteAutomation: (input: PyTorchAutomationPromotionInput) =>
+        invoke<PyTorchPromotionResult>(IPC.pytorchAutomationPromote, input),
+      reloadAutomation: (input?: PyTorchAutomationReloadInput) =>
+        input === undefined
+          ? invoke<PyTorchDeploymentActionResult>(IPC.pytorchAutomationReload)
+          : invoke<PyTorchDeploymentActionResult>(IPC.pytorchAutomationReload, input),
+      rollbackAutomation: (input?: PyTorchAutomationReloadInput) =>
+        input === undefined
+          ? invoke<PyTorchDeploymentActionResult>(IPC.pytorchAutomationRollback)
+          : invoke<PyTorchDeploymentActionResult>(IPC.pytorchAutomationRollback, input),
+      checkAutomationTriggers: (input: PyTorchAutomationTriggerInput) =>
+        invoke<PyTorchRetrainTriggerReport>(IPC.pytorchAutomationCheckTriggers, input),
       submitTraining: (input: PyTorchTrainingSubmitInput) =>
         invoke<PyTorchTrainingJob>(IPC.pytorchSubmitTraining, input),
+      submitExperiment: (input: PyTorchExperimentSubmitInput) =>
+        invoke<PyTorchExperimentReport>(IPC.pytorchSubmitExperiment, input),
       listTrainingJobs: () => invoke<PyTorchTrainingJob[]>(IPC.pytorchListTrainingJobs),
       evaluateModel: (input: PyTorchEvaluationRequest) =>
         invoke<PyTorchEvaluationReport>(IPC.pytorchEvaluateModel, input),
       listEvaluations: () => invoke<PyTorchEvaluationReport[]>(IPC.pytorchListEvaluations),
-      comparisonReport: () => invoke<PyTorchComparisonReport>(IPC.pytorchComparisonReport)
+      comparisonReport: () => invoke<PyTorchComparisonReport>(IPC.pytorchComparisonReport),
+      interpretabilityForJob: (jobId: string) =>
+        invoke<PyTorchInterpretabilityReport>(IPC.pytorchInterpretability, jobId),
+      modelTrustPolicy: () => invoke<PyTorchThresholdPolicy>(IPC.pytorchModelTrustPolicy),
+      confirmModelTrustPolicy: (input: PyTorchThresholdConfirmInput) =>
+        invoke<PyTorchThresholdPolicy>(IPC.pytorchConfirmModelTrustPolicy, input),
+      modelCards: () => invoke<PyTorchModelCard[]>(IPC.pytorchModelCards),
+      modelTrustAudit: (limit?: number) =>
+        limit === undefined
+          ? invoke<PyTorchTrustAuditEvent[]>(IPC.pytorchModelTrustAudit)
+          : invoke<PyTorchTrustAuditEvent[]>(IPC.pytorchModelTrustAudit, limit),
+      modelLifecycleVersions: () =>
+        invoke<PyTorchModelLifecycleVersion[]>(IPC.pytorchModelLifecycleVersions),
+      createModelLifecycleVersion: (input: PyTorchLifecycleCreateInput) =>
+        invoke<PyTorchModelLifecycleVersion>(IPC.pytorchCreateModelLifecycleVersion, input),
+      transitionModelLifecycleVersion: (
+        modelVersionId: string,
+        input: PyTorchLifecycleTransitionInput
+      ) =>
+        invoke<PyTorchModelLifecycleVersion>(
+          IPC.pytorchTransitionModelLifecycleVersion,
+          modelVersionId,
+          input
+        ),
+      resumeTraining: (jobId: string) =>
+        invoke<PyTorchTrainingJob>(IPC.pytorchResumeTraining, jobId),
+      exportModel: (jobId: string, input: { format: 'onnx' | 'torchscript'; atol?: number }) =>
+        invoke<PyTorchExportReport>(IPC.pytorchExportModel, jobId, input),
+      benchmarkModel: (
+        jobId: string,
+        input?: { iterations?: number; warmup?: number; batchSize?: number }
+      ) =>
+        input === undefined
+          ? invoke<PyTorchBenchmarkReport>(IPC.pytorchBenchmarkModel, jobId)
+          : invoke<PyTorchBenchmarkReport>(IPC.pytorchBenchmarkModel, jobId, input),
+      adaptModel: (jobId: string, input: PyTorchAdaptInput) =>
+        invoke<PyTorchAdaptReport>(IPC.pytorchAdaptModel, jobId, input),
+      getLocalLlmConfig: () =>
+        invoke<PyTorchLocalLlmConfig>(IPC.pytorchGetLocalLlmConfig),
+      saveLocalLlmConfig: (input: PyTorchLocalLlmConfigInput) =>
+        invoke<PyTorchLocalLlmConfig>(IPC.pytorchSaveLocalLlmConfig, input),
+      explainBlock: (modelId: string, blockId: string, sourceSha256?: string) =>
+        sourceSha256 === undefined
+          ? invoke<PyTorchLocalLlmGuide>(IPC.pytorchExplainBlock, modelId, blockId)
+          : invoke<PyTorchLocalLlmGuide>(IPC.pytorchExplainBlock, modelId, blockId, sourceSha256)
     },
     datasets: {
       list: () => invoke<DatasetSummary[]>(IPC.datasetsList),
       verify: (input: DatasetVerifyInput) => invoke<DatasetGateDecision>(IPC.datasetsVerify, input)
+    },
+    externalValidation: {
+      pick: (kind: 'input' | 'approval') =>
+        invoke<ExternalValidationSelection | null>(IPC.externalValidationPick, kind),
+      run: (toleranceSec?: number) =>
+        toleranceSec === undefined
+          ? invoke<ExternalValidationReport>(IPC.externalValidationRun)
+          : invoke<ExternalValidationReport>(IPC.externalValidationRun, toleranceSec),
+      reset: () => invoke<null>(IPC.externalValidationReset)
+    },
+    deployment: {
+      recordParquet: (request: DeploymentParquetRecordRequest) =>
+        invoke<DeploymentParquetRecordResult>(IPC.deploymentParquetRecord, request)
     },
     library: {
       catalog: () => invoke<LibraryCatalog>(IPC.libraryCatalog),
@@ -370,7 +521,13 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       overview: () => invoke<OpenSpecOverview>(IPC.openspecOverview),
       acceptanceOverview: () =>
         invoke<OpenSpecAcceptanceOverview>(IPC.openspecAcceptanceOverview),
+      acceptanceRecords: () =>
+        invoke<OpenSpecAcceptanceRecordsOverview>(IPC.openspecAcceptanceRecords),
+      readAcceptanceRecord: (input: OpenSpecReadAcceptanceRecordInput) =>
+        invoke<OpenSpecAcceptanceRecordDetail>(IPC.openspecReadAcceptanceRecord, input),
       readDocument: (path: string) => invoke<OpenSpecDocument>(IPC.openspecReadDocument, path),
+      readAcceptanceItem: (input: OpenSpecAcceptanceItemRequest) =>
+        invoke<OpenSpecAcceptanceItemContent>(IPC.openspecReadAcceptanceItem, input),
       toggleTask: (input: OpenSpecTaskToggleInput) =>
         invoke<OpenSpecTaskToggleResult>(IPC.openspecToggleTask, input),
       setAllTasks: (input: OpenSpecSetAllTasksInput) =>
@@ -385,6 +542,10 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       archive: (change: string) => invoke<OpenSpecArchiveResult>(IPC.openspecArchive, change),
       setDocumentAcceptance: (input: OpenSpecSetDocumentAcceptanceInput) =>
         invoke<OpenSpecSetDocumentAcceptanceResult>(IPC.openspecSetDocumentAcceptance, input),
+      setAcceptanceItem: (input: OpenSpecSetAcceptanceItemInput) =>
+        invoke<OpenSpecSetAcceptanceItemResult>(IPC.openspecSetAcceptanceItem, input),
+      setAcceptanceItemNote: (input: OpenSpecSetAcceptanceItemNoteInput) =>
+        invoke<OpenSpecSetAcceptanceItemNoteResult>(IPC.openspecSetAcceptanceItemNote, input),
       onChanged: (callback: (event: { changedAt: string }) => void) =>
         subscribe<{ changedAt: string }>(IPC.openspecChanged, callback)
     },
@@ -395,6 +556,18 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       resume: () => invoke<EegStreamStatus>(IPC.eegStreamResume),
       stop: () => invoke<EegStreamStatus>(IPC.eegStreamStop),
       setSpeed: (speed: number) => invoke<EegStreamStatus>(IPC.eegStreamSetSpeed, speed),
+      dspCreate: (request: DspCreateRequest) =>
+        invoke<DspSessionResult>(IPC.eegStreamDspCreate, request),
+      dspChunk: (request: DspChunkRequest) =>
+        invoke<DspPacketResult>(IPC.eegStreamDspChunk, request),
+      dspDelete: (dspSessionId: string) =>
+        invoke<DspDeleteResult>(IPC.eegStreamDspDelete, dspSessionId),
+      inferenceCreateFromJob: (input: EegStreamInferenceCreateInput) =>
+        invoke<EegStreamInferenceSession>(IPC.eegStreamInferenceCreateFromJob, input),
+      inferenceChunk: (request: EegStreamInferenceChunkRequest) =>
+        invoke<EegStreamInferenceChunkResult>(IPC.eegStreamInferenceChunk, request),
+      inferenceDelete: (inferenceSessionId: string) =>
+        invoke<EegStreamInferenceDeleteResult>(IPC.eegStreamInferenceDelete, inferenceSessionId),
       onChunk: (callback: (chunk: EegStreamChunkEvent) => void) =>
         subscribe<EegStreamChunkEvent>(IPC.eegStreamChunk, callback),
       onStatus: (callback: (status: EegStreamStatus) => void) =>

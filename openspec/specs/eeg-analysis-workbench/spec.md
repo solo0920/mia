@@ -22,7 +22,7 @@ EEG 模組 SHALL 提供可存取的「分析工作台」入口（按鈕或分頁
 - **THEN** 工作台載入 B 的來源資訊與通道，A 的 Preview 結果與舊選取不再顯示／不可載入，B 的 Recipe 與 Run 以 B 的 SHA-256 綁定
 
 ### Requirement: Recipe 編輯與人工排除 EEG 通道
-工作台 SHALL 提供有序 Recipe 步驟編輯，第一階段只允許 Filter（High-pass／Low-pass／Band-pass／Notch）與 Average Reference，支援新增、移除與順序調整並顯示每步參數；表單 SHALL 驗證必要數值範圍與錯誤訊息且拒絕送出未驗證 Recipe。工作台 SHALL 列出來源中 MNE channel type 為 `eeg` 的通道供使用者人工勾選排除（`excluded_channels`），明確標示排除通道不參與 Filter 與 Average Reference、輸出保留原值且**不進行自動壞通道偵測或內插**；非 EEG 通道不列入可勾選 EEG 排除清單。顯示的 `recipe_sha256` MUST 來自 Python 驗證／canonicalization 結果，UI 與 Main MUST NOT 自行計算或偽造 hash；不得提供任意 Python、shell、運算式或檔案路徑輸入。
+工作台 SHALL 提供有序 Recipe 步驟編輯，v1 允許 Filter（High-pass／Low-pass／Band-pass／Notch）與 Average Reference；使用 v2 operator 時 SHALL 切換至 `eeg-analysis-foundation-2` 並提供 Resample、Bipolar Reference、壞通道內插、Wavelet 去噪與 Regression 去噪。工作台 SHALL 列出來源中 MNE channel type 為 `eeg` 的通道供人工勾選排除（`excluded_channels`），明確標示排除通道不參與 Filter 與 Average Reference、輸出保留原值且不自動偵測或內插；非 EEG 通道不列入可勾選清單。顯示的 `recipe_sha256` MUST 來自 Python 驗證／canonicalization，UI 與 Main MUST NOT 自行計算或偽造 hash；不得提供任意 Python、shell、運算式或檔案路徑輸入。
 
 #### Scenario: 編輯 Filter 與 Average Reference Recipe
 - **WHEN** 使用者在工作台新增 high-pass 1 Hz、low-pass 40 Hz、notch 60 Hz Filter 與 Average Reference 步驟
@@ -35,6 +35,13 @@ EEG 模組 SHALL 提供可存取的「分析工作台」入口（按鈕或分頁
 #### Scenario: 非法參數不送出
 - **WHEN** 使用者輸入非法頻率（例如 high-pass 50 Hz、low-pass 40 Hz、notch 高於 Nyquist 或非數值）
 - **THEN** 表單顯示欄位錯誤且 Preview／Run 控制停用或請求被拒絕，不啟動 worker
+
+### Requirement: B1/B2 研究工具面板
+工作台 SHALL 提供 B1/B2 唯讀研究工具（通道品質報告、Epochs 摘要、ICA 元件檢視、ASR 摘要、EMD 摘要、Montage 電極座標），針對目前作用中來源以主程序 worker 執行並只回傳摘要；品質警示壞通道 SHALL 僅作建議，需人工勾選確認才建立壞通道內插步驟。UI MUST 標示研究用途、非臨床診斷且不改寫原始檔，失敗時顯示可讀錯誤。
+
+#### Scenario: 執行通道品質與 ICA 摘要
+- **WHEN** 使用者在 B1/B2 研究工具面板選擇通道品質報告或 ICA 元件檢視
+- **THEN** 主程序以作用中來源路徑執行對應 worker 工具，UI 顯示工具版本、通道數、取樣率與摘要結果，不修改原始檔或正式 Run 歷史
 
 ### Requirement: Preview 與正式 Run 嚴格分離
 工作台 SHALL 提供各自獨立的「Preview」與「執行正式分析（Run）」控制，並在 Preview 結果區域明確標示「Preview／非正式結果」；Preview 結果（含 waveform 或 summary）MUST NOT 顯示為 completed 正式 Run、MUST NOT 加入正式結果歷史或 Manifest。Preview 若回傳 `boundary_limited` SHALL 顯示邊界限制提示。正式 Run SHALL 先經 Python Recipe 驗證，再建立正式 Job；工作台 MUST NOT 將 Preview 失敗或結果當作正式 Run 狀態，亦不得將 Preview 結果載入為正式 Artifact。

@@ -4,6 +4,7 @@ import type {
   EegFileFingerprint,
   EegMetadata,
   EegPatternCandidate,
+  EegPatternEngine,
   EegPatternEvent,
   EegPatternKind,
   EegPatternProfileId,
@@ -14,14 +15,17 @@ import type {
   Result
 } from '../../../shared/types'
 import {
+  EEG_PATTERN_DEFAULT_ENGINE,
   EEG_PATTERN_DEFAULT_PROFILE,
   EEG_PATTERN_DEFAULT_TOP_N,
   EEG_PATTERN_KINDS,
   EEG_PATTERN_SENSITIVITY_DEFAULT,
+  EEG_PATTERN_TOP_N_MAX,
   eegPatternCacheKey,
   eegPatternCacheKeyFromResult,
   eegPatternFingerprintKey,
   eegPatternResultMatchesSettings,
+  normalizePatternEngine,
   normalizePatternProfile,
   normalizePatternSensitivity
 } from '../lib/eeg-pattern'
@@ -79,6 +83,7 @@ export interface EegPatternActiveSearch {
   parametersHash: string
   profile: EegPatternProfileId
   sensitivity: number
+  engine: EegPatternEngine
   status: EegPatternStatus
   startedAt: string
   completedAt: string | null
@@ -99,6 +104,9 @@ export interface EegPatternSearchOptions {
   topN?: number
   profile?: EegPatternProfileId
   sensitivity?: number
+  engine?: EegPatternEngine
+  /** Keep the currently selected candidate when it is still present (used by load-more). */
+  preserveSelection?: boolean
 }
 
 function nowIso(): string {
@@ -127,7 +135,7 @@ function normalizePatternKinds(kinds?: EegPatternKind[]): EegPatternKind[] {
 function normalizePatternTopN(topN?: number): number {
   if (topN === undefined) return EEG_PATTERN_DEFAULT_TOP_N
   if (!Number.isFinite(topN) || topN <= 0) return EEG_PATTERN_DEFAULT_TOP_N
-  return Math.max(1, Math.min(1000, Math.trunc(topN)))
+  return Math.max(1, Math.min(EEG_PATTERN_TOP_N_MAX, Math.trunc(topN)))
 }
 
 function samePatternKinds(first: EegPatternKind[], second: EegPatternKind[]): boolean {
@@ -193,6 +201,20 @@ function firstPatternCandidate(
   return candidate ? { kind, candidateId: candidate.id } : null
 }
 
+function patternSelectionForResult(
+  result: EegPatternSearchResult,
+  kind: EegPatternKind | null,
+  previous: EegPatternSelected | null | undefined
+): EegPatternSelected | null {
+  if (previous && kind && previous.kind === kind) {
+    const group = result.results.find((item) => item.kind === kind)
+    if (group?.candidates.some((candidate) => candidate.id === previous.candidateId)) {
+      return previous
+    }
+  }
+  return firstPatternCandidate(result, kind)
+}
+
 function focusPatternCandidateSelection(
   kind: EegPatternKind,
   candidateId: string,
@@ -244,7 +266,8 @@ function cachedPatternResult(
   kinds: EegPatternKind[],
   topN: number,
   profile: EegPatternProfileId,
-  sensitivity: number
+  sensitivity: number,
+  engine: EegPatternEngine
 ): { key: string; result: EegPatternSearchResult } | null {
   const entries = Object.entries(completedByKey)
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -252,7 +275,7 @@ function cachedPatternResult(
     if (!entry) continue
     const [key, result] = entry
     if (result.fileId !== fileId) continue
-    if (!eegPatternResultMatchesSettings(result, profile, sensitivity)) continue
+    if (!eegPatternResultMatchesSettings(result, profile, sensitivity, engine)) continue
     if (
       fingerprint &&
       (!result.dataFingerprint ||
@@ -300,6 +323,7 @@ function applyPatternResultMetadata(
     algorithmVersion: result.algorithmVersion || base.algorithmVersion,
     detectorVersions: { ...(result.detectorVersions ?? base.detectorVersions) },
     parametersHash: result.parametersHash || base.parametersHash,
+    engine: normalizePatternEngine(result.engine ?? base.engine),
     status: overrides.status,
     completedAt: overrides.completedAt,
     error: overrides.error,
@@ -403,6 +427,7 @@ export interface EegState {
   patternOverlayVisible: boolean
   patternProfile: EegPatternProfileId
   patternSensitivity: number
+  patternEngine: EegPatternEngine
 
   openError: string | null
   opening: boolean
@@ -437,6 +462,7 @@ export interface EegState {
   setPatternOverlayVisible(visible: boolean): void
   setPatternProfile(profile: EegPatternProfileId): void
   setPatternSensitivity(value: number): void
+  setPatternEngine(engine: EegPatternEngine): void
   dismissPatternNotice(): void
   attachPatternEvents(): void
   detachPatternEvents(): void
@@ -495,6 +521,7 @@ export const useEegStore = create<EegState>((set, get) => ({
   patternOverlayVisible: true,
   patternProfile: EEG_PATTERN_DEFAULT_PROFILE,
   patternSensitivity: EEG_PATTERN_SENSITIVITY_DEFAULT,
+  patternEngine: EEG_PATTERN_DEFAULT_ENGINE,
   openError: null,
   opening: false,
 
@@ -784,8 +811,11 @@ export const useEegStore = create<EegState>((set, get) => ({
     const sensitivity = normalizePatternSensitivity(
       options.sensitivity ?? stateAtStart.patternSensitivity
     )
+    const engine = normalizePatternEngine(options.engine ?? stateAtStart.patternEngine)
     const existing = stateAtStart.activeSearch
     const metaFingerprint = meta.dataFingerprint ?? null
+    const preserveSelection = options.preserveSelection === true
+    const previousSelection = preserveSelection ? stateAtStart.selectedPattern : null
 
     if (
       existing &&
@@ -795,6 +825,7 @@ export const useEegStore = create<EegState>((set, get) => ({
       existing.topN === topN &&
       existing.profile === profile &&
       Math.abs(existing.sensitivity - sensitivity) < 1e-6 &&
+      existing.engine === engine &&
       samePatternKinds(existing.kinds, kinds) &&
       fingerprintsCompatible(existing.dataFingerprint, metaFingerprint)
     ) {
@@ -810,7 +841,8 @@ export const useEegStore = create<EegState>((set, get) => ({
         kinds,
         topN,
         profile,
-        sensitivity
+        sensitivity,
+        engine
       )
       if (cached) {
         cancelReplacedPatternSearch(existing)
@@ -820,7 +852,11 @@ export const useEegStore = create<EegState>((set, get) => ({
         const now = nowIso()
         const cachedFingerprint =
           mergeFingerprints(metaFingerprint, cached.result.dataFingerprint) ?? metaFingerprint
-        const selectedCandidate = firstPatternCandidate(cached.result, kind)
+        const selectedCandidate = patternSelectionForResult(
+          cached.result,
+          kind,
+          previousSelection
+        )
         set({
           activeSearch: {
             searchId: cached.result.searchId || nextPatternSearchId(),
@@ -831,6 +867,7 @@ export const useEegStore = create<EegState>((set, get) => ({
             parametersHash: cached.result.parametersHash,
             profile,
             sensitivity,
+            engine,
             status: 'completed',
             startedAt: now,
             completedAt: now,
@@ -878,6 +915,7 @@ export const useEegStore = create<EegState>((set, get) => ({
         parametersHash: '',
         profile,
         sensitivity,
+        engine,
         status: 'queued',
         startedAt,
         completedAt: null,
@@ -888,7 +926,7 @@ export const useEegStore = create<EegState>((set, get) => ({
         cacheKey: null
       },
       pendingKind: kind,
-      selectedPattern: null,
+      selectedPattern: preserveSelection ? stateAtStart.selectedPattern : null,
       patternNotice: null
     })
 
@@ -957,11 +995,16 @@ export const useEegStore = create<EegState>((set, get) => ({
           kinds,
           topN,
           profile,
-          sensitivity
+          sensitivity,
+          engine
         )
         if (reused) {
           const targetKind = get().pendingKind ?? kind
-          const selectedCandidate = firstPatternCandidate(reused.result, targetKind)
+          const selectedCandidate = patternSelectionForResult(
+            reused.result,
+            targetKind,
+            previousSelection
+          )
           set((state) => {
             if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
             return {
@@ -1013,7 +1056,8 @@ export const useEegStore = create<EegState>((set, get) => ({
               kinds,
               topN,
               profile,
-              sensitivity
+              sensitivity,
+              engine
             })
           } catch (err) {
             if (!isCurrent()) return
@@ -1092,7 +1136,11 @@ export const useEegStore = create<EegState>((set, get) => ({
                   : result
               const cacheKey = eegPatternCacheKeyFromResult(normalizedResult)
               const targetKind = get().pendingKind ?? kind
-              const selectedCandidate = firstPatternCandidate(normalizedResult, targetKind)
+              const selectedCandidate = patternSelectionForResult(
+                normalizedResult,
+                targetKind,
+                previousSelection
+              )
               set((state) => {
                 if (!state.activeSearch || state.activeSearch.searchId !== searchId) return {}
                 return {
@@ -1300,7 +1348,8 @@ export const useEegStore = create<EegState>((set, get) => ({
         eegPatternResultMatchesSettings(
           result,
           state.patternProfile,
-          state.patternSensitivity
+          state.patternSensitivity,
+          state.patternEngine
         )
     )
     if (entries.length === 0) return null
@@ -1332,6 +1381,13 @@ export const useEegStore = create<EegState>((set, get) => ({
     if (Math.abs(get().patternSensitivity - normalized) < 1e-6) return
     cancelPatternForFileSwitch()
     set({ patternSensitivity: normalized })
+  },
+
+  setPatternEngine(engine) {
+    const normalized = normalizePatternEngine(engine)
+    if (get().patternEngine === normalized) return
+    cancelPatternForFileSwitch()
+    set({ patternEngine: normalized })
   },
 
   dismissPatternNotice() {
@@ -1574,6 +1630,7 @@ export function resetEegStoreForTests(): void {
     patternOverlayVisible: true,
     patternProfile: EEG_PATTERN_DEFAULT_PROFILE,
     patternSensitivity: EEG_PATTERN_SENSITIVITY_DEFAULT,
+    patternEngine: EEG_PATTERN_DEFAULT_ENGINE,
     openError: null,
     opening: false
   })

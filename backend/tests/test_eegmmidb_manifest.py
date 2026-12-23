@@ -25,9 +25,9 @@ def test_eegmmidb_manifest_approval_and_license_snapshot_are_complete() -> None:
     assert manifest["source"]["doi"] == "10.13026/C28G6P"
     assert manifest["source"]["url"] == "https://physionet.org/files/eegmmidb/1.0.0/"
     subjects = sorted({entry["path"].split("/")[0] for entry in manifest["entries"]})
-    assert len(subjects) == 10
-    assert subjects == [f"S{index:03d}" for index in range(1, 11)]
-    assert len(manifest["entries"]) == 60
+    assert len(subjects) == 30
+    assert subjects == [f"S{index:03d}" for index in range(1, 31)]
+    assert len(manifest["entries"]) == 180
     for entry in manifest["entries"]:
         assert entry["license_id"] == "ODC-By-1.0"
         assert is_sha256_hex(entry["source_sha256"]), entry

@@ -258,10 +258,10 @@ export function SourcesSettings(): React.JSX.Element {
     <div className="settings-page sources-settings">
       <h2>資料來源管理</h2>
       <p className="muted">
-        Source Registry 管理外部資料來源、存取模式、能力、政策限制、認證引用、健康狀態與條款查核紀錄。第一版僅支援公開、免登入來源；受認證或受控資料只顯示外部申請說明，不會自動下載。
+        Source Registry 管理外部資料來源、存取模式、能力、政策限制、認證引用、健康狀態與條款查核紀錄。公開來源可直接使用；受認證來源預設停用，僅在明確設定環境憑證引用（env:…）與 MIA_ALLOW_CREDENTIALED_DOWNLOADS=1 後才可下載，且憑證只會送往與來源 baseUrl 同源的 URL。
       </p>
       <div className="dataset-non-clinical" role="note">
-        實際授權與使用限制仍以各資料集條款為準；本頁摘要不是法律意見。憑證不會寫入 manifest、lockfile 或 log；第一版尚未啟用任何認證下載流程。
+        實際授權與使用限制仍以各資料集條款為準；本頁摘要不是法律意見。憑證不會寫入 manifest、lockfile 或 log；受控來源仍需完成外部申請，環境憑證引用與來源同源檢查僅是額外技術閘門。
       </div>
 
       <section className="settings-section" aria-label="來源摘要">

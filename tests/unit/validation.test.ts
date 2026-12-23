@@ -61,13 +61,13 @@ describe('validateSettingsUpdate', () => {
   })
 
   it('validates navOrder as a full permutation of module ids', () => {
-    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance', 'pytorch']
+    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance', 'acceptance-records', 'pytorch']
     const res = validateSettingsUpdate({ ui: { navOrder: order } })
     expect(res.ok).toBe(true)
     if (res.ok) expect(res.value.ui?.navOrder).toEqual(order)
     expect(validateSettingsUpdate({ ui: { navOrder: ['home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'bogus'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 10), 'home'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 10), 'bogus'] } }).ok).toBe(false)
   })
 })
 
@@ -267,6 +267,15 @@ describe('request validators', () => {
     ).toBe(false)
     expect(
       validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', topN: 1.5 }).ok
+    ).toBe(false)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', engine: 'pytorch' }).ok
+    ).toBe(true)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', engine: 'heuristic' }).ok
+    ).toBe(true)
+    expect(
+      validateEegPatternSearchRequest({ searchId: 's1', fileId: 'f1', engine: 'onnx' }).ok
     ).toBe(false)
   })
 

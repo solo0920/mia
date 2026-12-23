@@ -756,7 +756,7 @@ describe('OpenSpec review module', () => {
     ).toBeInTheDocument()
   })
 
-  it('updates the trace badge to accepted after the manual acceptance task is checked', async () => {
+  it('keeps manual acceptance tasks non-clickable and updates the trace badge when acceptance is auto-checked', async () => {
     const { mia, setOverview, emitChanged } = await renderOpenspec()
     const overview = makeOverview()
     overview.changes[0] = {
@@ -767,70 +767,60 @@ describe('OpenSpec review module', () => {
     }
     setOverview(overview)
     const baseDoc = docFor('openspec/changes/add-demo/tasks.md')
-    const tasks = [
+    let tasks = [
       { line: 3, checked: true, text: '1.1 done', acceptance: false },
       { line: 4, checked: false, text: '6.1 [使用者驗收] 使用者審閱', acceptance: true }
     ]
+    let content = '# Tasks\n\n- [x] 1.1 done\n- [ ] 6.1 [使用者驗收] 使用者審閱\n'
     mia.api.openspec.readDocument = vi.fn(async (filePath: string) => {
       if (filePath.endsWith('add-demo/tasks.md')) {
         return {
           ok: true as const,
           data: {
             ...baseDoc,
-            content: '# Tasks\n\n- [x] 1.1 done\n- [ ] 6.1 [使用者驗收] 使用者審閱\n',
+            content,
             tasks
           }
         }
       }
       return { ok: true as const, data: docFor(filePath) }
     })
-    mia.api.openspec.toggleTask = vi.fn(async (input) => {
-      const nextTasks = tasks.map((task) =>
-        task.line === input.line ? { ...task, checked: input.checked } : task
-      )
-      const content = input.checked
-        ? '# Tasks\n\n- [x] 1.1 done\n- [x] 6.1 [使用者驗收] 使用者審閱\n'
-        : '# Tasks\n\n- [x] 1.1 done\n- [ ] 6.1 [使用者驗收] 使用者審閱\n'
-      if (input.checked) {
-        const updated = makeOverview()
-        updated.changes[0] = {
-          ...updated.changes[0],
-          completedTasks: 2,
-          totalTasks: 2,
-          remainingTasks: [],
-          status: 'complete',
-          archiveBlocked: false,
-          archiveBlockers: []
-        }
-        setOverview(updated)
-      }
-      return {
-        ok: true as const,
-        data: {
-          change: input.change,
-          content,
-          hash: 'tasks-hash-accepted',
-          tasks: nextTasks
-        }
-      }
-    })
+    const toggleTask = vi.fn()
+    mia.api.openspec.toggleTask = toggleTask
 
     emitChanged()
     const checkbox = await screen.findByRole('checkbox', { name: /6\.1 \[使用者驗收\]/ })
     expect(checkbox).toHaveAttribute('aria-checked', 'false')
+    expect(checkbox).toBeDisabled()
+    expect(checkbox).toHaveAttribute(
+      'title',
+      '人工驗收由驗收項目／文件驗收流程自動勾選，不提供手動點選'
+    )
     let trace = screen.getByRole('region', { name: 'OpenCode 處理流程' })
     expect(within(trace).getByText('等待驗收')).toBeInTheDocument()
-
     fireEvent.click(checkbox)
+    expect(toggleTask).not.toHaveBeenCalled()
+
+    tasks = tasks.map((task) => (task.acceptance ? { ...task, checked: true } : task))
+    content = '# Tasks\n\n- [x] 1.1 done\n- [x] 6.1 [使用者驗收] 使用者審閱\n'
+    const updated = makeOverview()
+    updated.changes[0] = {
+      ...updated.changes[0],
+      completedTasks: 2,
+      totalTasks: 2,
+      remainingTasks: [],
+      status: 'complete',
+      archiveBlocked: false,
+      archiveBlockers: []
+    }
+    setOverview(updated)
+    emitChanged()
     await waitFor(() =>
-      expect(mia.api.openspec.toggleTask).toHaveBeenCalledWith({
-        change: 'add-demo',
-        line: 4,
-        checked: true,
-        baseHash: 'tasks-hash'
-      })
+      expect(screen.getByRole('checkbox', { name: /6\.1 \[使用者驗收\]/ })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
     )
-    await waitFor(() => expect(checkbox).toHaveAttribute('aria-checked', 'true'))
     trace = await screen.findByRole('region', { name: 'OpenCode 處理流程' })
     await waitFor(() => expect(within(trace).queryByText('等待驗收')).not.toBeInTheDocument())
     expect(within(trace).getByText('已驗收')).toBeInTheDocument()
@@ -839,6 +829,7 @@ describe('OpenSpec review module', () => {
       within(trace).getByText(/所有實作任務與人工驗收已完成，可準備歸檔/)
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '一鍵歸檔：add-demo' })).toBeEnabled()
+    expect(toggleTask).not.toHaveBeenCalled()
   })
 
   it('blocks Apply before spawning OpenCode when prerequisites are incomplete', async () => {

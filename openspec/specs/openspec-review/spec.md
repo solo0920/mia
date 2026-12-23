@@ -56,7 +56,7 @@
 - **THEN** 顯示整理後的 Markdown 摘要，複製內容包含 change 名稱、任務進度、規格變更與歸檔前檢查
 
 ### Requirement: 任務快速驗收與樂觀鎖
-`tasks.md` 預覽中的任務項目 SHALL 提供可點擊 checkbox 與 task 文字（`role="checkbox"`）：未完成項目前方顯示 `☐` 且整列使用 `--gold`（`#e8c66a`）顏色（同 CTS Spec Studio 未完成 task 樣式），已完成項目前方顯示 `☑` 並使用一般文字顏色。點擊即切換完成狀態並寫回 `tasks.md`；寫入 MUST 以整檔 `baseHash` 做樂觀鎖，只替換目標行 checkbox 並 atomic rename，檔案被外部修改時 MUST 拒絕並提示重新載入。`[使用者驗收]` 任務顯示「人工驗收」標籤。已歸檔 checkbox 唯讀；待審 change 的 tasks 工具列不提供批次勾選，改由「Apply」按鈕啟動實作套用流程。
+`tasks.md` 預覽中的任務項目 SHALL 提供可點擊 checkbox 與 task 文字（`role="checkbox"`）：未完成項目前方顯示 `☐` 且整列使用 `--gold`（`#e8c66a`）顏色，已完成項目前方顯示 `☑` 並使用一般文字顏色。點擊即切換完成狀態並寫回 `tasks.md`；寫入 MUST 以整檔 `baseHash` 做樂觀鎖，只替換目標行 checkbox 並 atomic rename，檔案被外部修改時 MUST 拒絕並提示重新載入。`[使用者驗收]` 任務顯示「人工驗收」標籤，其 checkbox MUST 唯讀停用且不可手動點選；主程序 toggleTask MUST 拒絕（`ACCEPTANCE_TASK_MANAGED`）。已歸檔 checkbox 唯讀；待審 change 的 tasks 工具列不提供批次勾選，改由「Apply」按鈕啟動實作套用流程。
 
 #### Scenario: 勾選任務
 - **WHEN** 使用者在待審 change 的 tasks 分頁點擊未完成任务
@@ -135,7 +135,7 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 - **THEN** 主程序解析事件為 session、Agent 步驟、工具分類、回覆輸出、Token 與耗時追蹤資料，非 JSON 輸出退回文字紀錄且不中斷流程；完成後附加 OpenSpec 驗證 span
 
 ### Requirement: Tasks 最後一項人工驗收規則
-每個 change 的 `tasks.md` SHALL 將人工驗收設為全部實作任務之外獨立新增的最後一項：若共有 n 項實作任務，第 n+1 項 MUST 為唯一一項 `[使用者驗收]` 任務（本專案以獨立分組 `## 6. 人工驗收` 的 `6.1 [使用者驗收]` 表示），不得在各分組重複插入人工驗收任務。此任務 MUST 由使用者人工審閱後自行勾選，AI MUST NOT 代勾、代取消或捏造驗收結果。Apply 流程與任何批次操作 SHALL NOT 勾選 `[使用者驗收]` 任務；套用提示與文件 SHALL 說明此規則。
+每個 change 的 `tasks.md` SHALL 將人工驗收設為全部實作任務之外獨立新增的最後一項：若共有 n 項實作任務，第 n+1 項 MUST 為唯一一項 `[使用者驗收]` 任務（本專案以獨立分組 `## 6. 人工驗收` 的 `6.1 [使用者驗收]` 表示），不得在各分組重複插入人工驗收任務。此任務 MUST 由使用者逐項驗收後由驗收流程自動勾選，checkbox 不可手動點選；AI MUST NOT 代勾、代取消或捏造驗收結果。Apply 流程與任何批次操作 SHALL NOT 勾選 `[使用者驗收]` 任務；套用提示與文件 SHALL 說明此規則。
 
 #### Scenario: 全部實作任務後為唯一人工驗收
 - **WHEN** 檢視 change 的 `tasks.md`
@@ -145,9 +145,9 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 - **WHEN** 使用者點擊 Apply 並完成所有實作任務
 - **THEN** 只有非 `[使用者驗收]` 任務被勾選，人工驗收項目維持原狀態並由使用者自行驗收
 
-#### Scenario: 勾選人工驗收後不再顯示等待驗收
-- **WHEN** 使用者在只剩人工驗收任務時勾選該 `[使用者驗收]` 任務
-- **THEN** 工具列顯示「可準備歸檔」，OpenCode 處理流程（無執行工作階段時）狀態徽章由「等待驗收」更新為「已驗收」並提示人工驗收已完成可準備歸檔；取消勾選時恢復「等待驗收」
+#### Scenario: 驗收自動勾選後不再顯示等待驗收
+- **WHEN** 只剩人工驗收任務且驗收流程因驗收項目／文件全數通過而自動勾選該 `[使用者驗收]` 任務
+- **THEN** 工具列顯示「可準備歸檔」，OpenCode 處理流程（無執行工作階段時）狀態徽章由「等待驗收」更新為「已驗收」並提示人工驗收已完成可準備歸檔；驗收取消而取消勾選時恢復「等待驗收」
 
 ### Requirement: 人工點擊一鍵歸檔
 「一鍵歸檔」按鈕 SHALL 僅在 change 未歸檔、`tasks.md` 存在且 `completedTasks === totalTasks`（>0）、`openspec validate --strict` 通過、OpenSpec CLI 可用且無歸檔阻擋時啟用；停用時 SHALL 以 tooltip／`aria-label` 說明原因。按鈕 SHALL 僅由人工點擊觸發，不得在最后一項任務勾選後自動歸檔。按下後主程序 MUST 重新取得 `openspec list --json` 確認任務完成、執行 `openspec validate <change> --strict --json`、再執行 `openspec archive <change> --yes --json`；成功後顯示「已歸檔：<change>」通知並更新清單，失敗時 SHALL 顯示可讀原因且保留原 change。
@@ -165,7 +165,7 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 - **THEN** 後端執行 validate 與 archive，成功後 change 移到已歸檔清單並顯示成功通知
 
 ### Requirement: OpenSpec IPC 與路徑安全
-主程序 SHALL 以 allowlist IPC 通道 `openspec:overview`、`openspec:acceptance-overview`、`openspec:set-document-acceptance`、`openspec:read-document`、`openspec:toggle-task`、`openspec:set-all-tasks`、`openspec:apply`、`openspec:cancel-apply`、`openspec:get-apply-state`、`openspec:archive` 提供功能，並以事件通道 `openspec:changed`、`openspec:apply-state-changed` 通知更新，再經 preload 凍結橋接給 renderer。
+主程序 SHALL 以 allowlist IPC 通道 `openspec:overview`、`openspec:acceptance-overview`、`openspec:set-document-acceptance`、`openspec:set-acceptance-item`、`openspec:set-acceptance-item-note`、`openspec:read-document`、`openspec:read-acceptance-item`、`openspec:toggle-task`、`openspec:set-all-tasks`、`openspec:apply`、`openspec:cancel-apply`、`openspec:get-apply-state`、`openspec:archive` 提供功能，並以事件通道 `openspec:changed`、`openspec:apply-state-changed` 通知更新，再經 preload 凍結橋接給 renderer。
 
 #### Scenario: 拒絕路徑穿越
 - **WHEN** renderer 要求讀取 `../README.md`、絕對路徑或 symlink 文件
@@ -185,24 +185,77 @@ Apply 執行中所選 change 的 Apply 按鈕 SHALL 變成「取消」按鈕；�
 - **WHEN** 找不到 `openspec` 執行檔或 CLI 執行失敗
 - **THEN** 模組仍顯示本機 change 文件，但標示 CLI 不可用且 Archive 按鈕保持停用
 
-### Requirement: 驗收模組與人工驗收文件
-應用程式 SHALL 在左側 nav 提供「驗收」按鈕（預設位於 OpenSpec 之後），開啟後以獨立模組列出所有 active 且 `tasks.md` 具有 `[使用者驗收]` 任務的 change，以及該 change 目錄下全部 Markdown 文件（proposal、design、tasks、delta specs 與其他報告）。aside SHALL 顯示 change 選擇器與文件檔名清單；未驗收文件名稱 MUST 使用 `--gold` 顏色，已驗收文件名稱 MUST 使用一般白色文字顏色。main SHALL 以安全 Markdown 顯示所選文件內容。右側資訊面板 SHALL 顯示人工驗收進度（文件驗收數／總數、百分比進度條、人工驗收與歸檔狀態）、目前文件資訊（檔名、類型、路徑、行數、字元數、SHA-256、驗收狀態與驗收時間）與「驗收通過」按鈕。
+### Requirement: 驗收模組與人工驗收項目
+應用程式 SHALL 在左側 nav 提供「驗收」按鈕（預設位於 OpenSpec 之後），開啟後以獨立模組列出所有 active 且 `tasks.md` 具有 `[使用者驗收]` 任務的 change。aside SHALL 顯示 change 選擇器與驗收項目清單，MUST NOT 顯示文件清單（不渲染 `acceptance-doc-section`）。切換 change 時 SHALL 自動選取第一個尚未通過項目（全部通過則選第一個項目）。main MUST 只顯示所選驗收項目內容與說明，無項目時顯示空狀態，MUST NOT 顯示 Proposal／Design 等文件內容、文件驗收進度或完整驗收歷史清單。右側資訊面板 MUST 只顯示目前項目的驗收通過內容、註記輸入與按鈕；無項目時顯示項目進度（acceptedItems／totalItems）與空狀態提示，MUST NOT 顯示文件資訊或文件驗收按鈕。
 
-#### Scenario: 檢視人工驗收文件
-- **WHEN** 使用者點擊 nav 的「驗收」按鈕
-- **THEN** aside 顯示待驗收 change 與其文件檔名（未驗收文件名稱為金色），main 顯示所選文件 Markdown，右側資訊面板顯示驗收進度、文件資訊與「驗收通過」按鈕
+#### Scenario: 檢視人工驗收模組
+- **WHEN** 使用者點擊 nav 的「驗收」按鈕或切換 change
+- **THEN** aside 顯示 change 選擇器與驗收項目清單，自動載入第一個待驗收項目；main 只顯示該驗收項目內容，右側資訊面板只顯示該項目驗收資訊、註記輸入與按鈕；無驗收項目時顯示空狀態且不顯示任何文件內容或文件清單
 
-### Requirement: 文件驗收狀態與人工驗收完成
-文件驗收狀態 MUST 依文件內容 SHA-256 與 change 儲存；內容變更後該文件 SHALL 回到未驗收狀態，舊 hash 的驗收寫入 MUST 被拒絕。按下「驗收通過」SHALL 記錄該文件驗收通過。同一 change 全部文件通過時，主程序 MUST 以樂觀鎖原子勾選 `tasks.md` 唯一的 `[使用者驗收]` 任務並同步 tasks.md 的驗收 hash；UI SHALL 顯示人工驗收通過並啟用「一鍵歸檔」。驗收模組 SHALL 提供「回 OpenSpec」按鈕返回 OpenSpec 並選取其 change（其「一鍵歸檔」按鈕可用）；外部檔案變更時 SHALL 自動重新載入並提示。
+### Requirement: 人工驗收項目清單與內容檢視
 
-#### Scenario: 通過單一驗收文件
-- **WHEN** 使用者在資訊面板按下「驗收通過」
-- **THEN** 主程序核對文件 hash 後記錄驗收通過，aside 該文件名稱轉為白色，資訊面板顯示已驗收通過與驗收時間
+系統 SHALL 讀取 change 目錄的 `acceptance-locations.json`（`tasks` 以任務編號對應項目陣列，每項含 `label`／`path`，可選 `symbol`／`line`／`note`），將 `locations` 掛載至相符的 `[使用者驗收]` 任務；檔案缺失、symlink、過大或格式錯誤時 MUST 忽略。驗收 aside SHALL 逐項列出驗收項目；點選或自動選取項目後 main MUST 載入並顯示該項目檔案內容與說明，程式碼 SHALL 套用主題語法高亮與行號，右側資訊面板 MUST 顯示該項目的驗收通過內容。主程序 MUST 僅允許讀取 sidecar 宣告且位於工作區內的非 symlink 文字檔，拒絕任意路徑、路徑穿越、二進位或過大檔案。
 
-#### Scenario: 全部文件通過等同人工驗收通過
-- **WHEN** change 的最後一份驗收文件按下「驗收通過」
-- **THEN** 主程序勾選 `tasks.md` 的 `[使用者驗收]` 任務，UI 顯示「人工驗收通過」並啟用「一鍵歸檔」；點擊「回 OpenSpec」返回 OpenSpec 模組並選取該 change 後，其「一鍵歸檔」按鈕為可用
+#### Scenario: 點選驗收項目
+- **WHEN** 使用者在驗收 aside 點選或由系統自動選取某個驗收項目
+- **THEN** main 顯示該項目名稱、路徑、symbol、檢查重點與語法高亮檔案內容；右側資訊面板顯示該項目的驗收通過內容
 
-#### Scenario: 文件內容變更後失效
-- **WHEN** 已驗收文件內容在外部被修改
-- **THEN** 重新載入後該文件回復未驗收狀態，且以舊 hash 嘗試驗收會被拒絕
+#### Scenario: 位置對照檔無效或路徑不安全
+- **WHEN** `acceptance-locations.json` 不存在、格式錯誤，或請求的項目檔案不在 sidecar 清單內／為 symlink／超出工作區／二進位／過大
+- **THEN** 無效 sidecar 被忽略且不影響驗收流程；不安全的檔案請求被拒絕並顯示可讀錯誤，不自動勾選任務
+
+### Requirement: 驗收項目逐項通過與人工驗收自動勾選
+
+驗收項目 SHALL 逐項保存通過狀態（依 change、任務編號、索引與 sidecar 內容指紋；內容變更使舊狀態失效）；右側資訊面板 SHALL 提供「驗收通過」按鈕，已通過項目 SHALL 可「取消驗收通過」。有驗收項目之 change 全部項目通過時，主程序 MUST 自動勾選 `tasks.md` 的 `[使用者驗收]` 任務並使人工驗收通過；取消任一項目時 MUST 取消勾選；無驗收項目之 change 沿用文件全數通過後自動勾選規則。
+
+#### Scenario: 每個驗收項目都通過
+- **WHEN** 使用者依序點選每個驗收項目的「驗收通過」按鈕且全部通過
+- **THEN** 主程序將 `[使用者驗收]` 任務勾選，UI 顯示人工驗收通過並更新 aside 通過標記；side pane 顯示已通過與驗收時間
+
+#### Scenario: 取消單一驗收項目
+- **WHEN** 已通過項目按下「取消驗收通過」
+- **THEN** 該項目回復未通過、`[使用者驗收]` 任務取消勾選，UI 回復待人工驗收並可重新驗收
+
+### Requirement: 驗收註記與驗收紀錄
+
+右側驗收資訊面板 SHALL 提供「註記」輸入框與儲存按鈕，讓使用者記錄驗收時發現的問題或意見，並依變更、任務編號、索引與項目路徑持久保存；註記內容變更 MUST NOT 使既有驗收通過狀態失效。每次驗收項目或文件通過／取消驗收通過、儲存或清除註記、以及歸檔前，主程序 SHALL 將當下驗收內容備份至「驗收記錄」；驗收模組主要內容區 MUST NOT 重複顯示完整驗收歷史清單，歷史紀錄與先前註記統一由「驗收記錄」模組呈現。
+
+#### Scenario: 儲存並保留註記
+- **WHEN** 使用者在右側面板的「註記」輸入框填寫內容並儲存，之後切換到其他項目再切換回來
+- **THEN** 註記內容與更新時間仍顯示在該項目的右側面板，且已通過狀態不因註記變更而失效，同時備份快照更新
+
+#### Scenario: 驗收通過後仍可檢視先前紀錄
+- **WHEN** 使用者驗收通過項目、取消驗收通過或重新驗收通過
+- **THEN** 主程序將每次動作的時間、項目名稱、狀態與註記保存至驗收記錄備份，使用者可在「驗收記錄」模組檢視先前紀錄與註記
+
+#### Scenario: 驗收通過後備份至驗收記錄
+- **WHEN** 使用者驗收通過項目、取消驗收通過或重新驗收通過
+- **THEN** 主程序將每次動作的時間、項目名稱、狀態與註記保存至驗收記錄備份，驗收模組維持只顯示目前驗收項目與註記輸入
+
+### Requirement: 驗收快捷鍵 Y
+
+驗收模組且 main 顯示驗收項目時，按 `Y`（大小寫皆可）SHALL 執行與右側「驗收通過」按鈕相同之逐項驗收；成功後 MUST 自動選取並顯示下一個尚未通過的驗收項目（自目前索引向後循環尋找，全部通過則停留目前項目）。焦點位於 input／textarea／select／contenteditable、含 Ctrl／Meta／Alt 修飾鍵、按鍵重複或無顯示項目時 MUST NOT 觸發。右側按鈕 SHALL 標示 `aria-keyshortcuts="Y"` 與快捷鍵提示。
+
+#### Scenario: 按 Y 驗收並跳下一項
+- **WHEN** main 正顯示尚未通過的驗收項目且使用者按下 `Y`
+- **THEN** 目前項目變成已驗收通過（與右側按鈕相同 API），並自動選取／載入下一個尚未通過項目；若全部通過則停留在目前項目
+
+#### Scenario: 焦點在表單控制項時不觸發
+- **WHEN** 焦點位於變更選擇 select 或其他 input／textarea／contenteditable，或按鍵含修飾鍵
+- **THEN** 按 `Y` 不呼叫驗收 API、不改變目前項目
+
+### Requirement: 人工驗收完成、回 OpenSpec 與歸檔
+
+逐項驗收狀態 MUST 依 change、任務編號、索引與 sidecar 內容指紋保存，內容變更使舊通過狀態失效。有驗收項目之 change 全部項目通過時，主程序 MUST 以樂觀鎖原子勾選 `tasks.md` 唯一的 `[使用者驗收]` 任務，UI SHALL 顯示人工驗收通過並啟用「一鍵歸檔」；取消任一項目時 MUST 同步取消勾選。驗收模組 SHALL 提供「回 OpenSpec」按鈕返回 OpenSpec 並選取其 change；外部檔案變更時 SHALL 自動重新載入並提示。
+
+#### Scenario: 全部項目通過
+- **WHEN** change 的每個驗收項目都驗收通過
+- **THEN** 主程序勾選 `tasks.md` 的 `[使用者驗收]` 任務，UI 顯示「人工驗收通過」並啟用「一鍵歸檔」
+
+#### Scenario: 返回 OpenSpec
+- **WHEN** 驗收完成後點擊「回 OpenSpec」
+- **THEN** 返回 OpenSpec 模組並選取該 change，其「一鍵歸檔」按鈕可用
+
+#### Scenario: 外部檔案變更
+- **WHEN** 驗收模組開啟期間 change 檔案在外部被修改
+- **THEN** 模組自動重新載入 overview 與目前驗收項目內容並顯示更新提示

@@ -24,6 +24,7 @@ datasets/quarantine/
 datasets/downloads/
 datasets/derived/
 
+build/bundled-python/
 # Python caches
 __pycache__/
 *.pyc

@@ -98,6 +98,22 @@ Seed 與 verify 流程 MUST 由 manifest 驅動並可容納多個資料集，MUS
 - **WHEN** 嘗試匯入 manifest 外或隱私檢查未通過的 EEG-DICOM 檔案
 - **THEN** 匯入在送出 HTTP 前被拒絕，並記錄治理／隱私 audit 事件
 
+### Requirement: 外部驗證設定流程
+
+設定模組 SHALL 提供「外部驗證」分類，讓使用者透過主程序檔案對話框選取本機評估輸入 JSON 與授權紀錄 JSON，設定 0.01–60 秒匹配容差後由主程序 analysis worker 執行受治理評估，並顯示授權 ID、資料集、per-kind 指標、report SHA-256 與非臨床聲明。主程序 MUST 僅保存選取路徑、Renderer 僅取得檔名，MUST NOT 自動下載或連外。
+
+#### Scenario: 設定頁執行外部驗證
+- **WHEN** 使用者選取評估輸入與授權紀錄 JSON 並按下執行
+- **THEN** 主程序以 worker 執行 `external_validation`，成功時顯示可重現報告摘要，授權不足或參數非法時顯示可讀錯誤且不產生報告
+
+### Requirement: 認證來源的環境憑證引用
+
+Source Registry 的 credentialed 來源 SHALL 預設停用；僅當 `MIA_ALLOW_CREDENTIALED_DOWNLOADS=1` 且 descriptor 的 `credentialRef`（`env:<NAME>`）對應環境變數已設定時才可啟用下載。憑證 MUST 只在與 descriptor `baseUrl` 同源的下載 URL 注入 Authorization，MUST NOT 寫入 registry、manifest、lockfile、activity 或 log；受控來源仍須外部核准，未同源或缺少憑證時 MUST 拒絕且不呼叫下載。
+
+#### Scenario: 環境憑證與同源限制
+- **WHEN** credentialed 來源具備已設定的 env 憑證與明確 opt-in，且 manifest 下載 URL 與來源 baseUrl 同源
+- **THEN** 下載請求帶入 Authorization header，registry／回應／資料庫皆不含秘密值；非同源 URL 或未設定 opt-in／憑證時下載失敗
+
 ### Requirement: 部分匯入偵測與回收
 
 當資料集 seed／匯入中途失敗留下部分 Study 時，verify MUST 依 manifest 預期 SOP Instance UID 集合偵測缺少或非預期 instance，回報不完整並以非 0 結束。系統 MUST 提供 manifest-driven 回收命令，只移除指定資料集 manifest 所列且實際存在於 Orthanc 的 instances，不影響其他資料集與 audit 歷史。

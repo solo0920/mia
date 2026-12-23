@@ -33,10 +33,175 @@ CONFIG_LABELS = {
 }
 
 
+def _roc_auc_binary(truth: np.ndarray, scores: np.ndarray) -> float | None:
+    positives = int(np.sum(truth == 1))
+    negatives = int(np.sum(truth == 0))
+    if positives == 0 or negatives == 0:
+        return None
+    order = np.argsort(scores, kind="mergesort")
+    sorted_scores = scores[order]
+    ranks = np.empty(len(scores), dtype=np.float64)
+    index = 0
+    while index < len(sorted_scores):
+        end = index + 1
+        while end < len(sorted_scores) and sorted_scores[end] == sorted_scores[index]:
+            end += 1
+        average_rank = (index + 1 + end) / 2.0
+        ranks[order[index:end]] = average_rank
+        index = end
+    positive_rank_sum = float(np.sum(ranks[truth == 1]))
+    return (positive_rank_sum - positives * (positives + 1) / 2.0) / float(positives * negatives)
+
+
+def _average_precision_binary(truth: np.ndarray, scores: np.ndarray) -> float | None:
+    positives = int(np.sum(truth == 1))
+    if positives == 0:
+        return None
+    order = np.argsort(-scores, kind="mergesort")
+    sorted_truth = truth[order]
+    tp = 0
+    fp = 0
+    previous_recall = 0.0
+    average_precision = 0.0
+    index = 0
+    while index < len(sorted_truth):
+        end = index + 1
+        while end < len(sorted_truth) and scores[order[end]] == scores[order[index]]:
+            end += 1
+        group_tp = int(np.sum(sorted_truth[index:end] == 1))
+        group_fp = (end - index) - group_tp
+        tp += group_tp
+        fp += group_fp
+        recall = tp / positives
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        average_precision += (recall - previous_recall) * precision
+        previous_recall = recall
+        index = end
+    return average_precision
+
+
+def _expected_calibration_error(
+    truth: np.ndarray, probabilities: np.ndarray, *, bins: int = 10
+) -> float | None:
+    if len(truth) == 0:
+        return None
+    confidence = np.max(probabilities, axis=1)
+    predicted = np.argmax(probabilities, axis=1)
+    correct = (predicted == truth).astype(np.float64)
+    ece = 0.0
+    total = float(len(truth))
+    for bin_index in range(bins):
+        lower = bin_index / bins
+        upper = (bin_index + 1) / bins
+        if bin_index == bins - 1:
+            mask = (confidence >= lower) & (confidence <= upper)
+        else:
+            mask = (confidence >= lower) & (confidence < upper)
+        count = int(np.sum(mask))
+        if count == 0:
+            continue
+        ece += (count / total) * abs(float(np.mean(confidence[mask])) - float(np.mean(correct[mask])))
+    return float(ece)
+
+
+def _roc_curve_binary(truth: np.ndarray, scores: np.ndarray, *, max_points: int = 21) -> list[dict[str, float]]:
+    positives = int(np.sum(truth == 1))
+    negatives = int(np.sum(truth == 0))
+    if positives == 0 or negatives == 0:
+        return []
+    order = np.argsort(-scores, kind="mergesort")
+    sorted_truth = truth[order]
+    sorted_scores = scores[order]
+    points: list[dict[str, float]] = [{"fpr": 0.0, "tpr": 0.0, "threshold": 1.0}]
+    tp = 0
+    fp = 0
+    index = 0
+    while index < len(sorted_scores):
+        end = index + 1
+        while end < len(sorted_scores) and sorted_scores[end] == sorted_scores[index]:
+            end += 1
+        tp += int(np.sum(sorted_truth[index:end] == 1))
+        fp += (end - index) - int(np.sum(sorted_truth[index:end] == 1))
+        points.append(
+            {
+                "fpr": round(fp / float(negatives), 6),
+                "tpr": round(tp / float(positives), 6),
+                "threshold": round(float(sorted_scores[index]), 6),
+            }
+        )
+        index = end
+    if len(points) <= max_points:
+        return points
+    selected = {0, len(points) - 1}
+    step = (len(points) - 1) / float(max_points - 1)
+    for i in range(max_points):
+        selected.add(int(round(i * step)))
+    return [points[i] for i in sorted(selected)]
+
+
+def _calibration_bins(
+    truth: np.ndarray,
+    probabilities: np.ndarray,
+    *,
+    bins: int = 10,
+) -> dict[str, Any]:
+    confidence = np.max(probabilities, axis=1)
+    predicted = np.argmax(probabilities, axis=1)
+    correct = (predicted == truth).astype(np.float64)
+    rows: list[dict[str, Any]] = []
+    ece = 0.0
+    total = float(len(truth))
+    for bin_index in range(bins):
+        lower = bin_index / bins
+        upper = (bin_index + 1) / bins
+        if bin_index == bins - 1:
+            mask = (confidence >= lower) & (confidence <= upper)
+        else:
+            mask = (confidence >= lower) & (confidence < upper)
+        count = int(np.sum(mask))
+        if count == 0:
+            rows.append(
+                {
+                    "bin": bin_index,
+                    "lower": round(lower, 6),
+                    "upper": round(upper, 6),
+                    "count": 0,
+                    "confidence": None,
+                    "accuracy": None,
+                    "gap": None,
+                }
+            )
+            continue
+        bin_confidence = float(np.mean(confidence[mask]))
+        bin_accuracy = float(np.mean(correct[mask]))
+        gap = abs(bin_confidence - bin_accuracy)
+        ece += (count / total) * gap
+        rows.append(
+            {
+                "bin": bin_index,
+                "lower": round(lower, 6),
+                "upper": round(upper, 6),
+                "count": count,
+                "confidence": round(bin_confidence, 6),
+                "accuracy": round(bin_accuracy, 6),
+                "gap": round(gap, 6),
+            }
+        )
+    brier = float(np.mean(np.sum((probabilities - np.eye(probabilities.shape[1])[truth]) ** 2, axis=1)))
+    return {
+        "binCount": bins,
+        "bins": rows,
+        "ece": round(float(ece), 6),
+        "brierScore": round(brier, 6),
+        "sampleCount": int(len(truth)),
+    }
+
+
 def compute_classification_metrics(
     y_true: Sequence[int] | np.ndarray,
     y_pred: Sequence[int] | np.ndarray,
     class_names: Sequence[str],
+    probabilities: Sequence[Sequence[float]] | np.ndarray | None = None,
 ) -> dict[str, Any]:
     truth = np.asarray(y_true, dtype=np.int64)
     pred = np.asarray(y_pred, dtype=np.int64)
@@ -77,17 +242,130 @@ def compute_classification_metrics(
     col_totals = matrix.sum(axis=0).astype(np.float64)
     expected = float(np.sum(row_totals * col_totals) / (total * total)) if total > 0 else 0.0
     kappa = (accuracy - expected) / (1.0 - expected) if abs(1.0 - expected) > 1e-12 else 0.0
+    probability_array: np.ndarray | None = None
+    if probabilities is not None:
+        try:
+            probability_array = np.asarray(probabilities, dtype=np.float64)
+        except (TypeError, ValueError):
+            probability_array = None
+        if (
+            probability_array is None
+            or probability_array.shape != (len(truth), n_classes)
+            or not np.all(np.isfinite(probability_array))
+            or np.any(probability_array < 0)
+            or np.any(probability_array > 1)
+            or total > 0
+            and not np.allclose(probability_array.sum(axis=1), 1.0, atol=1e-3)
+        ):
+            probability_array = None
+    auroc_values: list[float] = []
+    auprc_values: list[float] = []
+    if probability_array is not None:
+        for class_index in range(n_classes):
+            binary_truth = (truth == class_index).astype(np.int64)
+            scores = probability_array[:, class_index]
+            auroc = _roc_auc_binary(binary_truth, scores)
+            auprc = _average_precision_binary(binary_truth, scores)
+            if auroc is not None:
+                auroc_values.append(auroc)
+            if auprc is not None:
+                auprc_values.append(auprc)
+    ece = _expected_calibration_error(truth, probability_array) if probability_array is not None else None
+    brier = (
+        float(
+            np.mean(
+                np.sum(
+                    (probability_array - np.eye(n_classes)[truth]) ** 2,
+                    axis=1,
+                )
+            )
+        )
+        if probability_array is not None and len(truth) > 0
+        else None
+    )
+    calibration = (
+        _calibration_bins(truth, probability_array)
+        if probability_array is not None and len(truth) > 0
+        else None
+    )
+    roc_classes: list[dict[str, Any]] = []
+    if probability_array is not None and len(truth) > 0:
+        for class_index, label in enumerate(class_names):
+            binary_truth = (truth == class_index).astype(np.int64)
+            points = _roc_curve_binary(binary_truth, probability_array[:, class_index])
+            roc_classes.append(
+                {
+                    "label": str(label),
+                    "auc": round(float(_roc_auc_binary(binary_truth, probability_array[:, class_index]) or 0.0), 6)
+                    if len(set(binary_truth.tolist())) == 2
+                    else None,
+                    "points": points,
+                }
+            )
+    log_loss: float | None = None
+    if probability_array is not None and len(truth) > 0:
+        selected = probability_array[np.arange(len(truth)), truth]
+        clipped = np.clip(selected, 1e-15, 1.0)
+        log_loss = float(-np.mean(np.log(clipped)))
+    row_sums = matrix.sum(axis=1, keepdims=True).astype(np.float64)
+    normalized = np.divide(
+        matrix.astype(np.float64),
+        np.where(row_sums == 0, 1.0, row_sums),
+    )
     return {
         "accuracy": round(accuracy, 6),
         "balancedAccuracy": round(balanced_accuracy, 6),
         "macroF1": round(macro_f1, 6),
         "cohenKappa": round(float(kappa), 6),
+        "logLoss": round(float(log_loss), 6) if log_loss is not None else None,
+        "aurocMacro": round(float(np.mean(auroc_values)), 6) if auroc_values else None,
+        "auprcMacro": round(float(np.mean(auprc_values)), 6) if auprc_values else None,
+        "ece": round(float(ece), 6) if ece is not None else None,
+        "brierScore": round(brier, 6) if brier is not None else None,
         "confusionMatrix": {
             "labels": [str(label) for label in class_names],
             "matrix": matrix.astype(int).tolist(),
         },
+        "confusionMatrixNormalized": {
+            "labels": [str(label) for label in class_names],
+            "matrix": np.round(normalized, 6).tolist(),
+        },
         "perClass": per_class,
+        "calibration": calibration,
+        "roc": {"classes": roc_classes} if roc_classes else None,
         "epochCount": total,
+    }
+
+
+def summarize_subject_metrics(per_subject: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate per-subject balanced accuracy with worst-tail P10 and std."""
+    valid = [
+        item for item in per_subject
+        if isinstance(item, dict) and isinstance(item.get("balancedAccuracy"), (int, float))
+    ]
+    if not valid:
+        return {
+            "subjectCount": 0,
+            "mean": None,
+            "std": None,
+            "p10": None,
+            "min": None,
+            "max": None,
+            "worstSubject": None,
+            "worstBalancedAccuracy": None,
+        }
+    names = [str(item.get("subject")) for item in valid]
+    values = np.asarray([float(item["balancedAccuracy"]) for item in valid], dtype=np.float64)
+    worst_index = int(np.argmin(values))
+    return {
+        "subjectCount": len(valid),
+        "mean": round(float(np.mean(values)), 6),
+        "std": round(float(np.std(values)), 6),
+        "p10": round(float(np.percentile(values, 10.0)), 6),
+        "min": round(float(np.min(values)), 6),
+        "max": round(float(np.max(values)), 6),
+        "worstSubject": names[worst_index],
+        "worstBalancedAccuracy": round(float(values[worst_index]), 6),
     }
 
 

@@ -12,7 +12,11 @@ from contextlib import asynccontextmanager
 from typing import Any, Callable
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+
+from .dsp_api import DspSessionRegistry
+from .inference import InferenceSessionRegistry
+from .protocol import PacketError, encode_binary_packet
 
 from . import (
     MAX_CONTROL_FRAME_BYTES,
@@ -215,6 +219,14 @@ def create_stream_app(
                 except (asyncio.CancelledError, Exception):
                     pass
             app_registry.shutdown_all()
+            try:
+                app.state.dsp_registry.clear()
+            except Exception:
+                pass
+            try:
+                app.state.inference_registry.clear()
+            except Exception:
+                pass
             websockets = app_registry.take_closing_websockets()
             for ws in websockets:
                 try:
@@ -231,6 +243,8 @@ def create_stream_app(
     )
     app.state.token = token
     app.state.registry = app_registry
+    app.state.dsp_registry = DspSessionRegistry()
+    app.state.inference_registry = InferenceSessionRegistry()
     app.state.closed = False
 
     def check_auth(request: Request) -> JSONResponse | None:
@@ -327,6 +341,127 @@ def create_stream_app(
             return _error(exc.status_code, exc.code, exc.message)
         logger.info("session_deleted session_id=%s state=%s", session.session_id, session.state)
         return _json_response(200, session.summary())
+
+    @app.post("/api/v1/eeg/stream/dsp/sessions")
+    async def create_dsp_session(request: Request) -> JSONResponse:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是有效的 JSON 物件")
+        if not isinstance(body, dict) or "contract" not in body:
+            return _error(422, "VALIDATION_ERROR", "需要 contract")
+        try:
+            session_id = app.state.dsp_registry.create(
+                body.get("contract"),
+                normalization_stats=body.get("normalization_stats"),
+                ea_matrix=body.get("ea_matrix"),
+            )
+        except StreamError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        logger.info("dsp_session_created dsp_session_id=%s", session_id)
+        return _json_response(201, {"dsp_session_id": session_id})
+
+    @app.post("/api/v1/eeg/stream/dsp/sessions/{dsp_session_id}/chunks")
+    async def process_dsp_chunk(dsp_session_id: str, request: Request) -> Any:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是有效的 JSON 物件")
+        if not isinstance(body, dict) or "samples" not in body:
+            return _error(422, "VALIDATION_ERROR", "需要 samples")
+        try:
+            pipeline = app.state.dsp_registry.get(dsp_session_id)
+            result = pipeline.process_chunk(body.get("samples"), timestamp=body.get("timestamp"))
+        except StreamError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        probs = body.get("probs")
+        if probs is None:
+            probs = [1.0]
+        if result["window"] is not None:
+            packet_wave = result["window"]
+        else:
+            packet_wave = result["data"]
+        try:
+            payload = encode_binary_packet(
+                timestamp=float(body.get("timestamp", 0.0)),
+                ready=bool(result["ready"]),
+                probs=probs,
+                wave=packet_wave,
+            )
+        except PacketError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        headers = {
+            "X-DSP-Ready": "1" if result["ready"] else "0",
+            "X-DSP-Total-Samples": str(result["total_samples"]),
+            "X-DSP-Reset": "1" if result["reset_for_gap"] else "0",
+        }
+        return Response(content=payload, media_type="application/octet-stream", headers=headers)
+
+    @app.post("/api/v1/eeg/stream/inference/sessions")
+    async def create_inference_session(request: Request) -> JSONResponse:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是有效的 JSON 物件")
+        if not isinstance(body, dict):
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是 JSON 物件")
+        try:
+            session_id, info = app.state.inference_registry.create(body)
+        except StreamError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        logger.info("inference_session_created inference_session_id=%s", session_id)
+        return _json_response(201, {"inferenceSessionId": session_id, **info})
+
+    @app.post("/api/v1/eeg/stream/inference/sessions/{session_id}/chunks")
+    async def process_inference_chunk(session_id: str, request: Request) -> JSONResponse:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        if not __import__("re").match(r"^inf-[a-f0-9]{1,32}$", session_id):
+            return _error(400, "INVALID_SESSION_ID", "inference session id 無效")
+        try:
+            body = await request.json()
+        except Exception:
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是有效的 JSON 物件")
+        if not isinstance(body, dict):
+            return _error(422, "VALIDATION_ERROR", "請求 body 必須是 JSON 物件")
+        try:
+            session = app.state.inference_registry.get(session_id)
+            result = session.process_chunk(body)
+        except StreamError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        return _json_response(200, result)
+
+    @app.delete("/api/v1/eeg/stream/inference/sessions/{session_id}")
+    async def delete_inference_session(session_id: str, request: Request) -> JSONResponse:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        if not __import__("re").match(r"^inf-[a-f0-9]{1,32}$", session_id):
+            return _error(400, "INVALID_SESSION_ID", "inference session id 無效")
+        removed = app.state.inference_registry.delete(session_id)
+        if not removed:
+            return _error(404, "INFERENCE_SESSION_NOT_FOUND", "找不到推論工作階段")
+        return _json_response(200, {"deleted": True, "inferenceSessionId": session_id})
+
+    @app.delete("/api/v1/eeg/stream/dsp/sessions/{dsp_session_id}")
+    async def delete_dsp_session(dsp_session_id: str, request: Request) -> JSONResponse:
+        denied = check_auth(request)
+        if denied is not None:
+            return denied
+        removed = app.state.dsp_registry.delete(dsp_session_id)
+        if not removed:
+            return _error(404, "DSP_SESSION_NOT_FOUND", "找不到 DSP session")
+        return _json_response(200, {"deleted": True, "dsp_session_id": dsp_session_id})
 
     @app.websocket("/api/v1/eeg/stream/sessions/{session_id}/ws")
     async def stream_websocket(websocket: WebSocket, session_id: str) -> None:

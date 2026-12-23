@@ -30,9 +30,9 @@ function schedulePersist(): void {
     persistTimer = null
     const mia = getMia()
     if (!mia) return
-    const { asideWidth, sidePaneWidth, sidePaneCollapsed } = useLayoutStore.getState()
+    const { asideWidth, sidePaneWidth } = useLayoutStore.getState()
     void mia.settings
-      .update({ layout: { asideWidth, sidePaneWidth, sidePaneCollapsed } })
+      .update({ layout: { asideWidth, sidePaneWidth } })
       .catch(() => {})
   }, 150)
 }
@@ -45,7 +45,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     set({
       asideWidth: clampAsideWidth(layout.asideWidth),
       sidePaneWidth: clampSidePaneWidth(layout.sidePaneWidth),
-      sidePaneCollapsed: Boolean(layout.sidePaneCollapsed),
+      // 右側資訊面板每次啟動預設展開；收合僅為當次工作階段狀態，不從舊設定還原。
+      sidePaneCollapsed: false,
       hydrated: true
     })
   },
@@ -67,7 +68,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   setSidePaneCollapsed(collapsed) {
     if (collapsed === get().sidePaneCollapsed) return
     set({ sidePaneCollapsed: collapsed })
-    schedulePersist()
   },
 
   toggleSidePane() {

@@ -259,7 +259,11 @@ def build_exercise(root: Path = ROOT, source_root: Path = DEFAULT_SOURCE_ROOT) -
     manifest_sha = sha256_file(manifest_path)
     approval_sha = sha256_file(approval_path)
     license_sha = sha256_file(license_path)
-    entries = workspace_manifest["entries"]
+    entries = [
+        entry
+        for entry in workspace_manifest["entries"]
+        if int(entry["path"].split("/", 1)[0][1:]) <= 10
+    ]
     if len(entries) != 60:
         raise PaperExerciseError(f"預期 60 個 EEGMMIDB EDF，實際 {len(entries)}")
 

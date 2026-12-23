@@ -1,6 +1,6 @@
-import type { PyTorchApiUsage, PyTorchCodeBlock } from './types'
+import type { PyTorchApiUsage, PyTorchCodeBlock, PyTorchDocLink } from './types'
 
-export const PYTORCH_ANALYZER_VERSION = '1.0.0'
+export const PYTORCH_ANALYZER_VERSION = '1.1.0'
 
 type BlockKind = PyTorchCodeBlock['kind']
 type BlockCategory = PyTorchCodeBlock['category']
@@ -79,6 +79,46 @@ const API_SPECS: ApiSpec[] = [
   { pattern: /\.argmax\s*\(/g, name: 'Tensor.argmax', note: '取最大值索引：分類預測類別。' },
   { pattern: /\.backward\s*\(/g, name: 'Tensor.backward', note: '反向傳播：由損失計算各參數梯度。' },
 ]
+
+const API_DOC_URLS: Record<string, string> = {
+  'nn.Conv2d': 'https://pytorch.org/docs/stable/generated/torch.nn.Conv2d.html',
+  'nn.Conv1d': 'https://pytorch.org/docs/stable/generated/torch.nn.Conv1d.html',
+  'nn.BatchNorm2d': 'https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm2d.html',
+  'nn.BatchNorm1d': 'https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm1d.html',
+  'nn.LayerNorm': 'https://pytorch.org/docs/stable/generated/torch.nn.LayerNorm.html',
+  'nn.Sequential': 'https://pytorch.org/docs/stable/generated/torch.nn.Sequential.html',
+  'nn.ModuleList': 'https://pytorch.org/docs/stable/generated/torch.nn.ModuleList.html',
+  'nn.Linear': 'https://pytorch.org/docs/stable/generated/torch.nn.Linear.html',
+  'nn.ELU': 'https://pytorch.org/docs/stable/generated/torch.nn.ELU.html',
+  'nn.ReLU': 'https://pytorch.org/docs/stable/generated/torch.nn.ReLU.html',
+  'nn.GELU': 'https://pytorch.org/docs/stable/generated/torch.nn.GELU.html',
+  'nn.AvgPool2d': 'https://pytorch.org/docs/stable/generated/torch.nn.AvgPool2d.html',
+  'nn.MaxPool2d': 'https://pytorch.org/docs/stable/generated/torch.nn.MaxPool2d.html',
+  'nn.AdaptiveAvgPool2d': 'https://pytorch.org/docs/stable/generated/torch.nn.AdaptiveAvgPool2d.html',
+  'nn.Dropout': 'https://pytorch.org/docs/stable/generated/torch.nn.Dropout.html',
+  'nn.Flatten': 'https://pytorch.org/docs/stable/generated/torch.nn.Flatten.html',
+  'nn.CrossEntropyLoss': 'https://pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html',
+  'torch.optim.AdamW': 'https://pytorch.org/docs/stable/generated/torch.optim.AdamW.html',
+  'torch.optim.Adam': 'https://pytorch.org/docs/stable/generated/torch.optim.Adam.html',
+  'torch.optim.SGD': 'https://pytorch.org/docs/stable/generated/torch.optim.SGD.html',
+  'torch.nn.functional': 'https://pytorch.org/docs/stable/nn.functional.html',
+  'Tensor.flatten': 'https://pytorch.org/docs/stable/generated/torch.flatten.html',
+  'Tensor.view': 'https://pytorch.org/docs/stable/generated/torch.Tensor.view.html',
+  'Tensor.reshape': 'https://pytorch.org/docs/stable/generated/torch.Tensor.reshape.html',
+  'torch.cat': 'https://pytorch.org/docs/stable/generated/torch.cat.html',
+  'softmax': 'https://pytorch.org/docs/stable/generated/torch.nn.functional.softmax.html',
+  'torch.randn': 'https://pytorch.org/docs/stable/generated/torch.randn.html',
+  'torch.zeros': 'https://pytorch.org/docs/stable/generated/torch.zeros.html',
+  'torch.no_grad': 'https://pytorch.org/docs/stable/generated/torch.no_grad.html',
+  'Tensor.argmax': 'https://pytorch.org/docs/stable/generated/torch.argmax.html',
+  'Tensor.backward': 'https://pytorch.org/docs/stable/generated/torch.Tensor.backward.html'
+}
+
+export function docsForPyTorchApis(apis: string[]): PyTorchDocLink[] {
+  return apis
+    .map((name) => ({ name, url: API_DOC_URLS[name] }))
+    .filter((item): item is PyTorchDocLink => typeof item.url === 'string')
+}
 
 const PYTHON_KEYWORDS = new Set([
   'False',
@@ -922,7 +962,10 @@ export function analyzePyTorchSource(source: string): AnalyzerResult {
     warnings.push('classifier 使用 pooled_samples，但檔案中找不到 pooled_samples 的定義。')
   }
 
-  const blocks: PyTorchCodeBlock[] = uniqueDrafts.map((draft) => ({ ...draft }))
+  const blocks: PyTorchCodeBlock[] = uniqueDrafts.map((draft) => ({
+    ...draft,
+    docs: docsForPyTorchApis(draft.apis)
+  }))
   const lineToBlockId: Array<string | null> = new Array<string | null>(lineCount + 1).fill(null)
   for (let line = 1; line <= lineCount; line += 1) {
     const candidates = blocks.filter((block) => block.lineStart <= line && block.lineEnd >= line)

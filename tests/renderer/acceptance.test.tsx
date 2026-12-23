@@ -6,11 +6,15 @@ import { App } from '../../src/renderer/src/App'
 import type {
   OpenSpecAcceptanceChange,
   OpenSpecAcceptanceDocument,
+  OpenSpecAcceptanceLocation,
   OpenSpecAcceptanceOverview,
+  OpenSpecAcceptanceRecord,
   OpenSpecChangeSummary,
   OpenSpecDocument,
   OpenSpecDocumentKind,
   OpenSpecOverview,
+  OpenSpecSetAcceptanceItemInput,
+  OpenSpecSetAcceptanceItemNoteInput,
   OpenSpecSetDocumentAcceptanceInput,
   OpenSpecTask
 } from '../../src/shared/types'
@@ -42,6 +46,21 @@ interface ChangeFixture {
   docs: DocFixture[]
 }
 
+const itemAcceptanceLocations: OpenSpecAcceptanceLocation[] = [
+  {
+    label: 'Montage 按鈕與 2D 摘要',
+    path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+    symbol: 'Montage 電極座標',
+    note: '點擊按鈕檢視電極座標與缺少座標通道。'
+  },
+  {
+    label: 'Montage 後端解析',
+    path: 'backend/interpretability/geometry.py',
+    symbol: 'resolve_montage_positions_partial',
+    note: '回傳可用座標與 missing channels。'
+  }
+]
+
 const demoDocs: DocFixture[] = [
   {
     path: 'openspec/changes/add-demo/proposal.md',
@@ -68,7 +87,12 @@ const demoDocs: DocFixture[] = [
     content: '# Tasks 內容\n\n- [x] 1.1 實作完成\n- [ ] 6.1 [使用者驗收] 人工驗收\n',
     tasks: [
       { line: 3, checked: true, text: '1.1 實作完成', acceptance: false },
-      { line: 4, checked: false, text: '6.1 [使用者驗收] 人工驗收', acceptance: true }
+      {
+        line: 4,
+        checked: false,
+        text: '6.1 [使用者驗收] 人工驗收',
+        acceptance: true
+      }
     ]
   },
   {
@@ -92,6 +116,36 @@ const otherDocs: DocFixture[] = [
   }
 ]
 
+const itemsDocs: DocFixture[] = [
+  {
+    path: 'openspec/changes/add-items/proposal.md',
+    name: 'proposal.md',
+    kind: 'proposal',
+    title: 'Proposal',
+    hash: 'h-items-proposal',
+    content: '# Items Proposal\n\n逐項驗收變更。\n'
+  },
+  {
+    path: 'openspec/changes/add-items/tasks.md',
+    name: 'tasks.md',
+    kind: 'tasks',
+    title: 'Tasks',
+    hash: 'h-items-tasks',
+    content:
+      '# Items Tasks\n\n- [x] 1.1 實作完成\n- [ ] 6.1 [使用者驗收] 逐項驗收\n',
+    tasks: [
+      { line: 3, checked: true, text: '1.1 實作完成', acceptance: false },
+      {
+        line: 4,
+        checked: false,
+        text: '6.1 [使用者驗收] 逐項驗收',
+        acceptance: true,
+        locations: itemAcceptanceLocations
+      }
+    ]
+  }
+]
+
 const changeFixtures: ChangeFixture[] = [
   {
     name: 'add-demo',
@@ -104,11 +158,17 @@ const changeFixtures: ChangeFixture[] = [
     workspacePath: 'openspec/changes/add-other',
     summary: '第二個待驗收 change。',
     docs: otherDocs
+  },
+  {
+    name: 'add-items',
+    workspacePath: 'openspec/changes/add-items',
+    summary: '逐項驗收示範。',
+    docs: itemsDocs
   }
 ]
 
 const docsByPath = new Map<string, DocFixture>(
-  [...demoDocs, ...otherDocs].map((doc) => [doc.path, doc])
+  [...demoDocs, ...otherDocs, ...itemsDocs].map((doc) => [doc.path, doc])
 )
 
 function makeOpenSpecOverview(complete: boolean): OpenSpecOverview {
@@ -136,10 +196,33 @@ function makeOpenSpecOverview(complete: boolean): OpenSpecOverview {
     archiveBlocked: !complete,
     archiveBlockers: complete ? [] : ['tasks 尚未完成：2/3']
   }
+  const items: OpenSpecChangeSummary = {
+    name: 'add-items',
+    archived: false,
+    archiveDate: null,
+    workspacePath: 'openspec/changes/add-items',
+    title: 'add-items',
+    summary: '逐項驗收示範。',
+    documents: itemsDocs.map((doc) => ({
+      path: doc.path,
+      name: doc.name,
+      kind: doc.kind,
+      title: doc.title
+    })),
+    specDeltas: [],
+    completedTasks: 2,
+    totalTasks: 2,
+    remainingTasks: [],
+    status: 'complete',
+    validateValid: true,
+    validationMessage: '',
+    archiveBlocked: false,
+    archiveBlockers: []
+  }
   return {
     workspaceRoot: '/tmp/mia',
     workspaceFound: true,
-    changes: [demo],
+    changes: [demo, items],
     archived: [],
     specs: [],
     generatedAt: '2026-12-20T00:00:00.000Z',
@@ -151,6 +234,9 @@ function makeOpenSpecOverview(complete: boolean): OpenSpecOverview {
 async function renderAcceptance() {
   const mia = createMockMia()
   const acceptedPaths = new Set<string>()
+  const acceptedItemsByChange = new Map<string, Set<number>>()
+  const notesByChange = new Map<string, Map<number, string>>()
+  const historyByChange = new Map<string, OpenSpecAcceptanceRecord[]>()
   const archivedChanges = new Set<string>()
   const changeCallbacks = new Set<(event: { changedAt: string }) => void>()
   let openSpecOverview = makeOpenSpecOverview(false)
@@ -170,8 +256,41 @@ async function renderAcceptance() {
     })
     const acceptedCount = documents.filter((doc) => doc.accepted).length
     const allDocumentsAccepted = acceptedCount === documents.length
-    const manualAcceptancePassed = allDocumentsAccepted
+    const acceptanceTaskFixture = fixture.docs
+      .flatMap((doc) => doc.tasks ?? [])
+      .find((task) => task.acceptance)
+    const rawLocations = acceptanceTaskFixture?.locations ?? []
+    const acceptedItemsSet = acceptedItemsByChange.get(fixture.name) ?? new Set<number>()
+    const notes = notesByChange.get(fixture.name)
+    const locations = rawLocations.map((location, index) => ({
+      ...location,
+      accepted: acceptedItemsSet.has(index),
+      acceptedAt: acceptedItemsSet.has(index) ? '2026-12-20T11:00:00.000Z' : null,
+      ...(notes?.has(index)
+        ? {
+            acceptanceNote: notes.get(index),
+            acceptanceNoteUpdatedAt: '2026-12-20T11:05:00.000Z'
+          }
+        : {})
+    }))
+    const totalItems = locations.length
+    const acceptedItems = locations.filter((item) => item.accepted).length
+    const allItemsAccepted = totalItems > 0 && acceptedItems === totalItems
+    const taskChecked =
+      totalItems > 0 ? allItemsAccepted : allDocumentsAccepted
+    const manualAcceptancePassed =
+      totalItems > 0
+        ? allItemsAccepted && taskChecked
+        : allDocumentsAccepted && taskChecked
     const archiveReady = manualAcceptancePassed
+    const totalTasks = fixture.name === 'add-items' ? 2 : 3
+    const archiveBlockers = archiveReady
+      ? []
+      : totalItems > 0
+        ? allItemsAccepted
+          ? ['人工驗收任務尚未勾選']
+          : [`尚有 ${totalItems - acceptedItems}/${totalItems} 項驗收項目未通過`]
+        : [`尚有 ${documents.length - acceptedCount}/${documents.length} 份驗收文件未通過`]
     return {
       name: fixture.name,
       workspacePath: fixture.workspacePath,
@@ -181,21 +300,24 @@ async function renderAcceptance() {
       acceptedCount,
       totalDocuments: documents.length,
       allDocumentsAccepted,
+      acceptedItems,
+      totalItems,
+      allItemsAccepted,
       acceptanceTask: {
         line: 4,
-        checked: manualAcceptancePassed,
-        text: '6.1 [使用者驗收] 人工驗收'
+        checked: taskChecked,
+        text: acceptanceTaskFixture?.text ?? '6.1 [使用者驗收] 人工驗收',
+        ...(locations.length > 0 ? { locations } : {})
       },
+      history: [...(historyByChange.get(fixture.name) ?? [])].reverse(),
       manualAcceptancePassed,
-      completedTasks: manualAcceptancePassed ? 3 : 2,
-      totalTasks: 3,
+      completedTasks: taskChecked ? totalTasks : totalTasks - 1,
+      totalTasks,
       validateValid: true,
       validationMessage: '',
       archiveReady,
       archiveBlocked: !archiveReady,
-      archiveBlockers: archiveReady
-        ? []
-        : [`尚有 ${documents.length - acceptedCount}/${documents.length} 份驗收文件未通過`]
+      archiveBlockers
     }
   }
 
@@ -233,10 +355,118 @@ async function renderAcceptance() {
       }
     }
   })
+  mia.api.openspec.readAcceptanceItem = vi.fn(async (input: { change: string; path: string }) => {
+    if (input.path === 'src/renderer/src/modules/EegAnalysisWorkbench.tsx') {
+      return {
+        ok: true as const,
+        data: {
+          path: input.path,
+          name: 'EegAnalysisWorkbench.tsx',
+          kind: 'source' as const,
+          content:
+            "import { useState } from 'react'\n// montage preview\nexport function EegAnalysisWorkbench() {\n  return <div>Montage</div>\n}",
+          sizeBytes: 120,
+          lineCount: 5
+        }
+      }
+    }
+    if (input.path === 'backend/interpretability/geometry.py') {
+      return {
+        ok: true as const,
+        data: {
+          path: input.path,
+          name: 'geometry.py',
+          kind: 'source' as const,
+          content: 'def resolve_montage_positions_partial():\n    return []',
+          sizeBytes: 55,
+          lineCount: 2
+        }
+      }
+    }
+    return {
+      ok: false as const,
+      error: { code: 'ACCEPTANCE_ITEM_NOT_FOUND', message: '找不到驗收項目檔案' }
+    }
+  })
+  mia.api.openspec.setAcceptanceItem = vi.fn(
+    async (input: OpenSpecSetAcceptanceItemInput) => {
+      const set = acceptedItemsByChange.get(input.change) ?? new Set<number>()
+      if (input.accepted) set.add(input.index)
+      else set.delete(input.index)
+      acceptedItemsByChange.set(input.change, set)
+      const fixture = changeFixtures.find((item) => item.name === input.change)
+      const location = fixture?.docs
+        .flatMap((doc) => doc.tasks ?? [])
+        .find((task) => task.acceptance)
+        ?.locations?.[input.index]
+      const note = notesByChange.get(input.change)?.get(input.index)
+      const history = historyByChange.get(input.change) ?? []
+      history.push({
+        kind: 'item',
+        change: input.change,
+        path: input.path,
+        label: location?.label ?? input.path,
+        accepted: input.accepted,
+        at: '2026-12-20T11:00:00.000Z',
+        index: input.index,
+        ...(note ? { note } : {})
+      })
+      historyByChange.set(input.change, history)
+      const overview = buildAcceptanceOverview()
+      const change = overview.changes.find((item) => item.name === input.change)
+      return {
+        ok: true as const,
+        data: {
+          overview,
+          change: input.change,
+          index: input.index,
+          path: input.path,
+          accepted: input.accepted,
+          acceptedItems: change?.acceptedItems ?? 0,
+          totalItems: change?.totalItems ?? 0,
+          allItemsAccepted: change?.allItemsAccepted ?? false,
+          manualAcceptancePassed: change?.manualAcceptancePassed ?? false,
+          archiveReady: change?.archiveReady ?? false
+        }
+      }
+    }
+  )
+  mia.api.openspec.setAcceptanceItemNote = vi.fn(
+    async (input: OpenSpecSetAcceptanceItemNoteInput) => {
+      const notes = notesByChange.get(input.change) ?? new Map<number, string>()
+      const trimmed = input.note.trim()
+      if (trimmed === '') notes.delete(input.index)
+      else notes.set(input.index, trimmed)
+      notesByChange.set(input.change, notes)
+      const overview = buildAcceptanceOverview()
+      return {
+        ok: true as const,
+        data: {
+          overview,
+          change: input.change,
+          index: input.index,
+          path: input.path,
+          note: trimmed
+        }
+      }
+    }
+  )
   mia.api.openspec.setDocumentAcceptance = vi.fn(
     async (input: OpenSpecSetDocumentAcceptanceInput) => {
       if (input.accepted) acceptedPaths.add(input.path)
       else acceptedPaths.delete(input.path)
+      const fixture = changeFixtures.find((item) => item.name === input.change)
+      const doc = fixture?.docs.find((item) => item.path === input.path)
+      const history = historyByChange.get(input.change) ?? []
+      history.push({
+        kind: 'document',
+        change: input.change,
+        path: input.path,
+        label: doc?.title ?? doc?.name ?? input.path,
+        accepted: input.accepted,
+        at: '2026-12-20T11:00:00.000Z'
+      })
+      historyByChange.set(input.change, history)
       const overview = buildAcceptanceOverview()
       const change = overview.changes.find((item) => item.name === input.change)
       return {
@@ -293,19 +523,6 @@ async function renderAcceptance() {
   }
 }
 
-async function acceptDocument(name: RegExp) {
-  const aside = screen.getByRole('complementary', { name: '模組面板' })
-  fireEvent.click(within(aside).getByRole('button', { name }))
-  const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
-  await waitFor(() =>
-    expect(within(sidePane).getByRole('button', { name: '驗收通過' })).toBeEnabled()
-  )
-  fireEvent.click(within(sidePane).getByRole('button', { name: '驗收通過' }))
-  await waitFor(() =>
-    expect(within(sidePane).getByRole('button', { name: '已驗收通過' })).toBeDisabled()
-  )
-}
-
 beforeEach(() => {
   resetAllStores()
   setWindowWidth(1440)
@@ -319,8 +536,8 @@ afterEach(() => {
 })
 
 describe('acceptance (驗收) module', () => {
-  it('adds a 驗收 nav button, lists document filenames, shows content and info panel', async () => {
-    await renderAcceptance()
+  it('adds a 驗收 nav button, removes documents, and shows only acceptance items', async () => {
+    const { mia } = await renderAcceptance()
     const nav = screen.getByRole('navigation', { name: '模組導覽' })
     expect(within(nav).getByRole('button', { name: '驗收' })).toHaveAttribute(
       'aria-current',
@@ -331,83 +548,282 @@ describe('acceptance (驗收) module', () => {
     expect(within(aside).getByLabelText('選擇驗收 change')).toHaveValue(
       'openspec/changes/add-demo'
     )
-    const proposalButton = within(aside).getByRole('button', {
-      name: /proposal\.md（尚未驗收）/
-    })
-    expect(proposalButton).not.toHaveClass('accepted')
-    expect(within(aside).getByRole('button', { name: /design\.md（尚未驗收）/ })).toBeInTheDocument()
-    expect(within(aside).getByRole('button', { name: /tasks\.md（尚未驗收）/ })).toBeInTheDocument()
-    expect(within(aside).getByRole('button', { name: /spec\.md（尚未驗收）/ })).toBeInTheDocument()
+    expect(within(aside).queryByRole('region', { name: '人工驗收文件' })).not.toBeInTheDocument()
+    expect(within(aside).queryByRole('button', { name: /proposal\.md/ })).not.toBeInTheDocument()
+    expect(within(aside).queryByRole('button', { name: /design\.md/ })).not.toBeInTheDocument()
+    const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    expect(itemSection).toHaveTextContent('驗收項目（0）')
+    expect(itemSection).toHaveTextContent('此 change 尚無驗收項目位置對照。')
 
     const module = screen.getByLabelText('驗收模組')
-    expect(await within(module).findByRole('heading', { name: 'Proposal 內容' })).toBeInTheDocument()
-    expect(within(module).getByText('文件驗收：0/4（0%）')).toBeInTheDocument()
+    expect(await within(module).findByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
+    expect(within(module).queryByRole('heading', { name: 'Proposal 內容' })).not.toBeInTheDocument()
+    expect(within(module).queryByText('文件驗收：0/4（0%）')).not.toBeInTheDocument()
+    expect(within(module).getByText('驗收項目：0/0')).toBeInTheDocument()
+    expect(mia.api.openspec.setDocumentAcceptance).not.toHaveBeenCalled()
 
     const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
-    expect(within(sidePane).getByRole('progressbar', { name: '文件驗收進度' })).toHaveAttribute(
-      'aria-valuenow',
-      '0'
+    expect(within(sidePane).getByRole('region', { name: '驗收項目進度' })).toHaveTextContent(
+      '0/0'
     )
-    expect(within(sidePane).getByText('h-demo-proposal')).toBeInTheDocument()
-    expect(within(sidePane).getByRole('button', { name: '驗收通過' })).toBeEnabled()
-
-    fireEvent.click(
-      within(aside).getByRole('button', { name: /design\.md（尚未驗收）/ })
-    )
-    expect(await within(module).findByRole('heading', { name: 'Design 內容' })).toBeInTheDocument()
-    expect(within(sidePane).getByText('h-demo-design')).toBeInTheDocument()
+    expect(within(sidePane).queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(within(sidePane).getByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
   })
 
-  it('accepts documents, turns aside filenames from gold to accepted, and completes manual acceptance', async () => {
+  it('lists acceptance items in aside, highlights item code, and auto-completes acceptance after all items pass', async () => {
     const { mia } = await renderAcceptance()
     const aside = screen.getByRole('complementary', { name: '模組面板' })
-    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
     const module = screen.getByLabelText('驗收模組')
-
-    await acceptDocument(/proposal\.md/)
-    expect(mia.api.openspec.setDocumentAcceptance).toHaveBeenCalledWith({
-      change: 'add-demo',
-      path: 'openspec/changes/add-demo/proposal.md',
-      accepted: true,
-      baseHash: 'h-demo-proposal'
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
     })
-    const proposalButton = within(aside).getByRole('button', {
-      name: /proposal\.md（已驗收通過）/
-    })
-    expect(proposalButton).toHaveClass('accepted')
-    expect(within(sidePane).getByText('已驗收通過', { selector: 'dd' })).toBeInTheDocument()
-    expect(within(module).getByText('文件驗收：1/4（25%）')).toBeInTheDocument()
-    expect(within(module).getByText('待人工驗收')).toBeInTheDocument()
-    expect(within(module).getByRole('button', { name: /Archive 不可用/ })).toBeDisabled()
-
-    // Clicking anywhere on the toast dismisses it.
-    const toastMessage = await screen.findByText('已驗收通過：proposal.md')
-    fireEvent.click(toastMessage)
+    const itemRegion = await within(module).findByRole('region', { name: '驗收項目內容' })
     await waitFor(() =>
-      expect(screen.queryByText('已驗收通過：proposal.md')).not.toBeInTheDocument()
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenCalledWith({
+        change: 'add-items',
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx'
+      })
     )
+    const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    expect(itemSection).toHaveTextContent('驗收項目（2）')
+    const firstItem = within(itemSection).getByRole('button', {
+      name: /驗收項目 1：Montage 按鈕與 2D 摘要/
+    })
+    expect(firstItem).toHaveTextContent('src/renderer/src/modules/EegAnalysisWorkbench.tsx')
+    expect(firstItem).toHaveTextContent('點擊按鈕檢視電極座標與缺少座標通道。')
+    expect(within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })).toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(itemRegion).toHaveTextContent('驗收項目 1/2')
+    expect(itemRegion).toHaveTextContent('驗收項目 1/2')
+    expect(itemRegion).toHaveTextContent('Montage 按鈕與 2D 摘要')
+    expect(itemRegion).toHaveTextContent('函式／元件：Montage 電極座標')
+    expect(itemRegion).toHaveTextContent('檢查重點：點擊按鈕檢視電極座標與缺少座標通道。')
+    const code = within(itemRegion).getByLabelText('EegAnalysisWorkbench.tsx 內容')
+    expect(code).toHaveTextContent('export function EegAnalysisWorkbench()')
+    expect(code.querySelector('[data-token-type="keyword"]')).not.toBeNull()
+    expect(code.querySelector('[data-token-type="comment"]')?.textContent).toContain('montage preview')
+    expect(code.querySelector('[data-token-type="string"]')?.textContent).toContain('react')
+    expect(within(module).queryByRole('heading', { name: 'Items Proposal' })).not.toBeInTheDocument()
+    expect(within(module).queryByRole('tooltip')).not.toBeInTheDocument()
 
-    await acceptDocument(/design\.md/)
-    await acceptDocument(/tasks\.md/)
-    expect(within(module).getByText('文件驗收：3/4（75%）')).toBeInTheDocument()
+    const itemPane = within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })
+    expect(itemPane).toHaveTextContent('驗收項目內容')
+    expect(itemPane).toHaveTextContent('1. Montage 按鈕與 2D 摘要')
+    expect(itemPane).toHaveTextContent('src/renderer/src/modules/EegAnalysisWorkbench.tsx')
+    expect(itemPane).toHaveTextContent('Montage 電極座標')
+    expect(itemPane).toHaveTextContent('點擊按鈕檢視電極座標與缺少座標通道。')
+    expect(itemPane).toHaveTextContent('尚未通過')
+    expect(within(sidePane).queryByRole('region', { name: '人工驗收進度' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(itemPane).getByRole('button', { name: '驗收通過' }))
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenCalledWith({
+        change: 'add-items',
+        index: 0,
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+        accepted: true
+      })
+    )
+    await waitFor(() =>
+      expect(within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })).toHaveTextContent(
+        '已驗收通過'
+      )
+    )
+    expect(within(sidePane).getByRole('button', { name: '取消驗收通過' })).toBeInTheDocument()
     expect(within(module).getByText('待人工驗收')).toBeInTheDocument()
+    expect(within(itemSection).getByRole('button', { name: /已驗收通過：驗收項目 1/ })).toBeInTheDocument()
 
-    await acceptDocument(/spec\.md/)
-    expect(mia.api.openspec.setDocumentAcceptance).toHaveBeenCalledTimes(4)
-    expect(within(module).getByText('人工驗收通過')).toBeInTheDocument()
-    expect(within(module).getByText('人工驗收：已通過')).toBeInTheDocument()
-    expect(within(module).getByText('文件驗收：4/4（100%）')).toBeInTheDocument()
-    expect(within(sidePane).getByRole('progressbar', { name: '文件驗收進度' })).toHaveAttribute(
-      'aria-valuenow',
-      '4'
+    fireEvent.click(within(itemSection).getByRole('button', { name: /驗收項目 2/ }))
+    await waitFor(() =>
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        path: 'backend/interpretability/geometry.py'
+      })
     )
-    expect(await screen.findByText('人工驗收已通過：add-demo，可準備歸檔')).toBeInTheDocument()
-    const archiveButton = within(module).getByRole('button', { name: '一鍵歸檔：add-demo' })
-    expect(archiveButton).toBeEnabled()
+    await waitFor(() =>
+      expect(within(module).getByRole('region', { name: '驗收項目內容' })).toHaveTextContent(
+        'resolve_montage_positions_partial'
+      )
+    )
+    const secondPane = within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })
+    expect(secondPane).toHaveTextContent('回傳可用座標與 missing channels。')
+    fireEvent.click(within(secondPane).getByRole('button', { name: '驗收通過' }))
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        index: 1,
+        path: 'backend/interpretability/geometry.py',
+        accepted: true
+      })
+    )
+    await waitFor(() => expect(within(module).getByText('人工驗收通過')).toBeInTheDocument())
+    expect(within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })).toHaveTextContent(
+      '已通過（tasks.md 已勾選）'
+    )
 
-    fireEvent.click(archiveButton)
-    await waitFor(() => expect(mia.api.openspec.archive).toHaveBeenCalledWith('add-demo'))
-    expect(await screen.findByText('已歸檔：add-demo')).toBeInTheDocument()
+    fireEvent.click(within(sidePane).getByRole('button', { name: '取消驗收通過' }))
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        index: 1,
+        path: 'backend/interpretability/geometry.py',
+        accepted: false
+      })
+    )
+    await waitFor(() => expect(within(module).getByText('待人工驗收')).toBeInTheDocument())
+    const afterRevokePane = within(sidePane).getByRole('region', {
+      name: '驗收項目的驗收通過內容'
+    })
+    expect(afterRevokePane).toHaveTextContent('尚未通過')
+    expect(within(afterRevokePane).getByRole('button', { name: '驗收通過' })).toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('uses shortcut Y to accept the current item and jump to the next pending item', async () => {
+    const { mia } = await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    const module = screen.getByLabelText('驗收模組')
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    await within(module).findByRole('region', { name: '驗收項目內容' })
+    await waitFor(() =>
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenCalledWith({
+        change: 'add-items',
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx'
+      })
+    )
+    const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    const acceptButton = within(sidePane).getByRole('button', { name: '驗收通過' })
+    expect(acceptButton).toHaveAttribute('aria-keyshortcuts', 'Y')
+    expect(acceptButton).toHaveAttribute('title', '快捷鍵：Y')
+    expect(sidePane).toHaveTextContent('快捷鍵：按 Y 驗收目前項目並自動跳至下一個尚未通過項目')
+
+    fireEvent.keyDown(window, { key: 'y' })
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenCalledWith({
+        change: 'add-items',
+        index: 0,
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+        accepted: true
+      })
+    )
+    await waitFor(() =>
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        path: 'backend/interpretability/geometry.py'
+      })
+    )
+    await waitFor(() =>
+      expect(within(module).getByRole('region', { name: '驗收項目內容' })).toHaveTextContent(
+        'Montage 後端解析'
+      )
+    )
+    expect(within(itemSection).getByRole('button', { name: /已驗收通過：驗收項目 1/ })).toBeInTheDocument()
+    const secondPane = within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })
+    expect(secondPane).toHaveTextContent('2. Montage 後端解析')
+    expect(secondPane).toHaveTextContent('尚未通過')
+
+    // Uppercase Y works too; all items accepted, no next pending item remains.
+    fireEvent.keyDown(window, { key: 'Y' })
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        index: 1,
+        path: 'backend/interpretability/geometry.py',
+        accepted: true
+      })
+    )
+    await waitFor(() => expect(within(module).getByText('人工驗收通過')).toBeInTheDocument())
+    expect(within(module).getByRole('region', { name: '驗收項目內容' })).toHaveTextContent(
+      'Montage 後端解析'
+    )
+    expect(vi.mocked(mia.api.openspec.readAcceptanceItem)).toHaveBeenCalledTimes(2)
+
+    const callCount = vi.mocked(mia.api.openspec.setAcceptanceItem).mock.calls.length
+    const changeSelect = within(aside).getByLabelText('選擇驗收 change')
+    fireEvent.keyDown(changeSelect, { key: 'y', bubbles: true })
+    expect(mia.api.openspec.setAcceptanceItem).toHaveBeenCalledTimes(callCount)
+  })
+
+  it('saves a note in the side pane without duplicating history or prior notes in the acceptance module', async () => {
+    const { mia } = await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
+    const module = screen.getByLabelText('驗收模組')
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    await within(module).findByRole('region', { name: '驗收項目內容' })
+    const itemPane = within(sidePane).getByRole('region', {
+      name: '驗收項目的驗收通過內容'
+    })
+    const noteInput = within(itemPane).getByLabelText('註記')
+    expect(noteInput).toHaveValue('')
+    expect(within(itemPane).getByRole('button', { name: '儲存註記' })).toBeDisabled()
+
+    fireEvent.change(noteInput, { target: { value: '缺少 Fp1 座標通道，需確認顯示。' } })
+    fireEvent.click(within(itemPane).getByRole('button', { name: '儲存註記' }))
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItemNote).toHaveBeenCalledWith({
+        change: 'add-items',
+        index: 0,
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+        note: '缺少 Fp1 座標通道，需確認顯示。'
+      })
+    )
+    await waitFor(() =>
+      expect(within(itemPane).getByLabelText('註記')).toHaveValue(
+        '缺少 Fp1 座標通道，需確認顯示。'
+      )
+    )
+    expect(within(itemPane).getByText(/註記更新/)).toBeInTheDocument()
+
+    fireEvent.click(within(itemPane).getByRole('button', { name: '驗收通過' }))
+    await waitFor(() =>
+      expect(mia.api.openspec.setAcceptanceItem).toHaveBeenCalledWith({
+        change: 'add-items',
+        index: 0,
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx',
+        accepted: true
+      })
+    )
+    await waitFor(() => expect(within(module).getByText('待人工驗收')).toBeInTheDocument())
+    expect(within(module).queryByRole('region', { name: '驗收紀錄' })).not.toBeInTheDocument()
+    expect(within(module).queryByRole('heading', { name: '驗收紀錄' })).not.toBeInTheDocument()
+    expect(within(sidePane).queryByRole('region', { name: '先前註記' })).not.toBeInTheDocument()
+
+    const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    fireEvent.click(within(itemSection).getByRole('button', { name: /驗收項目 2/ }))
+    await waitFor(() =>
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        path: 'backend/interpretability/geometry.py'
+      })
+    )
+    const secondItemPane = within(sidePane).getByRole('region', {
+      name: '驗收項目的驗收通過內容'
+    })
+    expect(within(secondItemPane).getByLabelText('註記')).toHaveValue('')
+    expect(within(sidePane).queryByRole('region', { name: '先前註記' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(itemSection).getByRole('button', { name: /驗收項目 1/ }))
+    await waitFor(() =>
+      expect(mia.api.openspec.readAcceptanceItem).toHaveBeenLastCalledWith({
+        change: 'add-items',
+        path: 'src/renderer/src/modules/EegAnalysisWorkbench.tsx'
+      })
+    )
+    const firstItemPane = within(sidePane).getByRole('region', {
+      name: '驗收項目的驗收通過內容'
+    })
+    expect(within(firstItemPane).getByLabelText('註記')).toHaveValue(
+      '缺少 Fp1 座標通道，需確認顯示。'
+    )
+    expect(within(module).queryByRole('region', { name: '驗收紀錄' })).not.toBeInTheDocument()
+    expect(within(sidePane).queryByRole('region', { name: '先前註記' })).not.toBeInTheDocument()
   })
 
   it('switches the pending change and refreshes when files change externally', async () => {
@@ -419,11 +835,12 @@ describe('acceptance (驗收) module', () => {
       target: { value: 'openspec/changes/add-other' }
     })
     expect(await within(module).findByRole('heading', { level: 2, name: 'add-other' })).toBeInTheDocument()
-    expect(await within(module).findByRole('heading', { name: 'Other Proposal' })).toBeInTheDocument()
-    expect(
-      within(aside).getByRole('button', { name: /proposal\.md（尚未驗收）/ })
-    ).toBeInTheDocument()
-    expect(within(aside).queryByRole('button', { name: /design\.md/ })).not.toBeInTheDocument()
+    expect(await within(module).findByText('此 change 尚無驗收項目位置對照。')).toBeInTheDocument()
+    expect(within(module).queryByText('Other Proposal')).not.toBeInTheDocument()
+    expect(within(aside).getByRole('region', { name: '驗收項目' })).toHaveTextContent(
+      '此 change 尚無驗收項目位置對照。'
+    )
+    expect(within(aside).queryByRole('region', { name: '人工驗收文件' })).not.toBeInTheDocument()
 
     emitChanged()
     expect(await within(module).findByText(/已自動重新載入更新/)).toBeInTheDocument()
@@ -432,20 +849,39 @@ describe('acceptance (驗收) module', () => {
     )
   })
 
-  it('returns to OpenSpec with the archived-ready change selected after acceptance passes', async () => {
-    const { markOpenSpecComplete, mia } = await renderAcceptance()
-    for (const pattern of [/proposal\.md/, /design\.md/, /tasks\.md/, /spec\.md/]) {
-      await acceptDocument(pattern)
-    }
+  it('returns to OpenSpec with the archived-ready change selected after all items pass', async () => {
+    const { mia } = await renderAcceptance()
+    const aside = screen.getByRole('complementary', { name: '模組面板' })
     const module = screen.getByLabelText('驗收模組')
-    markOpenSpecComplete()
+    const sidePane = screen.getByRole('complementary', { name: '右側資訊面板' })
+    fireEvent.change(within(aside).getByLabelText('選擇驗收 change'), {
+      target: { value: 'openspec/changes/add-items' }
+    })
+    await within(module).findByRole('region', { name: '驗收項目內容' })
+    const itemSection = within(aside).getByRole('region', { name: '驗收項目' })
+    for (const [index, label] of [
+      [0, /驗收項目 1/],
+      [1, /驗收項目 2/]
+    ] as const) {
+      fireEvent.click(within(itemSection).getByRole('button', { name: label }))
+      await waitFor(() => expect(within(module).getByRole('region', { name: '驗收項目內容' })).toBeInTheDocument())
+      const pane = within(sidePane).getByRole('region', { name: '驗收項目的驗收通過內容' })
+      fireEvent.click(within(pane).getByRole('button', { name: '驗收通過' }))
+      await waitFor(() =>
+        expect(mia.api.openspec.setAcceptanceItem).toHaveBeenLastCalledWith(
+          expect.objectContaining({ change: 'add-items', index, accepted: true })
+        )
+      )
+    }
+    await waitFor(() => expect(within(module).getByText('人工驗收通過')).toBeInTheDocument())
+    expect(within(module).getByRole('button', { name: '一鍵歸檔：add-items' })).toBeEnabled()
 
     fireEvent.click(within(module).getByRole('button', { name: '回 OpenSpec' }))
     await waitFor(() => expect(useAppStore.getState().activeModule).toBe('openspec'))
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'add-demo' })
+      await screen.findByRole('heading', { level: 2, name: 'add-items' })
     ).toBeInTheDocument()
-    const archiveButton = await screen.findByRole('button', { name: '一鍵歸檔：add-demo' })
+    const archiveButton = await screen.findByRole('button', { name: '一鍵歸檔：add-items' })
     expect(archiveButton).toBeEnabled()
     expect(mia.api.openspec.overview).toHaveBeenCalled()
   })
