@@ -151,6 +151,26 @@ Tests cover direct pipeline, CLI, ICA mode differences, reproducibility/fingerpr
 
 **New (this demo):** `eeg_demo/` orchestration adapter, preprocessing config adapter (MNE), rank-aware ICA adapter (without modifying shared module), PSD linear-softmax model, training/eval CLI, Job API, Web UI, Docker Compose, artifacts, tests, docs, A1 pre-registration. Existing Electron workstation (`src/`, MIA backend endpoints) is untouched.
 
+## A1 pre-registered confound check results (post-v0.2.0 analysis; display model weights unchanged)
+
+Full results: [`a1_results/A1_REPORT.md`](a1_results/A1_REPORT.md), [`a1_results/a1_results.json`](a1_results/a1_results.json), [`a1_results/subject_scores.csv`](a1_results/subject_scores.csv), [`a1_results/fold_manifest.json`](a1_results/fold_manifest.json), and [`a1_results/SHA256SUMS`](a1_results/SHA256SUMS). Protocol: [`A1_PREREGISTRATION.md`](A1_PREREGISTRATION.md). S030 was never opened, hashed, trained, evaluated, or used in A1; all numbers are subject-wise 5-fold CV on S001–S029 (87 EDF files × runs 4/8/12, 29 subjects, 45 out-of-fold trials/subject).
+
+**Risk-warning rule (pre-registered): TRIGGERED.** Subject-level out-of-fold balanced accuracy (BA), subject percentile bootstrap 95% CI (10,000 resamples, seed 42, 2.5–97.5 percentiles):
+
+| Arm (primary preprocessing: within-group average reference, no ICA) | Model | Subject mean BA | 95% CI | Risk rule (CI lower > 0.50) |
+| --- | --- | ---: | --- | --- |
+| All 16 channels | EEGNet | 0.6784 | [0.6396, 0.7181] | (reference) |
+| Frontal 5 (`Fp1,Fp2,F3,Fz,F4`) | EEGNet | **0.6579** | **[0.6177, 0.6986]** | **TRIGGERED** |
+| Central/centroparietal 11 | EEGNet | 0.6719 | [0.6356, 0.7091] | (region comparison) |
+| Pure motor 3 (`C3,Cz,C4`, exploratory) | EEGNet | 0.6526 | [0.6128, 0.6921] | (exploratory) |
+| Frontal 5 | PSD+ML | 0.5131 | [0.4917, 0.5346] | not triggered |
+
+**Required disclosure:** because the EEGNet Frontal-5 arm is above chance with CI lower bound > 0.50, the model card and README explicitly flag **possible ocular, gaze, blink, EMG, cue-processing, attention, or other non-motor confounds**. Frontal-electrode-only performance shows that non-motor/cue-related signal carries above-chance information in this dataset/task; the All-16/Central-11 results cannot be attributed solely to motor-imagery decoding. Central 11 performing slightly higher (paired Frontal−Central ΔBA −0.014, 95% CI [−0.050, 0.025]) does **not** prove absence of eye influence. Fp1/Fp2 are only a frontal proxy, not EOG ground truth. A triggered threshold is a risk flag, not proof of a specific mechanism.
+
+Other exploratory A1 findings (not primary claims): no-reference sensitivity was similar for EEGNet (All-16 0.6791 vs 0.6784; Frontal-5 0.6461 vs 0.6579; Central-11 0.6717 vs 0.6719); ICA flagged vs no-ICA separately trained EEGNet was 0.6756 vs 0.6784 (paired Δ −0.003, 95% CI [−0.024, 0.018]); CSP+LDA 8–30 Hz was 0.5836 vs 1–40 Hz 0.5292 (exploratory paired Δ +0.055, 95% CI [0.023, 0.085]). Rank diagnostics were stable across all 87 files (All16 avg-ref rank 15, Frontal5 rank 4, Central11 rank 10, Pure motor3 rank 2; no-ref ranks 16/5/11/3; ICA flagged 15 components; excluded counts varied 1–7 per file). Subject-level scores show fold 4's higher BA is driven by several subjects (e.g., S009, S018, S022) rather than one single subject; full 29-subject scores are in `subject_scores.csv`.
+
+**Scope:** A1 did not modify model weights or artifact v0.2.0; these are analysis results only. Risk-warning disclosure is required for future portfolio/model-card use.
+
 ## Known limitations
 
 - Only EEGMMIDB EDF, fixed 16 channels, runs 4/8/12 T1/T2; no other EEG tasks/datasets/formats.
