@@ -25,7 +25,17 @@ Or from the repository root:
 docker compose -f eeg_demo/docker-compose.yml up --build
 ```
 
-The container runs CPU-only PyTorch (no GPU/NVIDIA required), includes the model artifacts and held-out sample `S030R04.edf`, and stores compact report JSON under the `eeg-demo-data` volume (`/data`).
+The container runs CPU-only PyTorch (no GPU/NVIDIA required), includes the model artifacts and held-out sample `S030R04.edf`, and stores compact report JSON under the `eeg-demo-data` volume (`/data`). The Compose service uses the fixed container name `mia-eeg-demo` and labels `com.mia.service=eeg-demo` so MIA Workstation can detect and manage it.
+
+### From MIA Workstation (one-click demo)
+
+Open MIA Workstation and click the **Docker** whale icon in the left nav rail. The aside lists current containers plus an **EEG Demo 服務** card:
+
+- Click **啟動 EEG Demo** to run `docker compose -f eeg_demo/docker-compose.yml -p mia-eeg-demo up -d` (uses `--build` only on first run when `mia-eeg-demo:local` is missing; falls back to `docker run` with the existing image when no compose file is found).
+- Click **開啟 Demo** to open `http://127.0.0.1:8000` in the browser.
+- Click **停止** to stop the container. The main area shows live container details, ports, mounts, redacted env, labels and auto-refreshing logs for any selected container.
+
+Override compose discovery with `MIA_EEG_DEMO_COMPOSE=/path/to/docker-compose.yml` or `MIA_EEG_DEMO_DIR=/path/to/eeg_demo`; override the published port with `MIA_EEG_DEMO_PORT` (default `8000`).
 
 ### Local development
 
@@ -70,7 +80,7 @@ Open <http://127.0.0.1:8000>.
 - **Rank-aware component count:** after average referencing 16 channels have rank 15. `eeg_demo` computes the effective covariance rank (relative eigenvalue tolerance 1e-9) and passes 15 to shared `fit_ica` instead of asking for 16 components. Eigenvalues/rank are recorded in the report. The shared `backend/denoising/ica.py` module is intentionally not modified; upstream issue: <https://github.com/solo0920/mia/issues/1> (also in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 - **Auto-exclusion disclosure:** in `ica_mode=flagged` (default and training mode), rule-flagged candidate components are **automatically excluded** as an **un-reviewed research-demo rule** and used consistently in training and inference. This differs from the shared backend module's manual-review contract; it is not a clinical artifact classifier and the source EDF is never modified.
 - **`ica_mode=none` is review-only:** it returns waveforms and ICA component diagnostics only; **model predictions, confidence, PSD scoring and evaluation references are disabled** and the UI hides the prediction/PSD panels. Do not compare `flagged` and `none` prediction scores from the shipped model; ICA vs no-ICA comparisons must use separately trained, mode-consistent models (pre-registered in [`A1_PREREGISTRATION.md`](A1_PREREGISTRATION.md)).
-- **Possible non-motor confounds:** EEGMMIDB cues are lateralized visual targets; left/right motor-imagery scores may reflect ocular movements, gaze direction, blinks, EMG, cue-processing, attention or other non-motor sources. Central-channel performance alone cannot rule out eye influence; `Fp1/Fp2` are only a proxy. Pre-registered A1 channel ablation/confound checks are not yet run or included in current metrics.
+- **Possible non-motor confounds:** EEGMMIDB cues are lateralized visual targets; left/right motor-imagery scores may reflect ocular movements, gaze direction, blinks, EMG, cue-processing, attention or other non-motor sources. Central-channel performance alone cannot rule out eye influence; `Fp1/Fp2` are only a proxy. Pre-registered A1 channel ablation/confound checks were executed as a post-v0.2.0 analysis (see [A1 results](#a1-pre-registered-confound-check-results-post-v020-analysis-display-model-weights-unchanged)); the risk-warning rule **TRIGGERED** for EEGNet Frontal-5.
 
 ## Models and evaluation protocol
 
@@ -177,7 +187,7 @@ Other exploratory A1 findings (not primary claims): no-reference sensitivity was
 - No real-time streaming; ICA is offline batch (non-causal).
 - No artifact component topomaps in P0.
 - Small research dataset; single-subject holdout is a demo fixture; not clinical; no external validation.
-- **Possible ocular/gaze/EMG/cue-processing/non-motor confounds are not ruled out**; Fp1/Fp2 are only a frontal proxy, not EOG ground truth. A1 pre-registered channel ablation/confound experiments have not been executed yet.
+- **Possible ocular/gaze/EMG/cue-processing/non-motor confounds are not ruled out**; Fp1/Fp2 are only a frontal proxy, not EOG ground truth. A1 pre-registered channel ablation/confound experiments were executed post-v0.2.0 and the risk-warning rule **TRIGGERED** (EEGNet Frontal-5 0.6579, CI [0.6177, 0.6986]); see [`a1_results/A1_REPORT.md`](a1_results/A1_REPORT.md).
 - **Initial hyperparameter provenance limitation:** `A1_PREREGISTRATION.md` was committed after the initial WIP artifacts; it constrains future A1 experiments only and cannot retroactively prove how initial constants (including EEGNet epochs=12) were chosen. For A1 runs, fixed config and pre-registration commit precede experiments.
 - Shared `backend/denoising/ica.py` rank issue is tracked upstream at <https://github.com/solo0920/mia/issues/1>; demo passes rank-aware component count as a workaround and does not modify the shared module.
 - Docker image uses CPU PyTorch (large image, no GPU path); first build downloads CPU torch + MNE.

@@ -71,6 +71,7 @@ describe('createMiaBridge', () => {
       ],
       eegStream: ['getStatus', 'start', 'pause', 'resume', 'stop', 'setSpeed', 'onChunk', 'onStatus'],
       backend: ['saveConfig', 'testConnection', 'analyzeEeg'],
+      docker: ['overview', 'inspect', 'logs', 'action', 'eegDemo', 'openUrl'],
       datasets: ['list', 'verify'],
       externalValidation: ['pick', 'run', 'reset'],
       library: ['catalog', 'refresh', 'readText', 'inspectQuality', 'qualityReport'],
@@ -192,6 +193,25 @@ describe('createMiaBridge', () => {
       channel: IPC.libraryQualityReport,
       args: [{ sourceId: 'demo@1.0.0' }]
     })
+
+    await api.docker.overview()
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.dockerOverview, args: [] })
+    await api.docker.inspect('mia-eeg-demo')
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.dockerInspect, args: ['mia-eeg-demo'] })
+    await api.docker.logs({ containerId: 'mia-eeg-demo', tail: 200 })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.dockerLogs,
+      args: [{ containerId: 'mia-eeg-demo', tail: 200 }]
+    })
+    await api.docker.action({ containerId: 'mia-eeg-demo', action: 'restart' })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.dockerAction,
+      args: [{ containerId: 'mia-eeg-demo', action: 'restart' }]
+    })
+    await api.docker.eegDemo({ action: 'start' })
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.dockerEegDemo, args: [{ action: 'start' }] })
+    await api.docker.openUrl('http://127.0.0.1:8000')
+    expect(calls[calls.length - 1]).toEqual({ channel: IPC.dockerOpenUrl, args: ['http://127.0.0.1:8000'] })
 
     await api.eegStream.getStatus()
     expect(calls[calls.length - 1]).toEqual({ channel: IPC.eegStreamGetStatus, args: [] })

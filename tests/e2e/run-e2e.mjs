@@ -490,6 +490,7 @@ async function main() {
     'deployment',
     'devtools',
     'dicom',
+    'docker',
     'downloads',
     'eeg',
     'eegAnalysis',
@@ -541,7 +542,7 @@ async function main() {
     }
   })
   assert.deepEqual(layout.tags, ['NAV', 'ASIDE', 'MAIN', 'ASIDE'])
-  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收', '驗收記錄', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', 'PyTorch', '帳號登入', '設定'])
+  assert.deepEqual(layout.navLabels, ['OpenSpec', '驗收記錄', '首頁', 'DICOM', 'PACS', '資料下載', '資料庫', 'EEG', 'PyTorch', 'Docker', '帳號登入', '設定'])
   assert.equal(layout.sidePaneLabelled, '右側資訊面板')
   assert.equal(layout.headerCount, 0, 'App 不應有頂部 header')
   assert.equal(layout.searchInputPresent, true, '最上方應有全域搜尋輸入框')

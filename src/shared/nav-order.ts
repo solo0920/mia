@@ -11,6 +11,7 @@ export const DEFAULT_NAV_ORDER: ModuleId[] = [
   'library',
   'eeg',
   'pytorch',
+  'docker',
   'settings'
 ]
 

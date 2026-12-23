@@ -36,7 +36,12 @@ import {
   validateEegPatternSearchId,
   validateEegPatternSearchRequest,
   validateEegSignalRequest,
-  validatePacsQuery
+  validatePacsQuery,
+  validateDockerActionRequest,
+  validateDockerContainerId,
+  validateDockerEegDemoRequest,
+  validateDockerLogsRequest,
+  validateDockerServiceUrl
 } from '../shared/validation'
 import type { GoogleAuthService } from './auth/google-auth-service'
 import type { BackendService } from './backend/service'
@@ -56,6 +61,7 @@ import type { AnalysisService } from './analysis/service'
 import { safeAnalysisError } from './analysis/service'
 import type { PyTorchService } from './pytorch/service'
 import { isSafePyTorchSegment } from './pytorch/service'
+import type { DockerService } from './docker/service'
 
 export type IpcHandler = (...args: unknown[]) => Promise<Result<unknown>>
 
@@ -87,6 +93,7 @@ export interface IpcHandlerDeps {
   streamService?: EegStreamService
   analysisService?: AnalysisService
   pytorchService?: PyTorchService
+  dockerService?: DockerService
 }
 
 type HandlerImpl = (...args: unknown[]) => Promise<Result<unknown>> | Result<unknown>
@@ -145,6 +152,15 @@ function requirePyTorchService(deps: IpcHandlerDeps): PyTorchService {
     throw err
   }
   return deps.pytorchService
+}
+
+function requireDockerService(deps: IpcHandlerDeps): DockerService {
+  if (!deps.dockerService) {
+    const err = new Error('Docker 容器管理服務尚未啟用') as Error & { code?: string }
+    err.code = 'DOCKER_UNAVAILABLE'
+    throw err
+  }
+  return deps.dockerService
 }
 
 function readString(
@@ -206,6 +222,35 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
   }
 
   const handlers: Record<string, IpcHandler> = {
+    [IPC.dockerOverview]: safe(async () => ok(await requireDockerService(deps).getOverview())),
+    [IPC.dockerInspect]: safe(async (rawContainerId) => {
+      const valid = validateDockerContainerId(rawContainerId)
+      if (!valid.ok) return validationFail(valid.errors)
+      return ok(await requireDockerService(deps).inspectContainer(valid.value))
+    }),
+    [IPC.dockerLogs]: safe(async (rawRequest) => {
+      const valid = validateDockerLogsRequest(rawRequest)
+      if (!valid.ok) return validationFail(valid.errors)
+      return ok(await requireDockerService(deps).getLogs(valid.value))
+    }),
+    [IPC.dockerAction]: safe(async (rawRequest) => {
+      const valid = validateDockerActionRequest(rawRequest)
+      if (!valid.ok) return validationFail(valid.errors)
+      return ok(await requireDockerService(deps).performAction(valid.value))
+    }),
+    [IPC.dockerEegDemo]: safe(async (rawRequest) => {
+      const valid = validateDockerEegDemoRequest(rawRequest)
+      if (!valid.ok) return validationFail(valid.errors)
+      const service = requireDockerService(deps)
+      return ok(
+        valid.value.action === 'start' ? await service.startEegDemo() : await service.stopEegDemo()
+      )
+    }),
+    [IPC.dockerOpenUrl]: safe(async (rawUrl) => {
+      const valid = validateDockerServiceUrl(rawUrl)
+      if (!valid.ok) return validationFail(valid.errors)
+      return ok(await requireDockerService(deps).openUrl(valid.value))
+    }),
     [IPC.eegStreamGetStatus]: safe(async () => ok(requireStreamService().getStatus())),
     [IPC.eegStreamStart]: safe(async () => ok(await requireStreamService().start())),
     [IPC.eegStreamPause]: safe(async () => ok(await requireStreamService().pause())),

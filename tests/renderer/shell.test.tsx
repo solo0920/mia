@@ -88,6 +88,7 @@ describe('workbench shell & layout', () => {
       '資料庫',
       'EEG',
       'PyTorch',
+      'Docker',
       '帳號登入',
       '設定'
     ])
@@ -132,7 +133,7 @@ describe('workbench shell & layout', () => {
 
     expect(NAV_TOOLTIP_DELAY_MS).toBe(100)
     const nav = screen.getByRole('navigation', { name: '模組導覽' })
-    expect(NAV_MODULES).toHaveLength(10)
+    expect(NAV_MODULES).toHaveLength(11)
     expect(NAV_MODULES.find((module) => module.id === 'acceptance-records')).toEqual({
       id: 'acceptance-records',
       label: '驗收記錄',
@@ -294,6 +295,7 @@ describe('workbench shell & layout', () => {
       '資料下載',
       '資料庫',
       'PyTorch',
+      'Docker',
       '帳號登入',
       '設定'
     ])
@@ -303,7 +305,7 @@ describe('workbench shell & layout', () => {
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'openspec', 'acceptance-records', 'home', 'dicom', 'pacs', 'downloads', 'library', 'pytorch', 'settings']
+          navOrder: ['eeg', 'openspec', 'acceptance-records', 'home', 'dicom', 'pacs', 'downloads', 'library', 'pytorch', 'docker', 'settings']
         }
       })
     )
@@ -327,13 +329,14 @@ describe('workbench shell & layout', () => {
       '資料下載',
       '資料庫',
       'PyTorch',
+      'Docker',
       '帳號登入',
       '設定'
     ])
     await waitFor(() =>
       expect(mia.api.settings.update).toHaveBeenLastCalledWith({
         ui: {
-          navOrder: ['eeg', 'acceptance-records', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'pytorch', 'settings']
+          navOrder: ['eeg', 'acceptance-records', 'home', 'dicom', 'pacs', 'openspec', 'downloads', 'library', 'pytorch', 'docker', 'settings']
         }
       })
     )
@@ -347,7 +350,7 @@ describe('workbench shell & layout', () => {
       within(reloadedNav)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['EEG', '驗收記錄', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', 'PyTorch', '帳號登入', '設定'])
+    ).toEqual(['EEG', '驗收記錄', '首頁', 'DICOM', 'PACS', 'OpenSpec', '資料下載', '資料庫', 'PyTorch', 'Docker', '帳號登入', '設定'])
   })
 
   it('has no top header or bottom toolbar and places the side pane toggle at the window top-right', async () => {

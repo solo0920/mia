@@ -93,6 +93,10 @@ export function HomeModule(): React.JSX.Element {
             <span className="shortcut-title">PACS 查詢</span>
             <span className="shortcut-desc">連線至 DICOMweb 或 DIMSE 伺服器</span>
           </button>
+          <button type="button" className="shortcut-card" onClick={() => setActiveModule('docker')}>
+            <span className="shortcut-title">Docker / EEG Demo</span>
+            <span className="shortcut-desc">一鍵啟動 EEG Research Demo 容器並檢視服務狀態</span>
+          </button>
           <button type="button" className="shortcut-card" onClick={() => goSettings('general')}>
             <span className="shortcut-title">設定</span>
             <span className="shortcut-desc">調整 PACS 逾時、EEG 引擎與預設時間視窗</span>

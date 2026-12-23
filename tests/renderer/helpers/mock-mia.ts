@@ -29,6 +29,13 @@ import type {
   BackendConnectionStatus,
   BackendEegAnalysisResult,
   DevToolsState,
+  DockerActionRequest,
+  DockerContainerDetail,
+  DockerContainerSummary,
+  DockerEegDemoRequest,
+  DockerLogsRequest,
+  DockerLogsResult,
+  DockerOverview,
   DicomImportResult,
   DicomInstanceMeta,
   DicomRenderRequest,
@@ -439,6 +446,135 @@ export function sampleEegSignal(request: EegSignalRequest, columns = 10): EegSig
 
 const DEFAULT_BANDS: BackendBandPowers = { delta: 1, theta: 2, alpha: 5, beta: 1.5, gamma: 0.5 }
 const DEFAULT_RELATIVE: BackendBandPowers = { delta: 0.1, theta: 0.2, alpha: 0.5, beta: 0.15, gamma: 0.05 }
+
+export function sampleDockerContainer(
+  overrides: Partial<DockerContainerSummary> = {}
+): DockerContainerSummary {
+  return {
+    id: 'a'.repeat(64),
+    shortId: 'a'.repeat(12),
+    name: 'mia-eeg-demo',
+    image: 'mia-eeg-demo:local',
+    state: 'running',
+    status: 'Up 3 minutes (healthy)',
+    createdAt: '2026-12-23 20:55:54 +0800 CST',
+    runningFor: '3 minutes ago',
+    ports: [
+      { hostIp: '127.0.0.1', hostPort: 8000, containerPort: 8000, protocol: 'tcp' }
+    ],
+    composeProject: 'mia-eeg-demo',
+    composeService: 'eeg-demo',
+    isEegDemo: true,
+    ...overrides
+  }
+}
+
+export function sampleDockerOverview(overrides: Partial<DockerOverview> = {}): DockerOverview {
+  const containers = overrides.containers ?? [
+    sampleDockerContainer(),
+    sampleDockerContainer({
+      id: 'b'.repeat(64),
+      shortId: 'b'.repeat(12),
+      name: 'mia-demo-orthanc-1',
+      image: 'orthancteam/orthanc:26.12.0',
+      state: 'exited',
+      status: 'Exited (0) 2 hours ago',
+      createdAt: '2026-12-20 10:54:06 +0800 CST',
+      runningFor: '3 days ago',
+      ports: [
+        { hostIp: '127.0.0.1', hostPort: 8042, containerPort: 8042, protocol: 'tcp' }
+      ],
+      composeProject: 'mia-demo',
+      composeService: 'orthanc',
+      isEegDemo: false
+    })
+  ]
+  const demo: DockerOverview['eegDemo'] = {
+    containerId: containers.find((c) => c.isEegDemo)?.id ?? null,
+    containerName: containers.find((c) => c.isEegDemo)?.name ?? null,
+    state: containers.some((c) => c.isEegDemo && c.state === 'running')
+      ? 'running'
+      : containers.some((c) => c.isEegDemo)
+        ? 'stopped'
+        : 'not_created',
+    url: 'http://127.0.0.1:8000',
+    composeAvailable: true,
+    composePath: '/workspace/mia/eeg_demo/docker-compose.yml',
+    imagePresent: true
+  }
+  return {
+    available: overrides.available ?? true,
+    serverVersion: overrides.serverVersion ?? '29.10.1',
+    error: overrides.error ?? null,
+    containers,
+    eegDemo: { ...demo, ...(overrides.eegDemo ?? {}) }
+  }
+}
+
+export function sampleDockerDetail(
+  overrides: Partial<DockerContainerDetail> = {}
+): DockerContainerDetail {
+  return {
+    id: 'a'.repeat(64),
+    name: 'mia-eeg-demo',
+    image: 'mia-eeg-demo:local',
+    imageId: 'sha256:' + 'c'.repeat(64),
+    command: 'python -m uvicorn eeg_demo.server:app --host 0.0.0.0 --port 8000',
+    entrypoint: '',
+    createdAt: '2026-12-23T12:55:54Z',
+    startedAt: '2026-12-23T13:00:00Z',
+    finishedAt: null,
+    state: 'running',
+    status: 'running',
+    running: true,
+    paused: false,
+    restarting: false,
+    exitCode: 0,
+    health: 'healthy',
+    restartPolicy: 'unless-stopped',
+    networkMode: 'mia-eeg-demo_default',
+    networks: ['mia-eeg-demo_default'],
+    ipAddresses: ['172.18.0.2'],
+    ports: [
+      { hostIp: '127.0.0.1', hostPort: 8000, containerPort: 8000, protocol: 'tcp' }
+    ],
+    mounts: [
+      {
+        type: 'volume',
+        source: 'mia-eeg-demo_eeg-demo-data',
+        destination: '/data',
+        mode: 'z',
+        rw: true
+      }
+    ],
+    env: [
+      { key: 'MIA_EEG_DEMO_DATA_ROOT', value: '/data', redacted: false },
+      { key: 'MIA_EEG_DEMO_MAX_UPLOAD_MB', value: '50', redacted: false },
+      { key: 'API_TOKEN', value: '••••••••', redacted: true }
+    ],
+    labels: {
+      'com.mia.service': 'eeg-demo',
+      'com.docker.compose.project': 'mia-eeg-demo',
+      'com.docker.compose.service': 'eeg-demo'
+    },
+    workingDir: '/app',
+    user: 'mia',
+    composeProject: 'mia-eeg-demo',
+    composeService: 'eeg-demo',
+    isEegDemo: true,
+    ...overrides
+  }
+}
+
+export function sampleDockerLogs(overrides: Partial<DockerLogsResult> = {}): DockerLogsResult {
+  return {
+    containerId: 'a'.repeat(64),
+    tail: 200,
+    text: 'INFO:     Uvicorn running on http://0.0.0.0:8000\nINFO:     Application startup complete.',
+    truncated: false,
+    ...overrides
+  }
+}
 
 export function sampleUpdateState(overrides: Partial<UpdateState> = {}): UpdateState {
   return {
@@ -1476,6 +1612,10 @@ export interface MockMiaController {
   engineStatus: EngineStatus
   streamStatus: EegStreamStatus
   updateState: UpdateState
+  dockerOverview: DockerOverview
+  dockerDetail: DockerContainerDetail
+  dockerLogs: DockerLogsResult
+  dockerOpenedUrls: string[]
   recentAvailability: Record<string, boolean>
   projectDocs: ProjectDoc[]
   pickFilesResult: DicomImportResult | null
@@ -1509,6 +1649,9 @@ export interface MockMiaOptions {
   profilesState?: PacsProfilesState
   engineStatus?: EngineStatus
   updateState?: UpdateState
+  dockerOverview?: DockerOverview
+  dockerDetail?: DockerContainerDetail
+  dockerLogs?: DockerLogsResult
   projectDocs?: ProjectDoc[]
   pickFilesResult?: DicomImportResult | null
   pickFolderResult?: DicomImportResult | null
@@ -1566,6 +1709,10 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     engineStatus: options.engineStatus ?? { state: 'not-started' },
     streamStatus: sampleStreamStatus(),
     updateState: options.updateState ?? sampleUpdateState(),
+    dockerOverview: options.dockerOverview ?? sampleDockerOverview(),
+    dockerDetail: options.dockerDetail ?? sampleDockerDetail(),
+    dockerLogs: options.dockerLogs ?? sampleDockerLogs(),
+    dockerOpenedUrls: [],
     recentAvailability: {},
     projectDocs: options.projectDocs ?? [
       { path: 'README.md', name: 'README.md' },
@@ -1789,6 +1936,12 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
     updateInstall?: () => Promise<Result<UpdateState>>
     updateSetFeedUrl?: (url: string) => Promise<Result<UpdateFeedConfig>>
     updateOpenDownloaded?: () => Promise<Result<null>>
+    dockerOverview?: () => Promise<Result<DockerOverview>>
+    dockerInspect?: (containerId: string) => Promise<Result<DockerContainerDetail>>
+    dockerLogs?: (request: DockerLogsRequest) => Promise<Result<DockerLogsResult>>
+    dockerAction?: (request: DockerActionRequest) => Promise<Result<DockerOverview>>
+    dockerEegDemo?: (request: DockerEegDemoRequest) => Promise<Result<DockerOverview>>
+    dockerOpenUrl?: (url: string) => Promise<Result<null>>
   } = {}
 
   const cloneSnapshot = (): SettingsSnapshot => JSON.parse(JSON.stringify(controller.snapshot)) as SettingsSnapshot
@@ -2307,6 +2460,79 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
       analyzeEeg: vi.fn((path: string) => {
         if (renderFns.backendAnalyzeEeg) return renderFns.backendAnalyzeEeg(path)
         return ok(sampleBackendAnalysis())
+      })
+    },
+    docker: {
+      overview: vi.fn(() => {
+        if (renderFns.dockerOverview) return renderFns.dockerOverview()
+        return ok(JSON.parse(JSON.stringify(controller.dockerOverview)) as DockerOverview)
+      }),
+      inspect: vi.fn((containerId: string) => {
+        if (renderFns.dockerInspect) return renderFns.dockerInspect(containerId)
+        const found = controller.dockerOverview.containers.find((entry) => entry.id === containerId)
+        const state = found?.state ?? controller.dockerDetail.state
+        return ok({
+          ...controller.dockerDetail,
+          id: containerId,
+          name: found?.name ?? controller.dockerDetail.name,
+          image: found?.image ?? controller.dockerDetail.image,
+          ports: found?.ports ?? controller.dockerDetail.ports,
+          state,
+          running: state === 'running',
+          status: state === controller.dockerDetail.state ? controller.dockerDetail.status : state
+        })
+      }),
+      logs: vi.fn((request: DockerLogsRequest) => {
+        if (renderFns.dockerLogs) return renderFns.dockerLogs(request)
+        return ok({ ...controller.dockerLogs, containerId: request.containerId, tail: request.tail ?? 200 })
+      }),
+      action: vi.fn((request: DockerActionRequest) => {
+        if (renderFns.dockerAction) return renderFns.dockerAction(request)
+        const next: DockerOverview = JSON.parse(JSON.stringify(controller.dockerOverview)) as DockerOverview
+        const target = next.containers.find((entry) => entry.id === request.containerId)
+        if (target) {
+          if (request.action === 'stop') {
+            target.state = 'exited'
+            target.status = 'Exited (0) Just now'
+          } else {
+            target.state = 'running'
+            target.status = 'Up Just now'
+          }
+          if (target.isEegDemo) {
+            next.eegDemo.state = target.state === 'running' ? 'running' : 'stopped'
+          }
+        }
+        controller.dockerOverview = next
+        return ok(JSON.parse(JSON.stringify(next)) as DockerOverview)
+      }),
+      eegDemo: vi.fn((request: DockerEegDemoRequest) => {
+        if (renderFns.dockerEegDemo) return renderFns.dockerEegDemo(request)
+        const next: DockerOverview = JSON.parse(JSON.stringify(controller.dockerOverview)) as DockerOverview
+        const demo = next.containers.find((entry) => entry.isEegDemo)
+        if (request.action === 'start') {
+          if (demo) {
+            demo.state = 'running'
+            demo.status = 'Up Just now'
+          }
+          next.eegDemo.state = 'running'
+          if (demo) {
+            next.eegDemo.containerId = demo.id
+            next.eegDemo.containerName = demo.name
+          }
+        } else {
+          if (demo) {
+            demo.state = 'exited'
+            demo.status = 'Exited (0) Just now'
+          }
+          next.eegDemo.state = 'stopped'
+        }
+        controller.dockerOverview = next
+        return ok(JSON.parse(JSON.stringify(next)) as DockerOverview)
+      }),
+      openUrl: vi.fn((url: string) => {
+        if (renderFns.dockerOpenUrl) return renderFns.dockerOpenUrl(url)
+        controller.dockerOpenedUrls.push(url)
+        return ok(null)
       })
     },
     pytorch: {

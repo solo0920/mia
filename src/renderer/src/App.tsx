@@ -17,6 +17,9 @@ import { AcceptanceRecordsModule } from './modules/AcceptanceRecordsModule'
 import { AcceptanceRecordsSidePane } from './modules/AcceptanceRecordsSidePane'
 import { DicomAside } from './modules/DicomAside'
 import { DicomModule } from './modules/DicomModule'
+import { DockerAside } from './modules/DockerAside'
+import { DockerModule } from './modules/DockerModule'
+import { DockerSidePane } from './modules/DockerSidePane'
 import { DownloadsAside } from './modules/DownloadsAside'
 import { DownloadsModule } from './modules/DownloadsModule'
 import { DownloadsSidePane } from './modules/DownloadsSidePane'
@@ -67,6 +70,7 @@ function applyMenuAction(action: MenuAction): void {
         payload === 'library' ||
         payload === 'openspec' ||
         payload === 'acceptance-records' ||
+        payload === 'docker' ||
         payload === 'settings'
       ) {
         app.setActiveModule(payload)
@@ -116,6 +120,8 @@ function ModuleAsideContent({ moduleId }: { moduleId: string }): React.JSX.Eleme
       return <OpenSpecWorkspaceAside />
     case 'acceptance-records':
       return <AcceptanceRecordsAside />
+    case 'docker':
+      return <DockerAside />
     case 'settings':
       return <SettingsAside />
     default:
@@ -145,6 +151,8 @@ function SidePaneContent(): React.JSX.Element {
       return <OpenSpecWorkspaceSidePane />
     case 'acceptance-records':
       return <AcceptanceRecordsSidePane />
+    case 'docker':
+      return <DockerSidePane />
     case 'settings':
       return <SettingsSidePane />
     default:
@@ -302,6 +310,9 @@ export function App(): React.JSX.Element {
             hidden={activeModule !== 'acceptance-records'}
           >
             <AcceptanceRecordsModule />
+          </section>
+          <section className="module-host" data-module="docker" hidden={activeModule !== 'docker'}>
+            <DockerModule />
           </section>
           <section className="module-host" data-module="settings" hidden={activeModule !== 'settings'}>
             <SettingsModule />

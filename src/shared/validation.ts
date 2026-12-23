@@ -1,5 +1,8 @@
 import type {
   BackendConfigInput,
+  DockerActionRequest,
+  DockerEegDemoRequest,
+  DockerLogsRequest,
   DicomRenderRequest,
   DicomWaveformEnvelopeRequest,
   EegFileFingerprint,
@@ -79,6 +82,7 @@ export const MODULES: ModuleId[] = [
   'library',
   'openspec',
   'acceptance-records',
+  'docker',
   'settings'
 ]
 
@@ -1069,4 +1073,113 @@ export function validateIdString(raw: unknown, field = 'id'): ValidationResult<s
     return { ok: false, errors: [{ field, message: `${field} 必須是非空字串` }] }
   }
   return { ok: true, value: raw }
+}
+
+// ---------------------------------------------------------------------------
+// Docker container management
+// ---------------------------------------------------------------------------
+
+const DOCKER_CONTAINER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/
+export const DOCKER_LOGS_TAIL_DEFAULT = 200
+export const DOCKER_LOGS_TAIL_MIN = 1
+export const DOCKER_LOGS_TAIL_MAX = 1000
+const DOCKER_ACTIONS: readonly DockerActionRequest['action'][] = ['start', 'stop', 'restart']
+const DOCKER_DEMO_ACTIONS: readonly DockerEegDemoRequest['action'][] = ['start', 'stop']
+
+export function validateDockerContainerId(raw: unknown): ValidationResult<string> {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return { ok: false, errors: [{ field: 'containerId', message: 'containerId 必須是非空字串' }] }
+  }
+  const trimmed = raw.trim()
+  if (!DOCKER_CONTAINER_ID_PATTERN.test(trimmed)) {
+    return { ok: false, errors: [{ field: 'containerId', message: 'containerId 格式無效' }] }
+  }
+  return { ok: true, value: trimmed }
+}
+
+export function validateDockerLogsRequest(raw: unknown): ValidationResult<Required<DockerLogsRequest>> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: '日誌請求必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  const idResult = validateDockerContainerId(raw.containerId)
+  if (!idResult.ok) errors.push(...idResult.errors)
+
+  let tail = DOCKER_LOGS_TAIL_DEFAULT
+  if ('tail' in raw && raw.tail !== undefined) {
+    const v = raw.tail
+    if (
+      !isFiniteNumber(v) ||
+      !Number.isInteger(v) ||
+      v < DOCKER_LOGS_TAIL_MIN ||
+      v > DOCKER_LOGS_TAIL_MAX
+    ) {
+      errors.push({
+        field: 'tail',
+        message: `tail 必須是 ${DOCKER_LOGS_TAIL_MIN}–${DOCKER_LOGS_TAIL_MAX} 之間的整數`
+      })
+    } else {
+      tail = v
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  return { ok: true, value: { containerId: idResult.ok ? idResult.value : '', tail } }
+}
+
+export function validateDockerActionRequest(raw: unknown): ValidationResult<DockerActionRequest> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'Docker 操作請求必須是物件' }] }
+  }
+  const errors: FieldError[] = []
+  const idResult = validateDockerContainerId(raw.containerId)
+  if (!idResult.ok) errors.push(...idResult.errors)
+  let action: DockerActionRequest['action'] | null = null
+  if (typeof raw.action !== 'string' || !DOCKER_ACTIONS.includes(raw.action as DockerActionRequest['action'])) {
+    errors.push({ field: 'action', message: 'action 必須是 start、stop 或 restart' })
+  } else {
+    action = raw.action as DockerActionRequest['action']
+  }
+  if (errors.length > 0) return { ok: false, errors }
+  return { ok: true, value: { containerId: idResult.ok ? idResult.value : '', action: action as DockerActionRequest['action'] } }
+}
+
+export function validateDockerEegDemoRequest(raw: unknown): ValidationResult<DockerEegDemoRequest> {
+  if (!isRecord(raw)) {
+    return { ok: false, errors: [{ field: '', message: 'EEG Demo 請求必須是物件' }] }
+  }
+  if (
+    typeof raw.action !== 'string' ||
+    !DOCKER_DEMO_ACTIONS.includes(raw.action as DockerEegDemoRequest['action'])
+  ) {
+    return { ok: false, errors: [{ field: 'action', message: 'action 必須是 start 或 stop' }] }
+  }
+  return { ok: true, value: { action: raw.action as DockerEegDemoRequest['action'] } }
+}
+
+/** Only loopback HTTP(S) URLs may be opened from the Docker service view. */
+export function validateDockerServiceUrl(raw: unknown): ValidationResult<string> {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return { ok: false, errors: [{ field: 'url', message: 'url 必須是非空字串' }] }
+  }
+  const trimmed = raw.trim()
+  if (trimmed.length > 2048) {
+    return { ok: false, errors: [{ field: 'url', message: 'url 過長' }] }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { ok: false, errors: [{ field: 'url', message: 'url 格式無效' }] }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, errors: [{ field: 'url', message: '僅支援 http:// 或 https:// 本機服務網址' }] }
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return { ok: false, errors: [{ field: 'url', message: '網址不可包含帳號密碼' }] }
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
+    return { ok: false, errors: [{ field: 'url', message: '僅允許開啟本機 loopback 服務網址' }] }
+  }
+  return { ok: true, value: trimmed }
 }

@@ -18,6 +18,7 @@ import { EegStreamService } from './streaming/service'
 import { AnalysisService } from './analysis/service'
 import { resolveAnalysisPaths } from './analysis/worker-executor'
 import { createPyTorchService } from './pytorch/service'
+import { DockerService } from './docker/service'
 import { StreamProcessManager, resolveStreamPaths } from './streaming/process'
 import { createIpcHandlers } from './ipc-handlers'
 import { registerIpcHandlers } from './ipc'
@@ -376,6 +377,25 @@ async function start(): Promise<void> {
     /* startup cleanup/reconciliation must not block app startup */
   })
 
+  const dockerComposeCandidates = [
+    process.env['MIA_EEG_DEMO_COMPOSE'],
+    process.env['MIA_EEG_DEMO_DIR']
+      ? join(process.env['MIA_EEG_DEMO_DIR']!, 'docker-compose.yml')
+      : undefined,
+    join(locationsWorkspaceRoot, 'eeg_demo', 'docker-compose.yml'),
+    !app.isPackaged ? join(app.getAppPath(), 'eeg_demo', 'docker-compose.yml') : undefined,
+    join(process.cwd(), 'eeg_demo', 'docker-compose.yml'),
+    join(app.getPath('home'), 'projects', 'mia', 'eeg_demo', 'docker-compose.yml')
+  ].filter((candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '')
+  const docker = new DockerService({
+    workspaceRoot: locationsWorkspaceRoot,
+    env: process.env,
+    composeCandidates: dockerComposeCandidates,
+    openExternal: async (url) => {
+      await shell.openExternal(url)
+    }
+  })
+
   rendererUrl = process.env['ELECTRON_RENDERER_URL']?.trim() || null
   const policy: NavigationPolicy = {
     devServerUrl: rendererUrl,
@@ -565,7 +585,8 @@ async function start(): Promise<void> {
     clipboardWriteText: (text) => clipboard.writeText(text),
     streamService: stream,
     analysisService: analysis,
-    pytorchService
+    pytorchService,
+    dockerService: docker
   })
 
   registerIpcHandlers(ipcMain, handlers, {

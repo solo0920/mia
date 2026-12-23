@@ -104,6 +104,14 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     action: { type: 'navigate', moduleId: 'pytorch' }
   },
   {
+    id: 'page-docker',
+    kind: 'page',
+    title: 'Docker 容器',
+    subtitle: '檢視目前 Docker 容器、啟動 EEG Demo 容器並查看服務詳情與日誌',
+    keywords: ['docker', 'container', '容器', '鯨魚', 'eeg demo', 'server', '伺服器', 'logs', '日誌'],
+    action: { type: 'navigate', moduleId: 'docker' }
+  },
+  {
     id: 'page-openspec',
     kind: 'page',
     title: 'OpenSpec 審核',

@@ -11,6 +11,11 @@ import {
   validateAnalysisStartJobRequest,
   sanitizeAnalysisMessage,
   validateDicomRenderRequest,
+  validateDockerActionRequest,
+  validateDockerContainerId,
+  validateDockerEegDemoRequest,
+  validateDockerLogsRequest,
+  validateDockerServiceUrl,
   validateEegFileFingerprint,
   validateEegPatternEvent,
   validateEegPatternSearchId,
@@ -61,13 +66,13 @@ describe('validateSettingsUpdate', () => {
   })
 
   it('validates navOrder as a full permutation of module ids', () => {
-    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance-records', 'pytorch']
+    const order = ['settings', 'eeg', 'pacs', 'dicom', 'downloads', 'library', 'home', 'openspec', 'acceptance-records', 'pytorch', 'docker']
     const res = validateSettingsUpdate({ ui: { navOrder: order } })
     expect(res.ok).toBe(true)
     if (res.ok) expect(res.value.ui?.navOrder).toEqual(order)
     expect(validateSettingsUpdate({ ui: { navOrder: ['home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'home'] } }).ok).toBe(false)
-    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 9), 'bogus'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 10), 'home'] } }).ok).toBe(false)
+    expect(validateSettingsUpdate({ ui: { navOrder: [...order.slice(0, 10), 'bogus'] } }).ok).toBe(false)
   })
 })
 
@@ -185,6 +190,60 @@ describe('validatePacsProfileInput', () => {
     })
     expect(bad.ok).toBe(false)
     if (!bad.ok) expect(bad.errors.map((e) => e.field)).toEqual(['host', 'calledAeTitle', 'callingAeTitle'])
+  })
+})
+
+describe('Docker request validators', () => {
+  it('validates container ids and log tail bounds', () => {
+    expect(validateDockerContainerId('mia-eeg-demo')).toEqual({ ok: true, value: 'mia-eeg-demo' })
+    expect(validateDockerContainerId('  ')).toEqual({ ok: false, errors: [{ field: 'containerId', message: 'containerId 必須是非空字串' }] })
+    expect(validateDockerContainerId('bad/id').ok).toBe(false)
+    expect(validateDockerContainerId('-starts-with-dash').ok).toBe(false)
+    expect(validateDockerContainerId('a'.repeat(201)).ok).toBe(false)
+    expect(validateDockerLogsRequest({ containerId: 'demo' })).toEqual({
+      ok: true,
+      value: { containerId: 'demo', tail: 200 }
+    })
+    expect(validateDockerLogsRequest({ containerId: 'demo', tail: 500 })).toEqual({
+      ok: true,
+      value: { containerId: 'demo', tail: 500 }
+    })
+    expect(validateDockerLogsRequest({ containerId: 'demo', tail: 0 }).ok).toBe(false)
+    expect(validateDockerLogsRequest({ containerId: 'demo', tail: 1001 }).ok).toBe(false)
+    expect(validateDockerLogsRequest({ containerId: 'demo', tail: 1.5 }).ok).toBe(false)
+    expect(validateDockerLogsRequest(null).ok).toBe(false)
+  })
+
+  it('validates actions, demo requests and loopback service URLs', () => {
+    expect(validateDockerActionRequest({ containerId: 'demo', action: 'restart' })).toEqual({
+      ok: true,
+      value: { containerId: 'demo', action: 'restart' }
+    })
+    expect(validateDockerActionRequest({ containerId: 'demo', action: 'delete' }).ok).toBe(false)
+    expect(validateDockerActionRequest({ containerId: '', action: 'start' }).ok).toBe(false)
+    expect(validateDockerEegDemoRequest({ action: 'start' })).toEqual({
+      ok: true,
+      value: { action: 'start' }
+    })
+    expect(validateDockerEegDemoRequest({ action: 'stop' })).toEqual({
+      ok: true,
+      value: { action: 'stop' }
+    })
+    expect(validateDockerEegDemoRequest({ action: 'restart' }).ok).toBe(false)
+    expect(validateDockerEegDemoRequest('start').ok).toBe(false)
+
+    expect(validateDockerServiceUrl('http://127.0.0.1:8000/health')).toEqual({
+      ok: true,
+      value: 'http://127.0.0.1:8000/health'
+    })
+    expect(validateDockerServiceUrl('http://localhost:8042').ok).toBe(true)
+    expect(validateDockerServiceUrl('https://[::1]:8000').ok).toBe(true)
+    expect(validateDockerServiceUrl('http://example.com').ok).toBe(false)
+    expect(validateDockerServiceUrl('file:///etc/passwd').ok).toBe(false)
+    expect(validateDockerServiceUrl('http://user:pass@localhost:8000').ok).toBe(false)
+    expect(validateDockerServiceUrl('javascript:alert(1)').ok).toBe(false)
+    expect(validateDockerServiceUrl('').ok).toBe(false)
+    expect(validateDockerServiceUrl(`http://127.0.0.1:8000/${'a'.repeat(2100)}`).ok).toBe(false)
   })
 })
 

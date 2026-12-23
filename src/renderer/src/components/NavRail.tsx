@@ -60,6 +60,11 @@ export const NAV_MODULES: NavModule[] = [
     description: 'PyTorch：檢視各模型製作記錄、模型原始碼與模型概要'
   },
   {
+    id: 'docker',
+    label: 'Docker',
+    description: 'Docker：檢視目前容器、啟動 EEG Demo 容器並查看服務狀態與日誌'
+  },
+  {
     id: 'settings',
     label: '設定',
     description: '設定：調整遠端後端、PACS 逾時、EEG 引擎與版本資訊'
@@ -131,6 +136,19 @@ function ModuleIcon({ id }: { id: ModuleId }): React.JSX.Element {
         <svg {...common}>
           <path d="M12 3c1.8 2.7 5.5 4.2 5.5 8.5A5.5 5.5 0 0 1 12 17a5.5 5.5 0 0 1-5.5-5.5c0-2 1-3.7 2.3-5.2.1 1.4.9 2.4 1.9 2.9C10.4 7.1 11 4.9 12 3z" />
           <path d="M8.5 19.5h7M10 21.5h4" />
+        </svg>
+      )
+    case 'docker':
+      return (
+        <svg {...common}>
+          <path d="M3 12.5h16.5c0 2.9-2.3 5.2-5.2 5.2H8.2C5.3 17.7 3 15.4 3 12.5z" />
+          <path d="M19.5 12.5c1.1-.1 2-.8 2.4-1.9-.9-.2-1.9.1-2.5.9" />
+          <rect x="6" y="9.4" width="2.6" height="3.1" rx="0.3" />
+          <rect x="9.1" y="9.4" width="2.6" height="3.1" rx="0.3" />
+          <rect x="12.2" y="9.4" width="2.6" height="3.1" rx="0.3" />
+          <rect x="7.55" y="6.2" width="2.6" height="3.1" rx="0.3" />
+          <rect x="10.65" y="6.2" width="2.6" height="3.1" rx="0.3" />
+          <circle cx="5.4" cy="11.6" r="0.55" fill="currentColor" stroke="none" />
         </svg>
       )
     case 'openspec':

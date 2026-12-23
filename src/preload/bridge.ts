@@ -78,6 +78,12 @@ import type {
   CreateDownloadJobInput,
   DataSourceCatalog,
   DevToolsState,
+  DockerActionRequest,
+  DockerContainerDetail,
+  DockerEegDemoRequest,
+  DockerLogsRequest,
+  DockerLogsResult,
+  DockerOverview,
   DeploymentParquetRecordRequest,
   DeploymentParquetRecordResult,
   DownloadJob,
@@ -376,6 +382,14 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       saveConfig: (input: BackendConfigInput) => invoke<SettingsSnapshot>(IPC.backendSaveConfig, input),
       testConnection: () => invoke<BackendConnectionStatus>(IPC.backendTestConnection),
       analyzeEeg: (path: string) => invoke<BackendEegAnalysisResult>(IPC.backendAnalyzeEeg, path)
+    },
+    docker: {
+      overview: () => invoke<DockerOverview>(IPC.dockerOverview),
+      inspect: (containerId: string) => invoke<DockerContainerDetail>(IPC.dockerInspect, containerId),
+      logs: (request: DockerLogsRequest) => invoke<DockerLogsResult>(IPC.dockerLogs, request),
+      action: (request: DockerActionRequest) => invoke<DockerOverview>(IPC.dockerAction, request),
+      eegDemo: (request: DockerEegDemoRequest) => invoke<DockerOverview>(IPC.dockerEegDemo, request),
+      openUrl: (url: string) => invoke<null>(IPC.dockerOpenUrl, url)
     },
     pytorch: {
       overview: (refresh?: boolean) =>

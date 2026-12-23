@@ -43,7 +43,7 @@ export type {
   ExternalValidationSelection
 } from './analysis'
 
-export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'pytorch' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'acceptance-records' | 'settings'
+export type ModuleId = 'home' | 'dicom' | 'pacs' | 'eeg' | 'pytorch' | 'downloads' | 'library' | 'openspec' | 'acceptance' | 'acceptance-records' | 'docker' | 'settings'
 
 export interface AppError {
   code: string
@@ -3561,6 +3561,129 @@ export interface UpdateState {
 
 export type Unsubscribe = () => void
 
+// ---------------------------------------------------------------------------
+// Docker containers & EEG demo service
+// ---------------------------------------------------------------------------
+
+export type DockerContainerState =
+  | 'running'
+  | 'exited'
+  | 'created'
+  | 'paused'
+  | 'restarting'
+  | 'dead'
+  | 'removing'
+  | 'unknown'
+
+export type DockerAction = 'start' | 'stop' | 'restart'
+
+export interface DockerPortMapping {
+  hostIp: string
+  hostPort: number | null
+  containerPort: number
+  protocol: string
+}
+
+export interface DockerContainerSummary {
+  id: string
+  shortId: string
+  name: string
+  image: string
+  state: DockerContainerState
+  status: string
+  createdAt: string
+  runningFor: string | null
+  ports: DockerPortMapping[]
+  composeProject: string | null
+  composeService: string | null
+  isEegDemo: boolean
+}
+
+export interface DockerEegDemoService {
+  containerId: string | null
+  containerName: string | null
+  state: 'running' | 'stopped' | 'not_created'
+  url: string
+  composeAvailable: boolean
+  composePath: string | null
+  imagePresent: boolean
+}
+
+export interface DockerOverview {
+  available: boolean
+  serverVersion: string | null
+  error: AppError | null
+  containers: DockerContainerSummary[]
+  eegDemo: DockerEegDemoService
+}
+
+export interface DockerEnvEntry {
+  key: string
+  value: string
+  redacted: boolean
+}
+
+export interface DockerMountInfo {
+  type: string
+  source: string
+  destination: string
+  mode: string
+  rw: boolean
+}
+
+export interface DockerContainerDetail {
+  id: string
+  name: string
+  image: string
+  imageId: string
+  command: string
+  entrypoint: string
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  state: DockerContainerState
+  status: string
+  running: boolean
+  paused: boolean
+  restarting: boolean
+  exitCode: number | null
+  health: string | null
+  restartPolicy: string
+  networkMode: string
+  networks: string[]
+  ipAddresses: string[]
+  ports: DockerPortMapping[]
+  mounts: DockerMountInfo[]
+  env: DockerEnvEntry[]
+  labels: Record<string, string>
+  workingDir: string
+  user: string
+  composeProject: string | null
+  composeService: string | null
+  isEegDemo: boolean
+}
+
+export interface DockerLogsResult {
+  containerId: string
+  tail: number
+  text: string
+  truncated: boolean
+}
+
+export interface DockerLogsRequest {
+  containerId: string
+  tail?: number
+}
+
+export interface DockerActionRequest {
+  containerId: string
+  action: DockerAction
+}
+
+export interface DockerEegDemoRequest {
+  action: 'start' | 'stop'
+}
+
 export interface MiaApi {
   app: {
     getInfo(): Promise<Result<AppInfo>>
@@ -3640,6 +3763,14 @@ export interface MiaApi {
     saveConfig(input: BackendConfigInput): Promise<Result<SettingsSnapshot>>
     testConnection(): Promise<Result<BackendConnectionStatus>>
     analyzeEeg(path: string): Promise<Result<BackendEegAnalysisResult>>
+  }
+  docker: {
+    overview(): Promise<Result<DockerOverview>>
+    inspect(containerId: string): Promise<Result<DockerContainerDetail>>
+    logs(request: DockerLogsRequest): Promise<Result<DockerLogsResult>>
+    action(request: DockerActionRequest): Promise<Result<DockerOverview>>
+    eegDemo(request: DockerEegDemoRequest): Promise<Result<DockerOverview>>
+    openUrl(url: string): Promise<Result<null>>
   }
   pytorch: {
     overview(refresh?: boolean): Promise<Result<PyTorchModelOverview>>

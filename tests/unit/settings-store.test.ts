@@ -78,7 +78,7 @@ describe('SettingsStore', () => {
 
   it('persists nav order and sanitizes invalid entries on load', () => {
     store.load()
-    const order = ['eeg', 'openspec', 'acceptance-records', 'settings', 'home', 'pacs', 'dicom', 'library', 'downloads', 'pytorch']
+    const order = ['eeg', 'openspec', 'acceptance-records', 'settings', 'home', 'pacs', 'dicom', 'library', 'downloads', 'pytorch', 'docker']
     const res = store.update({ ui: { navOrder: order } })
     expect(res.ok).toBe(true)
     expect(new SettingsStore(file).load().ui.navOrder).toEqual(order)
@@ -95,6 +95,7 @@ describe('SettingsStore', () => {
       'downloads',
       'library',
       'pytorch',
+      'docker',
       'settings'
     ])
   })

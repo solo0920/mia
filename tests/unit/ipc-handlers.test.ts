@@ -22,8 +22,12 @@ import { SettingsStore } from '../../src/main/store/settings-store'
 import { makeTestUpdateService } from '../helpers/fake-update-service'
 import { INVOKE_CHANNELS, IPC } from '../../src/shared/channels'
 import { fieldErrorsFromError } from '../../src/shared/errors'
+import type { DockerService } from '../../src/main/docker/service'
 import type {
   AppInfo,
+  DockerContainerDetail,
+  DockerEegDemoService,
+  DockerOverview,
   OpenSpecAcceptanceRecordDetail,
   QualityReport,
   Result
@@ -1078,6 +1082,106 @@ describe('EEG Analysis IPC handlers', () => {
       decision: 'deferred',
       note: '待更多資料'
     })
+  })
+
+  it('validates and delegates Docker container requests', async () => {
+    const ctx = makeDeps()
+    const { handlers } = ctx
+    await expectFail(await handlers[IPC.dockerOverview](), 'DOCKER_UNAVAILABLE')
+
+    const demo: DockerEegDemoService = {
+      containerId: 'a'.repeat(64),
+      containerName: 'mia-eeg-demo',
+      state: 'running',
+      url: 'http://127.0.0.1:8000',
+      composeAvailable: true,
+      composePath: '/workspace/eeg_demo/docker-compose.yml',
+      imagePresent: true
+    }
+    const overview = {
+      available: true,
+      serverVersion: '29.10.1',
+      error: null,
+      containers: [],
+      eegDemo: demo
+    } satisfies DockerOverview
+    const detail = {
+      id: 'a'.repeat(64),
+      name: 'mia-eeg-demo'
+    } as DockerContainerDetail
+    const fake = {
+      getOverview: vi.fn(async () => overview),
+      inspectContainer: vi.fn(async (containerId: string) => ({ ...detail, id: containerId })),
+      getLogs: vi.fn(async (request: { containerId: string; tail: number }) => ({
+        containerId: request.containerId,
+        tail: request.tail,
+        text: 'ok',
+        truncated: false
+      })),
+      performAction: vi.fn(async () => overview),
+      startEegDemo: vi.fn(async () => overview),
+      stopEegDemo: vi.fn(async () => overview),
+      openUrl: vi.fn(async () => null)
+    }
+    const dockerHandlers = createIpcHandlers({
+      ...ctx.deps,
+      dockerService: fake as unknown as DockerService
+    })
+
+    expect(await dockerHandlers[IPC.dockerOverview]()).toEqual({ ok: true, data: overview })
+
+    await expectFail(await dockerHandlers[IPC.dockerInspect](''))
+    await expectFail(await dockerHandlers[IPC.dockerInspect]('bad/id'))
+    await expectFail(await dockerHandlers[IPC.dockerInspect](42))
+    expect(fake.inspectContainer).not.toHaveBeenCalled()
+    expect(await dockerHandlers[IPC.dockerInspect](' mia-eeg-demo ')).toEqual({
+      ok: true,
+      data: { ...detail, id: 'mia-eeg-demo' }
+    })
+    expect(fake.inspectContainer).toHaveBeenCalledWith('mia-eeg-demo')
+
+    await expectFail(await dockerHandlers[IPC.dockerLogs](null))
+    await expectFail(await dockerHandlers[IPC.dockerLogs]({ containerId: 'demo', tail: 0 }))
+    await expectFail(await dockerHandlers[IPC.dockerLogs]({ containerId: 'demo', tail: 1001 }))
+    expect(fake.getLogs).not.toHaveBeenCalled()
+    expect(await dockerHandlers[IPC.dockerLogs]({ containerId: 'demo' })).toEqual({
+      ok: true,
+      data: { containerId: 'demo', tail: 200, text: 'ok', truncated: false }
+    })
+    expect(fake.getLogs).toHaveBeenLastCalledWith({ containerId: 'demo', tail: 200 })
+
+    await expectFail(await dockerHandlers[IPC.dockerAction](null))
+    await expectFail(await dockerHandlers[IPC.dockerAction]({ containerId: 'demo', action: 'delete' }))
+    expect(fake.performAction).not.toHaveBeenCalled()
+    expect(await dockerHandlers[IPC.dockerAction]({ containerId: 'demo', action: 'restart' })).toEqual({
+      ok: true,
+      data: overview
+    })
+    expect(fake.performAction).toHaveBeenCalledWith({ containerId: 'demo', action: 'restart' })
+
+    await expectFail(await dockerHandlers[IPC.dockerEegDemo](null))
+    await expectFail(await dockerHandlers[IPC.dockerEegDemo]({ action: 'restart' }))
+    expect(await dockerHandlers[IPC.dockerEegDemo]({ action: 'start' })).toEqual({
+      ok: true,
+      data: overview
+    })
+    expect(fake.startEegDemo).toHaveBeenCalledTimes(1)
+    expect(await dockerHandlers[IPC.dockerEegDemo]({ action: 'stop' })).toEqual({
+      ok: true,
+      data: overview
+    })
+    expect(fake.stopEegDemo).toHaveBeenCalledTimes(1)
+
+    await expectFail(await dockerHandlers[IPC.dockerOpenUrl](42))
+    await expectFail(await dockerHandlers[IPC.dockerOpenUrl]('http://example.com'))
+    await expectFail(await dockerHandlers[IPC.dockerOpenUrl]('file:///etc/passwd'))
+    await expectFail(await dockerHandlers[IPC.dockerOpenUrl]('http://user:pass@localhost:8000'))
+    expect(fake.openUrl).not.toHaveBeenCalled()
+    expect(await dockerHandlers[IPC.dockerOpenUrl](' http://127.0.0.1:8000/health ')).toEqual({
+      ok: true,
+      data: null
+    })
+    expect(fake.openUrl).toHaveBeenCalledWith('http://127.0.0.1:8000/health')
   })
 
   it('validates and forwards accept-all acceptance requests', async () => {

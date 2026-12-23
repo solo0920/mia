@@ -8000,3 +8000,367 @@ input.top-search-input::placeholder {
 .review-report-card {
   margin: 10px 14px 16px;
 }
+
+/* -- Docker containers ---------------------------------------------------- */
+.docker-aside .library-aside-heading {
+  align-items: center;
+}
+
+.docker-demo-aside {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+
+.docker-container-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.docker-container-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--text);
+}
+
+.docker-container-row:hover {
+  border-color: var(--border-strong);
+}
+
+.docker-container-row.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.docker-container-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.docker-container-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docker-container-state,
+.docker-container-image,
+.docker-container-ports {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docker-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.docker-status-dot.tone-running {
+  background: var(--success);
+}
+
+.docker-status-dot.tone-pending {
+  background: var(--warning);
+}
+
+.docker-status-dot.tone-stopped {
+  background: var(--danger);
+}
+
+.docker-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.docker-status-chip.tone-running {
+  color: var(--success);
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.docker-status-chip.tone-pending {
+  color: var(--warning);
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.docker-status-chip.tone-stopped {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.docker-mini-badge {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent-strong);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.docker-module {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.docker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.docker-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.docker-demo-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--bg-2), var(--accent-bg));
+}
+
+.docker-demo-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.docker-demo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.docker-demo-title-row h2 {
+  font-size: 17px;
+}
+
+.docker-demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.docker-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.docker-detail-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.docker-detail-title h2 {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.docker-detail-title p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.docker-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.docker-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.docker-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.docker-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  min-width: 0;
+}
+
+.docker-detail-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.docker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  min-width: 0;
+}
+
+.docker-panel h3 {
+  margin: 0;
+}
+
+.docker-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.docker-kv-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-2);
+  min-width: 0;
+}
+
+.docker-details-block {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.docker-details-block > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+.docker-details-block[open] > summary {
+  margin-bottom: 8px;
+}
+
+.docker-env-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.docker-env-table th,
+.docker-env-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.docker-env-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.docker-logs-panel .section-heading {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.docker-log-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.docker-log-controls select {
+  width: auto;
+  margin-left: 4px;
+  padding: 2px 6px;
+}
+
+.docker-auto-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.docker-logs {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.docker-side-pane .summary-list dd .btn {
+  margin-left: 6px;
+}

@@ -801,7 +801,7 @@ def build_model_card(manifest: dict[str, Any]) -> str:
         "",
         "- Small number of subjects/trials; single-subject holdout (S030, 45 trials; bundled R04 has ~15 trials) is high variance and is demo-only, not evidence of generalisation or clinical validity.",
         "- **Possible non-motor confounds:** EEGMMIDB cues are lateralized visual targets; left/right motor-imagery scores may reflect ocular movements, gaze direction, blinks, EMG, cue-processing, attention or other non-motor sources. Fp1/Fp2 are only a frontal proxy, not EOG ground truth; central-channel performance alone cannot prove absence of eye influence.",
-        "- A1 pre-registered channel ablation and confound checks (raw-first per-group preprocessing; frontal/central/pure-motor groups; subject-level bootstrap risk-warning rule) are documented in `eeg_demo/A1_PREREGISTRATION.md`; results are not yet included in this artifact version.",
+        "- A1 pre-registered channel ablation and confound checks (raw-first per-group preprocessing; frontal/central/pure-motor groups; subject-level bootstrap risk-warning rule) are documented in `eeg_demo/A1_PREREGISTRATION.md`; results were executed post-v0.2.0 without changing model weights and the risk-warning rule **TRIGGERED** (see `eeg_demo/a1_results/A1_REPORT.md`).",
         "- Fixed channel set, fixed task (left/right fist motor imagery), EDF only; no other EEG tasks or clinical populations.",
         "- ICA artifact flags are heuristic research candidates; auto-exclusion is an un-reviewed research-demo rule, not a clinical artifact classifier.",
         "- No claims of generalisation to new subjects, devices, sessions, or clinical use. Research/education only.",

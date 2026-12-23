@@ -4,6 +4,7 @@ import { resetAccountStoreForTests } from '../../../src/renderer/src/store/accou
 import { resetAppStoreForTests } from '../../../src/renderer/src/store/app-store'
 import { resetBackendFormForTests } from '../../../src/renderer/src/store/backend-form-store'
 import { resetDicomStoreForTests } from '../../../src/renderer/src/store/dicom-store'
+import { resetDockerStoreForTests } from '../../../src/renderer/src/store/docker-store'
 import { resetEegStoreForTests } from '../../../src/renderer/src/store/eeg-store'
 import { resetEegAnalysisStoreForTests } from '../../../src/renderer/src/store/eeg-analysis-store'
 import { resetEegWorkbenchStoreForTests } from '../../../src/renderer/src/store/eeg-workbench-store'
@@ -36,6 +37,7 @@ export function resetAllStores(): void {
   resetBackendFormForTests()
   resetUpdateStoreForTests()
   resetDicomStoreForTests()
+  resetDockerStoreForTests()
   resetPacsStoreForTests()
   resetPyTorchStoreForTests()
   resetEegStoreForTests()

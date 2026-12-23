@@ -71,7 +71,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       moduleId = 'openspec'
     }
     if (
-      !['home', 'dicom', 'pacs', 'eeg', 'pytorch', 'downloads', 'library', 'openspec', 'acceptance-records', 'settings'].includes(moduleId)
+      !['home', 'dicom', 'pacs', 'eeg', 'pytorch', 'downloads', 'library', 'openspec', 'acceptance-records', 'docker', 'settings'].includes(moduleId)
     ) {
       return
     }

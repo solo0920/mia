@@ -6,6 +6,10 @@ services:
       context: ..
       dockerfile: eeg_demo/Dockerfile
     image: mia-eeg-demo:local
+    container_name: mia-eeg-demo
+    labels:
+      com.mia.service: eeg-demo
+      com.mia.description: MIA EEG Research Demo
     ports:
       - "127.0.0.1:${MIA_EEG_DEMO_PORT:-8000}:8000"
     environment:
