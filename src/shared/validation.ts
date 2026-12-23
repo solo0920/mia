@@ -78,7 +78,6 @@ export const MODULES: ModuleId[] = [
   'downloads',
   'library',
   'openspec',
-  'acceptance',
   'acceptance-records',
   'settings'
 ]

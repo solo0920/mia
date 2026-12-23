@@ -12,12 +12,9 @@ import { Resizer } from './components/Resizer'
 import { StatusBar } from './components/StatusBar'
 import { Toasts } from './components/Toasts'
 import { UpdateDialog } from './components/UpdateDialog'
-import { AcceptanceAside } from './modules/AcceptanceAside'
-import { AcceptanceModule } from './modules/AcceptanceModule'
 import { AcceptanceRecordsAside } from './modules/AcceptanceRecordsAside'
 import { AcceptanceRecordsModule } from './modules/AcceptanceRecordsModule'
 import { AcceptanceRecordsSidePane } from './modules/AcceptanceRecordsSidePane'
-import { AcceptanceSidePane } from './modules/AcceptanceSidePane'
 import { DicomAside } from './modules/DicomAside'
 import { DicomModule } from './modules/DicomModule'
 import { DownloadsAside } from './modules/DownloadsAside'
@@ -30,9 +27,9 @@ import { HomeAside, HomeModule } from './modules/HomeModule'
 import { LibraryAside } from './modules/LibraryAside'
 import { LibraryModule } from './modules/LibraryModule'
 import { LibrarySidePane } from './modules/LibrarySidePane'
-import { OpenSpecAside } from './modules/OpenSpecAside'
-import { OpenSpecModule } from './modules/OpenSpecModule'
-import { OpenSpecSidePane } from './modules/OpenSpecSidePane'
+import { OpenSpecWorkspaceAside } from './modules/OpenSpecWorkspaceAside'
+import { OpenSpecWorkspaceModule } from './modules/OpenSpecWorkspaceModule'
+import { OpenSpecWorkspaceSidePane } from './modules/OpenSpecWorkspaceSidePane'
 import { PacsAside } from './modules/PacsAside'
 import { PacsModule } from './modules/PacsModule'
 import { PacsSidePane } from './modules/PacsSidePane'
@@ -50,6 +47,8 @@ import { openEegForViewing } from './store/eeg-workbench-store'
 import { useEngineStore } from './store/engine-store'
 import { useLayoutStore } from './store/layout-store'
 import { usePacsStore } from './store/pacs-store'
+import { useReviewInboxStore } from './store/review-inbox-store'
+import { useReviewWorkspaceStore } from './store/review-workspace-store'
 import { useSettingsFormStore } from './store/settings-form-store'
 import { initUpdateStore } from './store/update-store'
 
@@ -67,7 +66,6 @@ function applyMenuAction(action: MenuAction): void {
         payload === 'downloads' ||
         payload === 'library' ||
         payload === 'openspec' ||
-        payload === 'acceptance' ||
         payload === 'acceptance-records' ||
         payload === 'settings'
       ) {
@@ -115,9 +113,7 @@ function ModuleAsideContent({ moduleId }: { moduleId: string }): React.JSX.Eleme
     case 'library':
       return <LibraryAside />
     case 'openspec':
-      return <OpenSpecAside />
-    case 'acceptance':
-      return <AcceptanceAside />
+      return <OpenSpecWorkspaceAside />
     case 'acceptance-records':
       return <AcceptanceRecordsAside />
     case 'settings':
@@ -146,9 +142,7 @@ function SidePaneContent(): React.JSX.Element {
     case 'library':
       return <LibrarySidePane />
     case 'openspec':
-      return <OpenSpecSidePane />
-    case 'acceptance':
-      return <AcceptanceSidePane />
+      return <OpenSpecWorkspaceSidePane />
     case 'acceptance-records':
       return <AcceptanceRecordsSidePane />
     case 'settings':
@@ -217,6 +211,16 @@ export function App(): React.JSX.Element {
         usePacsStore.getState().applyProgress(progress)
       })
     )
+    unsubscribers.push(
+      mia.openspec.onChanged(() => {
+        void useReviewInboxStore.getState().refreshSummary()
+      })
+    )
+    void useReviewInboxStore.getState().refreshSummary()
+    if (useAppStore.getState().activeModule === 'acceptance') {
+      useReviewWorkspaceStore.getState().setActiveTab('acceptance')
+      useAppStore.getState().setActiveModule('openspec')
+    }
     unsubscribers.push(initUpdateStore())
     return () => {
       active = false
@@ -290,14 +294,7 @@ export function App(): React.JSX.Element {
             <LibraryModule />
           </section>
           <section className="module-host" data-module="openspec" hidden={activeModule !== 'openspec'}>
-            <OpenSpecModule />
-          </section>
-          <section
-            className="module-host"
-            data-module="acceptance"
-            hidden={activeModule !== 'acceptance'}
-          >
-            <AcceptanceModule />
+            <OpenSpecWorkspaceModule />
           </section>
           <section
             className="module-host"

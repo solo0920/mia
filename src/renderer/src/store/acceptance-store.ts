@@ -5,6 +5,7 @@ import type {
   OpenSpecAcceptanceOverview
 } from '../../../shared/types'
 import { getMia } from '../lib/mia'
+import { useReviewInboxStore } from './review-inbox-store'
 
 export interface AcceptanceState {
   overview: OpenSpecAcceptanceOverview | null
@@ -250,6 +251,7 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
         return { ok: false, message: res.error.message }
       }
       set({ actionBusy: false, overview: res.data.overview, actionError: null })
+      void useReviewInboxStore.getState().refreshSummary()
       return { ok: true }
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : '無法更新驗收項目狀態'
@@ -331,6 +333,7 @@ export const useAcceptanceStore = create<AcceptanceState>((set, get) => ({
         ...EMPTY_ITEM_STATE
       })
       await get().load(true)
+      void useReviewInboxStore.getState().refreshSummary()
       return { ok: true }
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : '歸檔失敗'

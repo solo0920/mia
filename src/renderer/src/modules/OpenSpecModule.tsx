@@ -10,6 +10,7 @@ import {
 } from '../lib/error-explanations'
 import { getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
+import { useReviewWorkspaceStore } from '../store/review-workspace-store'
 import {
   selectedChangeFromState,
   useOpenSpecStore
@@ -198,6 +199,7 @@ function OpenSpecApplyDialog({
 
 export function OpenSpecModule(): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
+  const activeTab = useReviewWorkspaceStore((s) => s.activeTab)
   const pushToast = useAppStore((s) => s.pushToast)
   const overview = useOpenSpecStore((s) => s.overview)
   const loading = useOpenSpecStore((s) => s.loading)
@@ -225,10 +227,10 @@ export function OpenSpecModule(): React.JSX.Element {
   const previousApplyStatus = useRef(applyState.status)
 
   useEffect(() => {
-    if (activeModule !== 'openspec') return
+    if (activeModule !== 'openspec' || activeTab !== 'spec') return
     void load(true)
     void refreshApplyState()
-  }, [activeModule, load, refreshApplyState])
+  }, [activeModule, activeTab, load, refreshApplyState])
 
   useEffect(() => {
     const mia = getMia()

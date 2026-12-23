@@ -3076,6 +3076,18 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
       })),
       onApplyStateChanged: vi.fn(() => () => {}),
       archive: vi.fn(async () => fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')),
+      reviewOverview: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          workspaceRoot: '/tmp/mia',
+          workspaceFound: true,
+          items: [],
+          counts: { pendingReview: 0, pendingAcceptance: 0, totalPending: 0 },
+          generatedAt: new Date().toISOString()
+        }
+      })),
+      readReviewReport: vi.fn(async () => fail('REVIEW_NOT_FOUND', '找不到審核報告')),
+      setReviewDecision: vi.fn(async () => fail('OPENSPEC_NOT_CONFIGURED', 'OpenSpec 未設定')),
       onChanged: vi.fn(() => () => {})
     },
     datasets: {

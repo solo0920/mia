@@ -503,8 +503,8 @@ async function renderAcceptance() {
   installMia(mia.api)
   render(<App />)
   await waitFor(() => expect(useAppStore.getState().hydrated).toBe(true))
-  const nav = screen.getByRole('navigation', { name: '模組導覽' })
-  fireEvent.click(within(nav).getByRole('button', { name: '驗收' }))
+  const aside = screen.getByRole('complementary', { name: '模組面板' })
+  fireEvent.click(within(aside).getByRole('tab', { name: '驗收' }))
   await waitFor(() => expect(screen.getByLabelText('驗收模組')).toBeInTheDocument())
   await screen.findByRole('heading', { level: 2, name: 'add-demo' })
 
@@ -536,15 +536,21 @@ afterEach(() => {
 })
 
 describe('acceptance (驗收) module', () => {
-  it('adds a 驗收 nav button, removes documents, and shows only acceptance items', async () => {
+  it('opens 驗收 as an OpenSpec workspace tab and shows only acceptance items', async () => {
     const { mia } = await renderAcceptance()
     const nav = screen.getByRole('navigation', { name: '模組導覽' })
-    expect(within(nav).getByRole('button', { name: '驗收' })).toHaveAttribute(
+    expect(within(nav).getByRole('button', { name: /OpenSpec/ })).toHaveAttribute(
       'aria-current',
       'page'
     )
+    expect(within(nav).queryByRole('button', { name: '驗收' })).not.toBeInTheDocument()
     const aside = screen.getByRole('complementary', { name: '模組面板' })
-    expect(within(aside).getByRole('heading', { name: '驗收' })).toBeInTheDocument()
+    expect(within(aside).getByRole('tab', { name: 'Spec' })).toBeInTheDocument()
+    expect(within(aside).getByRole('tab', { name: '審核' })).toBeInTheDocument()
+    expect(within(aside).getByRole('tab', { name: '驗收' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
     expect(within(aside).getByLabelText('選擇驗收 change')).toHaveValue(
       'openspec/changes/add-demo'
     )

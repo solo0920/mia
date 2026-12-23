@@ -1,9 +1,15 @@
 import { useEffect } from 'react'
 import { useAppStore } from '../store/app-store'
 import { useAcceptanceStore } from '../store/acceptance-store'
+import { useReviewWorkspaceStore } from '../store/review-workspace-store'
 
-export function AcceptanceAside(): React.JSX.Element {
+export function AcceptanceAsideContent({
+  embedded = false
+}: {
+  embedded?: boolean
+} = {}): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
+  const activeTab = useReviewWorkspaceStore((s) => s.activeTab)
   const overview = useAcceptanceStore((s) => s.overview)
   const loading = useAcceptanceStore((s) => s.loading)
   const error = useAcceptanceStore((s) => s.error)
@@ -14,9 +20,9 @@ export function AcceptanceAside(): React.JSX.Element {
   const selectAcceptanceItem = useAcceptanceStore((s) => s.selectAcceptanceItem)
 
   useEffect(() => {
-    if (activeModule !== 'acceptance') return
+    if (activeModule !== 'openspec' || activeTab !== 'acceptance') return
     void load(true)
-  }, [activeModule, load])
+  }, [activeModule, activeTab, load])
 
   const selectedChange =
     overview?.changes.find((change) => change.workspacePath === selectedChangePath) ??
@@ -24,9 +30,9 @@ export function AcceptanceAside(): React.JSX.Element {
     null
 
   return (
-    <div className="aside-inner openspec-aside acceptance-aside">
-      <div className="section-heading">
-        <h2 className="aside-title">驗收</h2>
+    <div className={embedded ? 'openspec-aside-pane acceptance-aside' : 'aside-inner openspec-aside acceptance-aside'}>
+      <div className={`section-heading${embedded ? ' openspec-pane-toolbar' : ''}`}>
+        {embedded ? null : <h2 className="aside-title">驗收</h2>}
         <button
           type="button"
           className="btn btn-small"
@@ -133,4 +139,8 @@ export function AcceptanceAside(): React.JSX.Element {
       ) : null}
     </div>
   )
+}
+
+export function AcceptanceAside(): React.JSX.Element {
+  return <AcceptanceAsideContent />
 }

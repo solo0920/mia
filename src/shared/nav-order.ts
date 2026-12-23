@@ -3,7 +3,6 @@ import type { ModuleId } from './types'
 /** Default left-to-right order of the module buttons in the nav rail. */
 export const DEFAULT_NAV_ORDER: ModuleId[] = [
   'openspec',
-  'acceptance',
   'acceptance-records',
   'home',
   'dicom',

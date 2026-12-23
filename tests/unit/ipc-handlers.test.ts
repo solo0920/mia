@@ -998,4 +998,85 @@ describe('EEG Analysis IPC handlers', () => {
     })
     expect(readSpy).toHaveBeenCalledWith({ change: 'add-alpha' })
   })
+
+  it('validates and forwards review inbox queries and decisions', async () => {
+    const { handlers, deps } = makeDeps()
+    const overview = {
+      workspaceRoot: '/tmp/mia',
+      workspaceFound: true,
+      items: [],
+      counts: { pendingReview: 0, pendingAcceptance: 0, totalPending: 0 },
+      generatedAt: '2026-12-23T00:00:00.000Z'
+    }
+    const report = {
+      id: 'a1-confound-check',
+      path: 'docs/a1-report.md',
+      title: 'A1 Report',
+      content: '# A1 Report',
+      hash: 'a'.repeat(64)
+    }
+    const overviewSpy = vi
+      .spyOn(deps.openspecService, 'reviewOverview')
+      .mockResolvedValue(overview)
+    const readSpy = vi
+      .spyOn(deps.openspecService, 'readReviewReport')
+      .mockResolvedValue(report)
+    const setSpy = vi
+      .spyOn(deps.openspecService, 'setReviewDecision')
+      .mockResolvedValue({ overview })
+
+    expect(await handlers[IPC.openspecReviewOverview]()).toEqual({ ok: true, data: overview })
+    expect(overviewSpy).toHaveBeenCalledTimes(1)
+
+    await expectFail(await handlers[IPC.openspecReadReviewReport](null))
+    await expectFail(await handlers[IPC.openspecReadReviewReport]({ id: '   ' }))
+    await expectFail(await handlers[IPC.openspecReadReviewReport]({ id: 'x'.repeat(97) }))
+    expect(readSpy).not.toHaveBeenCalled()
+    expect(await handlers[IPC.openspecReadReviewReport]({ id: ' a1-confound-check ' })).toEqual({
+      ok: true,
+      data: report
+    })
+    expect(readSpy).toHaveBeenCalledWith({ id: 'a1-confound-check' })
+
+    await expectFail(await handlers[IPC.openspecSetReviewDecision](null))
+    await expectFail(
+      await handlers[IPC.openspecSetReviewDecision]({
+        id: 'a1-confound-check',
+        contentHash: 'a'.repeat(64),
+        decision: 'maybe',
+        note: ''
+      })
+    )
+    await expectFail(
+      await handlers[IPC.openspecSetReviewDecision]({
+        id: 'a1-confound-check',
+        contentHash: 'a'.repeat(64),
+        decision: 'approved',
+        note: 'x'.repeat(2001)
+      })
+    )
+    await expectFail(
+      await handlers[IPC.openspecSetReviewDecision]({
+        id: 'a1-confound-check',
+        contentHash: '   ',
+        decision: 'approved',
+        note: ''
+      })
+    )
+    expect(setSpy).not.toHaveBeenCalled()
+    expect(
+      await handlers[IPC.openspecSetReviewDecision]({
+        id: ' a1-confound-check ',
+        contentHash: 'a'.repeat(64),
+        decision: 'deferred',
+        note: '待更多資料'
+      })
+    ).toEqual({ ok: true, data: { overview } })
+    expect(setSpy).toHaveBeenCalledWith({
+      id: 'a1-confound-check',
+      contentHash: 'a'.repeat(64),
+      decision: 'deferred',
+      note: '待更多資料'
+    })
+  })
 })

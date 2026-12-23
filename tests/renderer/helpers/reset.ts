@@ -14,6 +14,8 @@ import { resetLibraryStoreForTests } from '../../../src/renderer/src/store/libra
 import { resetOpenSpecStoreForTests } from '../../../src/renderer/src/store/openspec-store'
 import { resetPacsStoreForTests } from '../../../src/renderer/src/store/pacs-store'
 import { resetPyTorchStoreForTests } from '../../../src/renderer/src/store/pytorch-store'
+import { resetReviewInboxStoreForTests } from '../../../src/renderer/src/store/review-inbox-store'
+import { resetReviewWorkspaceStoreForTests } from '../../../src/renderer/src/store/review-workspace-store'
 import { resetSettingsFormForTests } from '../../../src/renderer/src/store/settings-form-store'
 import { resetUpdateStoreForTests } from '../../../src/renderer/src/store/update-store'
 import { resetStreamStoreForTests } from '../../../src/renderer/src/store/stream-store'
@@ -27,6 +29,8 @@ export function resetAllStores(): void {
   resetDownloadsStoreForTests()
   resetLibraryStoreForTests()
   resetOpenSpecStoreForTests()
+  resetReviewInboxStoreForTests()
+  resetReviewWorkspaceStoreForTests()
   resetEngineStoreForTests()
   resetSettingsFormForTests()
   resetBackendFormForTests()

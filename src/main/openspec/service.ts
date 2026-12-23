@@ -21,6 +21,14 @@ import {
   createApplyTraceRecorder,
   parseOpenCodeEventLine
 } from './apply-trace'
+import {
+  MAX_REVIEW_DECISION_NOTE,
+  ReviewDecisionStore,
+  isReviewDecision,
+  readReviewReportContent,
+  scanReviewSidecars,
+  type ScannedReviewItem
+} from './reviews'
 import type {
   OpenSpecAcceptanceChange,
   OpenSpecAcceptanceDocument,
@@ -48,6 +56,12 @@ import type {
   OpenSpecDocumentKind,
   OpenSpecOverview,
   OpenSpecReadAcceptanceRecordInput,
+  OpenSpecReviewCounts,
+  OpenSpecReviewHistoryEntry,
+  OpenSpecReviewItem,
+  OpenSpecReviewOverview,
+  OpenSpecReviewReport,
+  OpenSpecReviewReportRequest,
   OpenSpecSetAcceptanceItemInput,
   OpenSpecSetAcceptanceItemNoteInput,
   OpenSpecSetAcceptanceItemNoteResult,
@@ -55,6 +69,8 @@ import type {
   OpenSpecSetAllTasksInput,
   OpenSpecSetDocumentAcceptanceInput,
   OpenSpecSetDocumentAcceptanceResult,
+  OpenSpecSetReviewDecisionInput,
+  OpenSpecSetReviewDecisionResult,
   OpenSpecSpecDeltaInfo,
   OpenSpecTask,
   OpenSpecTaskToggleInput,
@@ -1225,6 +1241,7 @@ export class OpenspecService {
   readonly root: string | null
   private readonly acceptancePath: string | null
   private readonly applyStatePath: string | null
+  private readonly reviewDecisions: ReviewDecisionStore
   private acceptanceLoaded = false
   private acceptanceByWorkspace = new Map<string, Map<string, AcceptanceRecord>>()
   private acceptanceNotesByWorkspace = new Map<string, Map<string, AcceptanceNoteRecord>>()
@@ -1247,10 +1264,22 @@ export class OpenspecService {
   private lastApplyCheckFingerprint: string | null = null
   private disposed = false
 
-  constructor(root: string | null, acceptancePath?: string | null, applyStatePath?: string | null) {
+  constructor(
+    root: string | null,
+    acceptancePath?: string | null,
+    applyStatePath?: string | null,
+    reviewStatePath?: string | null
+  ) {
     this.root = root ? path.resolve(root) : null
     this.acceptancePath = acceptancePath ? path.resolve(acceptancePath) : null
     this.applyStatePath = applyStatePath ? path.resolve(applyStatePath) : null
+    this.reviewDecisions = new ReviewDecisionStore(
+      reviewStatePath
+        ? path.resolve(reviewStatePath)
+        : this.acceptancePath
+          ? path.join(path.dirname(this.acceptancePath), 'mia-openspec-reviews.json')
+          : null
+    )
     this.loadPersistedApplyState()
   }
 
@@ -2328,6 +2357,164 @@ export class OpenspecService {
       archiveBlocked: archiveBlockers.length > 0,
       archiveBlockers
     }
+  }
+
+  async reviewOverview(): Promise<OpenSpecReviewOverview> {
+    const generatedAt = new Date().toISOString()
+    const rootReal = this.root ? await realpath(this.root).catch(() => null) : null
+    const items: OpenSpecReviewItem[] = []
+    if (!rootReal) {
+      return {
+        workspaceRoot: this.root,
+        workspaceFound: false,
+        items: [],
+        counts: { pendingReview: 0, pendingAcceptance: 0, totalPending: 0 },
+        generatedAt
+      }
+    }
+    const scanned = await scanReviewSidecars(rootReal)
+    for (const entry of scanned) {
+      const history = await this.reviewDecisions.historyFor(rootReal, entry.id)
+      const latest =
+        entry.contentHash !== null
+          ? history.find((record) => record.contentHash === entry.contentHash) ?? null
+          : null
+      const status =
+        entry.error || !entry.contentHash
+          ? 'invalid'
+          : latest
+            ? latest.decision
+            : 'pending'
+      items.push({
+        id: entry.id,
+        kind: entry.kind,
+        title: entry.title,
+        summary: entry.summary,
+        risk: entry.risk,
+        requiresDecision: entry.requiresDecision,
+        status,
+        reportPath: entry.reportPath,
+        reportName: entry.reportName,
+        contentHash: entry.contentHash,
+        sidecarPath: entry.sidecarPath,
+        branch: entry.branch,
+        commit: entry.commit,
+        worktree: entry.worktree,
+        decisionNote: latest?.note ?? null,
+        decidedAt: latest?.decidedAt ?? null,
+        history,
+        ...(entry.error ? { error: entry.error } : {})
+      })
+    }
+    items.sort((a, b) => {
+      const aPending = a.status === 'pending' && a.requiresDecision ? 0 : 1
+      const bPending = b.status === 'pending' && b.requiresDecision ? 0 : 1
+      if (aPending !== bPending) return aPending - bPending
+      return a.id.localeCompare(b.id, 'en')
+    })
+    let pendingAcceptance = 0
+    try {
+      const acceptance = await this.acceptanceOverview()
+      for (const change of acceptance.changes) {
+        pendingAcceptance +=
+          change.totalItems > 0
+            ? Math.max(0, change.totalItems - change.acceptedItems)
+            : Math.max(0, change.totalDocuments - change.acceptedCount)
+      }
+    } catch {
+      /* acceptance overview failures must not hide review items */
+    }
+    const pendingReview = items.filter(
+      (item) => item.requiresDecision && item.status === 'pending'
+    ).length
+    const counts: OpenSpecReviewCounts = {
+      pendingReview,
+      pendingAcceptance,
+      totalPending: pendingReview + pendingAcceptance
+    }
+    return {
+      workspaceRoot: rootReal,
+      workspaceFound: true,
+      items,
+      counts,
+      generatedAt
+    }
+  }
+
+  private async findReviewItem(rootReal: string, id: string): Promise<ScannedReviewItem> {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(id)) {
+      throw new OpenSpecError('無效的審核項目 id', 'INVALID_REVIEW_ID')
+    }
+    const scanned = await scanReviewSidecars(rootReal)
+    const item = scanned.find((entry) => entry.id === id)
+    if (!item) throw new OpenSpecError(`找不到審核項目：${id}`, 'REVIEW_NOT_FOUND')
+    return item
+  }
+
+  async readReviewReport(input: OpenSpecReviewReportRequest): Promise<OpenSpecReviewReport> {
+    if (!isRecord(input) || typeof input.id !== 'string') {
+      throw new OpenSpecError('無效的審核報告查詢參數', 'VALIDATION_ERROR')
+    }
+    const rootReal = this.root ? await realpath(this.root).catch(() => null) : null
+    if (!rootReal) throw new OpenSpecError('OpenSpec 工作區不存在', 'NO_WORKSPACE')
+    const item = await this.findReviewItem(rootReal, input.id)
+    if (item.error) throw new OpenSpecError(item.error, 'REVIEW_REPORT_INVALID')
+    let content: string
+    let hash: string
+    try {
+      const report = await readReviewReportContent(rootReal, item)
+      content = report.content
+      hash = report.hash
+    } catch (error) {
+      throw new OpenSpecError(
+        error instanceof Error ? error.message : '無法讀取審核報告',
+        'REVIEW_REPORT_INVALID'
+      )
+    }
+    return {
+      id: item.id,
+      path: item.reportPath,
+      title: item.title,
+      content,
+      hash
+    }
+  }
+
+  async setReviewDecision(
+    input: OpenSpecSetReviewDecisionInput
+  ): Promise<OpenSpecSetReviewDecisionResult> {
+    if (
+      !isRecord(input) ||
+      typeof input.id !== 'string' ||
+      typeof input.contentHash !== 'string' ||
+      !isReviewDecision(input.decision) ||
+      typeof input.note !== 'string'
+    ) {
+      throw new OpenSpecError('無效的審核決策參數', 'VALIDATION_ERROR')
+    }
+    if (input.note.length > MAX_REVIEW_DECISION_NOTE) {
+      throw new OpenSpecError(
+        `審核註記過長（最多 ${MAX_REVIEW_DECISION_NOTE} 字元）`,
+        'VALIDATION_ERROR'
+      )
+    }
+    const rootReal = this.root ? await realpath(this.root).catch(() => null) : null
+    if (!rootReal) throw new OpenSpecError('OpenSpec 工作區不存在', 'NO_WORKSPACE')
+    const item = await this.findReviewItem(rootReal, input.id)
+    if (item.error || !item.contentHash) {
+      throw new OpenSpecError(item.error ?? '審核報告無效，無法決定', 'REVIEW_REPORT_INVALID')
+    }
+    if (item.contentHash !== input.contentHash) {
+      throw new OpenSpecError('審核內容已變更，請重新載入後再決定', 'REVIEW_CONTENT_CHANGED')
+    }
+    const entry: OpenSpecReviewHistoryEntry = {
+      decision: input.decision,
+      note: input.note.trim(),
+      decidedAt: new Date().toISOString(),
+      contentHash: input.contentHash
+    }
+    await this.reviewDecisions.record(rootReal, item.id, entry)
+    return { overview: await this.reviewOverview() }
   }
 
   async acceptanceOverview(): Promise<OpenSpecAcceptanceOverview> {

@@ -137,7 +137,11 @@ function CollapsibleSection({
   )
 }
 
-export function OpenSpecAside(): React.JSX.Element {
+export function OpenSpecAsideContent({
+  embedded = false
+}: {
+  embedded?: boolean
+} = {}): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
   const overview = useOpenSpecStore((s) => s.overview)
   const loading = useOpenSpecStore((s) => s.loading)
@@ -153,9 +157,9 @@ export function OpenSpecAside(): React.JSX.Element {
   }, [activeModule, load])
 
   return (
-    <div className="aside-inner openspec-aside">
-      <div className="section-heading">
-        <h2 className="aside-title">OpenSpec</h2>
+    <div className={embedded ? 'openspec-aside-pane' : 'aside-inner openspec-aside'}>
+      <div className={`section-heading${embedded ? ' openspec-pane-toolbar' : ''}`}>
+        {embedded ? null : <h2 className="aside-title">OpenSpec</h2>}
         <button
           type="button"
           className="btn btn-small"
@@ -243,4 +247,8 @@ export function OpenSpecAside(): React.JSX.Element {
       ) : null}
     </div>
   )
+}
+
+export function OpenSpecAside(): React.JSX.Element {
+  return <OpenSpecAsideContent />
 }

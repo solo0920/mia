@@ -11,6 +11,7 @@ import { useAppStore } from '../store/app-store'
 import { useDicomStore } from '../store/dicom-store'
 import { openEegForViewing } from '../store/eeg-workbench-store'
 import { useLayoutStore } from '../store/layout-store'
+import { useReviewWorkspaceStore } from '../store/review-workspace-store'
 import { useUpdateStore } from '../store/update-store'
 
 export function GlobalSearch(): React.JSX.Element {
@@ -58,6 +59,9 @@ export function GlobalSearch(): React.JSX.Element {
     const app = useAppStore.getState()
     const action = entry.action
     if (action.type === 'navigate') {
+      if (action.moduleId === 'openspec' && action.openspecTab) {
+        useReviewWorkspaceStore.getState().setActiveTab(action.openspecTab)
+      }
       app.setActiveModule(action.moduleId)
     } else if (action.type === 'settings') {
       app.setSettingsCategory(action.category)

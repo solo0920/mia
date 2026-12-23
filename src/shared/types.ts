@@ -1040,6 +1040,78 @@ export interface OpenSpecReadAcceptanceRecordInput {
   change: string
 }
 
+export type OpenSpecReviewKind = 'report' | 'spec'
+export type OpenSpecReviewRisk = 'none' | 'info' | 'warning' | 'high'
+export type OpenSpecReviewDecision = 'approved' | 'changes_requested' | 'deferred'
+export type OpenSpecReviewStatus = 'pending' | OpenSpecReviewDecision | 'invalid'
+
+export interface OpenSpecReviewHistoryEntry {
+  decision: OpenSpecReviewDecision
+  note: string
+  decidedAt: string
+  contentHash: string
+}
+
+export interface OpenSpecReviewItem {
+  id: string
+  kind: OpenSpecReviewKind
+  title: string
+  summary: string
+  risk: OpenSpecReviewRisk
+  requiresDecision: boolean
+  status: OpenSpecReviewStatus
+  /** Workspace-relative POSIX path to the report document. */
+  reportPath: string
+  reportName: string
+  contentHash: string | null
+  /** Workspace-relative POSIX path to the review sidecar. */
+  sidecarPath: string
+  branch: string | null
+  commit: string | null
+  worktree: string | null
+  decisionNote: string | null
+  decidedAt: string | null
+  history: OpenSpecReviewHistoryEntry[]
+  error?: string
+}
+
+export interface OpenSpecReviewCounts {
+  pendingReview: number
+  pendingAcceptance: number
+  totalPending: number
+}
+
+export interface OpenSpecReviewOverview {
+  workspaceRoot: string | null
+  workspaceFound: boolean
+  items: OpenSpecReviewItem[]
+  counts: OpenSpecReviewCounts
+  generatedAt: string
+}
+
+export interface OpenSpecReviewReportRequest {
+  id: string
+}
+
+export interface OpenSpecReviewReport {
+  id: string
+  path: string
+  title: string
+  content: string
+  hash: string
+}
+
+export interface OpenSpecSetReviewDecisionInput {
+  id: string
+  contentHash: string
+  decision: OpenSpecReviewDecision
+  note: string
+}
+
+export interface OpenSpecSetReviewDecisionResult {
+  overview: OpenSpecReviewOverview
+}
+
 // ---------------------------------------------------------------------------
 // Dataset governance (backend gate client)
 // ---------------------------------------------------------------------------
@@ -3627,6 +3699,11 @@ export interface MiaApi {
     readAcceptanceRecord(
       input: OpenSpecReadAcceptanceRecordInput
     ): Promise<Result<OpenSpecAcceptanceRecordDetail>>
+    reviewOverview(): Promise<Result<OpenSpecReviewOverview>>
+    readReviewReport(input: OpenSpecReviewReportRequest): Promise<Result<OpenSpecReviewReport>>
+    setReviewDecision(
+      input: OpenSpecSetReviewDecisionInput
+    ): Promise<Result<OpenSpecSetReviewDecisionResult>>
     readDocument(path: string): Promise<Result<OpenSpecDocument>>
     readAcceptanceItem(
       input: OpenSpecAcceptanceItemRequest

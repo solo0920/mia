@@ -181,6 +181,9 @@ export const IPC = {
   openspecGetApplyState: 'openspec:get-apply-state',
   openspecApplyStateChanged: 'openspec:apply-state-changed',
   openspecArchive: 'openspec:archive',
+  openspecReviewOverview: 'openspec:review-overview',
+  openspecReadReviewReport: 'openspec:read-review-report',
+  openspecSetReviewDecision: 'openspec:set-review-decision',
   openspecChanged: 'openspec:changed',
 
   clipboardWriteText: 'clipboard:write-text'
@@ -348,6 +351,9 @@ export const INVOKE_CHANNELS: readonly string[] = Object.freeze([
   IPC.openspecCancelApply,
   IPC.openspecGetApplyState,
   IPC.openspecArchive,
+  IPC.openspecReviewOverview,
+  IPC.openspecReadReviewReport,
+  IPC.openspecSetReviewDecision,
   IPC.clipboardWriteText
 ])
 

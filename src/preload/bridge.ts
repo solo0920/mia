@@ -129,6 +129,11 @@ import type {
   OpenSpecDocument,
   OpenSpecOverview,
   OpenSpecReadAcceptanceRecordInput,
+  OpenSpecReviewOverview,
+  OpenSpecReviewReport,
+  OpenSpecReviewReportRequest,
+  OpenSpecSetReviewDecisionInput,
+  OpenSpecSetReviewDecisionResult,
   OpenSpecSetAcceptanceItemInput,
   OpenSpecSetAcceptanceItemNoteInput,
   OpenSpecSetAcceptanceItemNoteResult,
@@ -540,6 +545,11 @@ export function createMiaBridge(deps: BridgeDeps): MiaApi {
       onApplyStateChanged: (callback: (state: OpenSpecApplyState) => void) =>
         subscribe<OpenSpecApplyState>(IPC.openspecApplyStateChanged, callback),
       archive: (change: string) => invoke<OpenSpecArchiveResult>(IPC.openspecArchive, change),
+      reviewOverview: () => invoke<OpenSpecReviewOverview>(IPC.openspecReviewOverview),
+      readReviewReport: (input: OpenSpecReviewReportRequest) =>
+        invoke<OpenSpecReviewReport>(IPC.openspecReadReviewReport, input),
+      setReviewDecision: (input: OpenSpecSetReviewDecisionInput) =>
+        invoke<OpenSpecSetReviewDecisionResult>(IPC.openspecSetReviewDecision, input),
       setDocumentAcceptance: (input: OpenSpecSetDocumentAcceptanceInput) =>
         invoke<OpenSpecSetDocumentAcceptanceResult>(IPC.openspecSetDocumentAcceptance, input),
       setAcceptanceItem: (input: OpenSpecSetAcceptanceItemInput) =>

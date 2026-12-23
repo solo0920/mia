@@ -3,6 +3,7 @@ import type { ModuleId } from '../../../shared/types'
 import { moveNavModule, normalizeNavOrder, type NavDropPosition } from '../../../shared/nav-order'
 import { useAccountStore } from '../store/account-store'
 import { useAppStore } from '../store/app-store'
+import { useReviewInboxStore } from '../store/review-inbox-store'
 
 export const NAV_TOOLTIP_DELAY_MS = 100
 
@@ -17,11 +18,6 @@ export const NAV_MODULES: NavModule[] = [
     id: 'openspec',
     label: 'OpenSpec',
     description: 'OpenSpec：審核 changes、檢視提案／設計／任務／規格文件並一鍵歸檔'
-  },
-  {
-    id: 'acceptance',
-    label: '驗收',
-    description: '驗收：逐份審閱人工驗收文件、標記驗收通過並一鍵歸檔'
   },
   {
     id: 'acceptance-records',
@@ -183,6 +179,7 @@ function NavButton({
   dropPosition,
   ariaHasPopup,
   itemClassName,
+  badgeCount,
   onSelect,
   onTooltipOpen,
   onTooltipClose,
@@ -203,6 +200,7 @@ function NavButton({
   dropPosition: NavDropPosition | null
   ariaHasPopup?: 'dialog'
   itemClassName?: string
+  badgeCount?: number
   onSelect: () => void
   onTooltipOpen: (id: string) => void
   onTooltipClose: (id: string) => void
@@ -297,6 +295,11 @@ function NavButton({
         }}
       >
         {icon}
+        {badgeCount && badgeCount > 0 ? (
+          <span className="nav-badge" aria-hidden="true">
+            {badgeCount > 99 ? '99+' : badgeCount}
+          </span>
+        ) : null}
         <span className="nav-label">{label}</span>
       </button>
       {tooltipOpen ? (
@@ -332,6 +335,8 @@ export function NavRail(): React.JSX.Element {
   const setActiveModule = useAppStore((s) => s.setActiveModule)
   const navOrder = useAppStore((s) => s.navOrder)
   const setNavOrder = useAppStore((s) => s.setNavOrder)
+  const pendingCounts = useReviewInboxStore((s) => s.overview?.counts ?? null)
+  const pendingTotal = pendingCounts?.totalPending ?? 0
   const account = useAccountStore((s) => s.account)
   const openAccountDialog = useAccountStore((s) => s.openDialog)
   const [openTooltipId, setOpenTooltipId] = useState<string | null>(null)
@@ -420,28 +425,38 @@ export function NavRail(): React.JSX.Element {
   return (
     <nav className="nav-rail" aria-label="模組導覽">
       <div className="nav-items">
-        {orderedModules.map((module) => (
-          <NavButton
-            key={module.id}
-            buttonId={module.id}
-            label={module.label}
-            ariaLabel={module.label}
-            description={module.description}
-            icon={<ModuleIcon id={module.id} />}
-            active={activeModule === module.id}
-            tooltipOpen={openTooltipId === module.id}
-            draggable
-            dragging={draggingId === module.id}
-            dropPosition={dropTarget?.id === module.id ? dropTarget.position : null}
-            onSelect={() => select(module.id)}
-            onTooltipOpen={openTooltip}
-            onTooltipClose={closeTooltip}
-            onDragStart={(e) => startDrag(module.id, e)}
-            onDragEnd={endDrag}
-            onDragOver={(e) => dragOverItem(module.id, e)}
-            onDrop={(e) => dropOnItem(module.id, e)}
-          />
-        ))}
+        {orderedModules.map((module) => {
+          const badgeCount = module.id === 'openspec' ? pendingTotal : 0
+          const ariaLabel =
+            badgeCount > 0 ? `${module.label}，${badgeCount} 項待處理` : module.label
+          const description =
+            badgeCount > 0 && pendingCounts
+              ? `${module.description} · 待處理 ${badgeCount}（審核 ${pendingCounts.pendingReview}、驗收 ${pendingCounts.pendingAcceptance}）`
+              : module.description
+          return (
+            <NavButton
+              key={module.id}
+              buttonId={module.id}
+              label={module.label}
+              ariaLabel={ariaLabel}
+              description={description}
+              icon={<ModuleIcon id={module.id} />}
+              active={activeModule === module.id}
+              tooltipOpen={openTooltipId === module.id}
+              draggable
+              dragging={draggingId === module.id}
+              dropPosition={dropTarget?.id === module.id ? dropTarget.position : null}
+              badgeCount={badgeCount}
+              onSelect={() => select(module.id)}
+              onTooltipOpen={openTooltip}
+              onTooltipClose={closeTooltip}
+              onDragStart={(e) => startDrag(module.id, e)}
+              onDragEnd={endDrag}
+              onDragOver={(e) => dragOverItem(module.id, e)}
+              onDrop={(e) => dropOnItem(module.id, e)}
+            />
+          )
+        })}
       </div>
       <div className="nav-bottom">
         <div className="nav-bottom-divider" aria-hidden="true" />

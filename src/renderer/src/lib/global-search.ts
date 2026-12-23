@@ -14,7 +14,7 @@ export type SearchCommand =
   | 'show-about'
 
 export type SearchAction =
-  | { type: 'navigate'; moduleId: ModuleId }
+  | { type: 'navigate'; moduleId: ModuleId; openspecTab?: 'spec' | 'review' | 'acceptance' }
   | { type: 'settings'; category: SettingsCategory }
   | { type: 'command'; command: SearchCommand }
   | { type: 'open-doc'; path: string }
@@ -107,17 +107,17 @@ export const STATIC_SEARCH_ENTRIES: SearchEntry[] = [
     id: 'page-openspec',
     kind: 'page',
     title: 'OpenSpec 審核',
-    subtitle: '審核 OpenSpec changes、檢視提案／設計／任務／規格文件並一鍵歸檔',
-    keywords: ['openspec', 'spec', 'change', 'archive', '規格', '歸檔', '審核'],
+    subtitle: 'Spec 文件、審核收件匣與人工驗收（同一工作台分頁切換）',
+    keywords: ['openspec', 'spec', 'change', 'archive', '規格', '歸檔', '審核', '驗收'],
     action: { type: 'navigate', moduleId: 'openspec' }
   },
   {
     id: 'page-acceptance',
     kind: 'page',
-    title: '驗收',
+    title: '人工驗收',
     subtitle: '逐份審閱人工驗收文件、標記驗收通過並一鍵歸檔',
     keywords: ['acceptance', 'accept', '驗收', '人工驗收', '歸檔', 'openspec'],
-    action: { type: 'navigate', moduleId: 'acceptance' }
+    action: { type: 'navigate', moduleId: 'openspec', openspecTab: 'acceptance' }
   },
   {
     id: 'page-acceptance-records',

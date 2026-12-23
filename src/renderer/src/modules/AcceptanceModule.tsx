@@ -5,9 +5,11 @@ import { getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
 import { useAcceptanceStore } from '../store/acceptance-store'
 import { useOpenSpecStore } from '../store/openspec-store'
+import { useReviewWorkspaceStore } from '../store/review-workspace-store'
 
 export function AcceptanceModule(): React.JSX.Element {
   const activeModule = useAppStore((s) => s.activeModule)
+  const activeTab = useReviewWorkspaceStore((s) => s.activeTab)
   const pushToast = useAppStore((s) => s.pushToast)
   const overview = useAcceptanceStore((s) => s.overview)
   const loading = useAcceptanceStore((s) => s.loading)
@@ -26,7 +28,7 @@ export function AcceptanceModule(): React.JSX.Element {
   const [archiving, setArchiving] = useState(false)
 
   useEffect(() => {
-    if (activeModule !== 'acceptance') return
+    if (activeModule !== 'openspec' || activeTab !== 'acceptance') return
     void load(true)
     const mia = getMia()
     if (!mia) return
@@ -34,7 +36,7 @@ export function AcceptanceModule(): React.JSX.Element {
       void refreshFromExternalChange()
     })
     return offChanged
-  }, [activeModule, load, refreshFromExternalChange])
+  }, [activeModule, activeTab, load, refreshFromExternalChange])
 
   const selectedChange =
     overview?.changes.find((change) => change.workspacePath === selectedChangePath) ??
@@ -46,7 +48,7 @@ export function AcceptanceModule(): React.JSX.Element {
       : null
 
   useEffect(() => {
-    if (activeModule !== 'acceptance' || !shortcutItem) return
+    if (activeModule !== 'openspec' || activeTab !== 'acceptance' || !shortcutItem) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.defaultPrevented ||
@@ -71,7 +73,7 @@ export function AcceptanceModule(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeModule, shortcutItem])
+  }, [activeModule, activeTab, shortcutItem])
 
   if (!overview) {
     if (error) {
@@ -136,6 +138,7 @@ export function AcceptanceModule(): React.JSX.Element {
       await openSpec.load(true)
       await openSpec.selectChange(workspacePath)
     } finally {
+      useReviewWorkspaceStore.getState().setActiveTab('spec')
       useAppStore.getState().setActiveModule('openspec')
     }
   }

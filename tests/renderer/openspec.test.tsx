@@ -322,7 +322,7 @@ function completedApplyState(name: string): OpenSpecApplyState {
 async function renderOpenspec() {
   const mia = createMockMia()
   let overview = makeOverview()
-  let changeCallback: ((event: { changedAt: string }) => void) | null = null
+  const changeCallbacks = new Set<(event: { changedAt: string }) => void>()
   let applyCallback: ((state: OpenSpecApplyState) => void) | null = null
   const overviewMock = vi.fn(async () => ({ ok: true as const, data: overview }))
   mia.api.openspec.overview = overviewMock
@@ -376,9 +376,9 @@ async function renderOpenspec() {
     return { ok: true as const, data: state }
   })
   mia.api.openspec.onChanged = vi.fn((callback: (event: { changedAt: string }) => void) => {
-    changeCallback = callback
+    changeCallbacks.add(callback)
     return () => {
-      changeCallback = null
+      changeCallbacks.delete(callback)
     }
   })
   mia.api.openspec.readDocument = vi.fn(async (filePath: string) => ({
@@ -455,7 +455,9 @@ async function renderOpenspec() {
       overview = next
     },
     emitChanged: () => {
-      changeCallback?.({ changedAt: '2026-12-20T08:00:00.000Z' })
+      for (const callback of [...changeCallbacks]) {
+        callback({ changedAt: '2026-12-20T08:00:00.000Z' })
+      }
     },
     emitApplyState: (state: OpenSpecApplyState) => {
       applyCallback?.(state)

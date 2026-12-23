@@ -626,6 +626,46 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       if (errors.length > 0) return validationFail(errors)
       return ok(await deps.openspecService.archive(change))
     }),
+    [IPC.openspecReviewOverview]: safe(async () =>
+      ok(await deps.openspecService.reviewOverview())
+    ),
+    [IPC.openspecReadReviewReport]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '審核報告查詢參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const id = readString(rawInput.id, 'id', '審核項目 id', errors, { maxLength: 96 })
+      if (errors.length > 0) return validationFail(errors)
+      return ok(await deps.openspecService.readReviewReport({ id }))
+    }),
+    [IPC.openspecSetReviewDecision]: safe(async (rawInput) => {
+      if (!isRecord(rawInput)) {
+        return validationFail([{ field: '', message: '審核決策參數必須是物件' }])
+      }
+      const errors: FieldError[] = []
+      const id = readString(rawInput.id, 'id', '審核項目 id', errors, { maxLength: 96 })
+      const contentHash = readString(rawInput.contentHash, 'contentHash', 'contentHash', errors, {
+        maxLength: 128
+      })
+      const decision = rawInput.decision
+      if (decision !== 'approved' && decision !== 'changes_requested' && decision !== 'deferred') {
+        errors.push({ field: 'decision', message: 'decision 必須是 approved、changes_requested 或 deferred' })
+      }
+      if (typeof rawInput.note !== 'string') {
+        errors.push({ field: 'note', message: 'note 必須是字串' })
+      } else if (rawInput.note.length > 2000) {
+        errors.push({ field: 'note', message: '註記過長（最多 2000 字元）' })
+      }
+      if (errors.length > 0) return validationFail(errors)
+      return ok(
+        await deps.openspecService.setReviewDecision({
+          id,
+          contentHash,
+          decision: decision as 'approved' | 'changes_requested' | 'deferred',
+          note: rawInput.note as string
+        })
+      )
+    }),
 
     // -- Settings -----------------------------------------------------------
     [IPC.settingsGet]: safe(() => ok(snapshot())),

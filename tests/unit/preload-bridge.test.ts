@@ -92,6 +92,9 @@ describe('createMiaBridge', () => {
         'getApplyState',
         'onApplyStateChanged',
         'archive',
+        'reviewOverview',
+        'readReviewReport',
+        'setReviewDecision',
         'setDocumentAcceptance',
         'setAcceptanceItem',
         'onChanged'
@@ -214,6 +217,27 @@ describe('createMiaBridge', () => {
     expect(calls[calls.length - 1]).toEqual({
       channel: IPC.openspecPreflightApply,
       args: ['add-demo']
+    })
+    await api.openspec.reviewOverview()
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecReviewOverview,
+      args: []
+    })
+    await api.openspec.readReviewReport({ id: 'a1-confound-check' })
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecReadReviewReport,
+      args: [{ id: 'a1-confound-check' }]
+    })
+    const reviewDecisionInput = {
+      id: 'a1-confound-check',
+      contentHash: 'a'.repeat(64),
+      decision: 'approved' as const,
+      note: '已確認風險揭露'
+    }
+    await api.openspec.setReviewDecision(reviewDecisionInput)
+    expect(calls[calls.length - 1]).toEqual({
+      channel: IPC.openspecSetReviewDecision,
+      args: [reviewDecisionInput]
     })
     const acceptanceInput = {
       change: 'add-demo',

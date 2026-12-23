@@ -6,6 +6,7 @@ import { App } from '../../src/renderer/src/App'
 import { buildSearchEntries, fuzzyScore, searchEntries } from '../../src/renderer/src/lib/global-search'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useLayoutStore } from '../../src/renderer/src/store/layout-store'
+import { useReviewWorkspaceStore } from '../../src/renderer/src/store/review-workspace-store'
 import {
   createMockMia,
   installCanvasMock,
@@ -96,6 +97,20 @@ describe('global fuzzy search', () => {
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /DICOM 影像檢視/ }))
     expect(useAppStore.getState().activeModule).toBe('dicom')
+  })
+
+  it('opens the acceptance tab of the OpenSpec workspace from search', async () => {
+    await renderHydrated()
+    const input = searchInput()
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '人工驗收' } })
+    const option = screen
+      .getAllByRole('option')
+      .find((candidate) => candidate.textContent?.includes('逐份審閱人工驗收文件'))
+    expect(option).toBeDefined()
+    fireEvent.click(option as HTMLElement)
+    expect(useAppStore.getState().activeModule).toBe('openspec')
+    expect(useReviewWorkspaceStore.getState().activeTab).toBe('acceptance')
   })
 
   it('executes actions and opens project documents', async () => {

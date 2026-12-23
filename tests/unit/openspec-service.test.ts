@@ -263,6 +263,136 @@ describe('OpenspecService', () => {
     await expect(service.archive('../evil')).rejects.toBeInstanceOf(OpenSpecError)
   })
 
+  it('lists review sidecars, verifies hashes, persists decisions and invalidates changed reports', async () => {
+    const reviewDir = path.join(workspace, 'openspec/reviews/a1-confound')
+    await mkdir(reviewDir, { recursive: true })
+    await mkdir(path.join(workspace, 'docs'), { recursive: true })
+    const reportPath = path.join(workspace, 'docs/a1-report.md')
+    await writeFile(reportPath, '# A1 Report\n\nFrontal warning triggered.\n')
+    const specReviewDir = path.join(reviewDir, 'spec')
+    await mkdir(specReviewDir, { recursive: true })
+    await writeFile(
+      path.join(specReviewDir, 'review.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'spec-add-alpha',
+        kind: 'spec',
+        title: 'add-alpha 規格變更',
+        report: 'openspec/changes/add-alpha/specs/dataset-governance/spec.md',
+        requiresDecision: false
+      })
+    )
+    await writeFile(
+      path.join(reviewDir, 'review.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'a1-confound-check',
+        kind: 'report',
+        title: 'A1 Pre-Registered Confound Check',
+        summary: 'Frontal-only EEGNet above chance',
+        risk: 'warning',
+        report: 'docs/a1-report.md',
+        branch: 'a1-eeg-confound-checks',
+        commit: 'fbd7517'
+      })
+    )
+    const acceptancePath = path.join(temp, 'acceptance.json')
+    const applyStatePath = path.join(temp, 'apply-state.json')
+    const reviewPath = path.join(temp, 'review-decisions.json')
+    const service = new OpenspecService(workspace, acceptancePath, applyStatePath, reviewPath)
+    const overview = await service.reviewOverview()
+    expect(overview.workspaceFound).toBe(true)
+    const specItem = overview.items.find((entry) => entry.id === 'spec-add-alpha')
+    expect(specItem).toMatchObject({
+      kind: 'spec',
+      requiresDecision: false,
+      status: 'pending',
+      reportPath: 'openspec/changes/add-alpha/specs/dataset-governance/spec.md'
+    })
+    expect(specItem?.contentHash).toMatch(/^[0-9a-f]{64}$/)
+    const item = overview.items.find((entry) => entry.id === 'a1-confound-check')
+    expect(item).toMatchObject({
+      id: 'a1-confound-check',
+      kind: 'report',
+      title: 'A1 Pre-Registered Confound Check',
+      risk: 'warning',
+      status: 'pending',
+      reportPath: 'docs/a1-report.md',
+      branch: 'a1-eeg-confound-checks',
+      commit: 'fbd7517'
+    })
+    expect(item?.contentHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(overview.counts.pendingReview).toBe(1)
+    // requiresDecision=false items remain reviewable but do not inflate pending review count.
+    expect(overview.counts.totalPending).toBe(overview.counts.pendingReview + overview.counts.pendingAcceptance)
+
+    const report = await service.readReviewReport({ id: 'a1-confound-check' })
+    expect(report.content).toContain('Frontal warning triggered')
+    expect(report.path).toBe('docs/a1-report.md')
+
+    await expect(
+      service.setReviewDecision({
+        id: 'a1-confound-check',
+        contentHash: '0'.repeat(64),
+        decision: 'approved',
+        note: '舊 hash'
+      })
+    ).rejects.toMatchObject({ code: 'REVIEW_CONTENT_CHANGED' })
+
+    const decided = await service.setReviewDecision({
+      id: 'a1-confound-check',
+      contentHash: item?.contentHash ?? '',
+      decision: 'approved',
+      note: '核准揭露文字'
+    })
+    const approved = decided.overview.items.find((entry) => entry.id === 'a1-confound-check')
+    expect(approved).toMatchObject({
+      status: 'approved',
+      decisionNote: '核准揭露文字'
+    })
+    expect(approved?.history[0]).toMatchObject({
+      decision: 'approved',
+      note: '核准揭露文字',
+      contentHash: item?.contentHash
+    })
+    expect(decided.overview.counts.pendingReview).toBe(0)
+    expect(await readFile(reviewPath, 'utf8')).toContain('核准揭露文字')
+
+    // Decision survives a fresh service instance using the same state file.
+    const reloaded = new OpenspecService(workspace, acceptancePath, applyStatePath, reviewPath)
+    expect(
+      (await reloaded.reviewOverview()).items.find((entry) => entry.id === 'a1-confound-check')
+        ?.status
+    ).toBe('approved')
+
+    // Editing the report changes the content hash and reopens the decision.
+    await writeFile(reportPath, '# A1 Report v2\n\nUpdated finding.\n')
+    const changed = await reloaded.reviewOverview()
+    const changedItem = changed.items.find((entry) => entry.id === 'a1-confound-check')
+    expect(changedItem?.status).toBe('pending')
+    expect(changedItem?.contentHash).not.toBe(item?.contentHash)
+    expect(changed.counts.pendingReview).toBe(1)
+  })
+
+  it('ignores invalid or unsafe review sidecars', async () => {
+    const reviewRoot = path.join(workspace, 'openspec/reviews')
+    await mkdir(path.join(reviewRoot, 'bad'), { recursive: true })
+    await writeFile(
+      path.join(reviewRoot, 'bad/review.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'bad-path',
+        kind: 'report',
+        title: 'Bad path',
+        report: '../outside.md'
+      })
+    )
+    await writeFile(path.join(reviewRoot, 'bad/not-review.json'), '{}')
+    const service = new OpenspecService(workspace)
+    const overview = await service.reviewOverview()
+    expect(overview.items.some((item) => item.id === 'bad-path')).toBe(false)
+  })
+
   it('reports missing workspace cleanly', async () => {
     const service = new OpenspecService(null)
     const overview = await service.overview()

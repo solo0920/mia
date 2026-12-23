@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/types'
 import { DEFAULT_NAV_ORDER, normalizeNavOrder } from '../../../shared/nav-order'
 import { getMia } from '../lib/mia'
+import { useReviewWorkspaceStore } from './review-workspace-store'
 import type { ErrorExplanation } from '../lib/error-explanations'
 
 export type ToastKind = 'info' | 'success' | 'error'
@@ -65,8 +66,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   aboutOpen: false,
 
   setActiveModule(moduleId) {
+    if (moduleId === 'acceptance') {
+      useReviewWorkspaceStore.getState().setActiveTab('acceptance')
+      moduleId = 'openspec'
+    }
     if (
-      !['home', 'dicom', 'pacs', 'eeg', 'pytorch', 'downloads', 'library', 'openspec', 'acceptance', 'acceptance-records', 'settings'].includes(moduleId)
+      !['home', 'dicom', 'pacs', 'eeg', 'pytorch', 'downloads', 'library', 'openspec', 'acceptance-records', 'settings'].includes(moduleId)
     ) {
       return
     }
