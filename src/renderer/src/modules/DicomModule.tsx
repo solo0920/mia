@@ -73,6 +73,7 @@ export function DicomModule(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             aria-label="關閉匯入摘要"
+            data-tooltip="關閉匯入摘要：隱藏本次 DICOM 匯入結果提示"
             onClick={clearImportSummary}
           >
             關閉
@@ -91,6 +92,7 @@ export function DicomModule(): React.JSX.Element {
               type="button"
               className="btn btn-primary"
               disabled={importing}
+              data-tooltip="匯入 DICOM 檔案：選擇一個或多個本機 DICOM 檔案並解析為 Study／Series／Instance"
               onClick={() => void importViaDialog('files')}
             >
               {importing ? '匯入中…' : '匯入 DICOM 檔案'}
@@ -99,6 +101,7 @@ export function DicomModule(): React.JSX.Element {
               type="button"
               className="btn"
               disabled={importing}
+              data-tooltip="匯入資料夾：遞迴掃描本機資料夾中的 DICOM 檔案並匯入"
               onClick={() => void importViaDialog('folder')}
             >
               匯入資料夾

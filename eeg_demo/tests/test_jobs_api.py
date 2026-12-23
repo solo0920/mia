@@ -53,13 +53,35 @@ def test_health_info_and_static_ui(client: TestClient) -> None:
         assert f'id="{element_id}"' in html
     assert "Review only" in html
     assert "predictions/PSD disabled" in html
+    assert 'id="waveform-filters"' in html
+    assert 'id="waveform-channel-chips"' in html
+    assert 'id="waveform-series-chips"' in html
+    assert 'data-waveform-series="compare"' in html
+    assert 'data-waveform-series="raw"' in html
+    assert 'data-waveform-series="filtered"' in html
+    assert 'data-waveform-series="ica"' in html
+    assert 'id="waveform-channel"' not in html
+    assert 'id="waveform-series"' not in html
+    for button_id in ("analyze-btn", "sample-btn", "rerun-btn", "download-report"):
+        assert f'id="{button_id}"' in html
+    assert html.count("data-tooltip=") >= 10
+    assert "data-tooltip=\"Filtered vs ICA cleaned" in html
+    assert "data-tooltip=\"Raw：" in html
+    assert "data-tooltip=\"Filtered (1–40 Hz, avg ref)：" in html
+    assert "data-tooltip=\"ICA cleaned：" in html
     assert '/static/app.js' in html and '/static/styles.css' in html
+    assert '/static/app.js?v=' in html and '/static/styles.css?v=' in html
+    assert index.headers.get("cache-control") == "no-store"
 
     js = client.get("/static/app.js")
     assert js.status_code == 200
+    assert js.headers.get("cache-control") == "no-store"
     assert "/api/v1/demo/jobs/sample" in js.text
+    assert "CHANNEL_TOOLTIPS" in js.text
+    assert "button.dataset.tooltip = channelTooltip(channel)" in js.text
     css = client.get("/static/styles.css")
     assert css.status_code == 200
+    assert css.headers.get("cache-control") == "no-store"
 
     # Offline UI: no external CDN or remote asset references.
     combined = html + js.text + css.text

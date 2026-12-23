@@ -364,7 +364,7 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
                     type="button"
                     className="btn btn-small"
                     aria-pressed={active}
-                    title={`L:${preset.center} / W:${preset.width}`}
+                    data-tooltip={`窗寬窗位預設：${preset.label?.trim() || `預設 ${index + 1}`}（窗位 L:${preset.center} / 窗寬 W:${preset.width}）`}
                     onClick={() => {
                       r.setCenter(preset.center)
                       r.setWidth(preset.width)
@@ -375,7 +375,12 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
                 )
               })}
             </div>
-            <button type="button" className="btn btn-small" onClick={r.resetWindow}>
+            <button
+              type="button"
+              className="btn btn-small"
+              data-tooltip="重設窗值：將窗寬與窗位還原為此影像的預設值"
+              onClick={r.resetWindow}
+            >
               重設窗值
             </button>
           </div>
@@ -389,6 +394,7 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
               type="button"
               className="btn btn-small"
               disabled={r.effectiveFrame <= 0}
+              data-tooltip="上一幀：顯示多幀影像的前一幀（檢視器聚焦時也可按左方向鍵）"
               onClick={() => r.setFrame(r.effectiveFrame - 1)}
             >
               上一幀
@@ -406,6 +412,7 @@ function DicomViewerInner({ meta, position }: { meta: DicomInstanceMeta; positio
               type="button"
               className="btn btn-small"
               disabled={r.effectiveFrame >= r.frames - 1}
+              data-tooltip="下一幀：顯示多幀影像的下一幀（檢視器聚焦時也可按右方向鍵）"
               onClick={() => r.setFrame(r.effectiveFrame + 1)}
             >
               下一幀

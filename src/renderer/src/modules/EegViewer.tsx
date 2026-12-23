@@ -335,7 +335,10 @@ export function EegViewer({
         onKeyDown={handleKeyDown}
       >
         <div className="eeg-timeline" role="group" aria-label="時間軸控制">
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="視窗長度：目前波形畫布顯示的時間範圍（秒）；數值越小時間解析度越高"
+          >
             <span>視窗長度（秒）</span>
             <input
               type="number"
@@ -359,19 +362,42 @@ export function EegViewer({
             value={Math.min(maxWindow, Math.max(minWindow, windowSec))}
             onChange={(e) => setWindowSec(Number(e.target.value))}
           />
-          <button type="button" className="btn btn-small" onClick={jumpStart}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="開頭：將時間位置跳到錄製起點（0 秒）"
+            onClick={jumpStart}
+          >
             開頭
           </button>
-          <button type="button" className="btn btn-small" onClick={jumpEnd}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="結尾：將時間位置跳到錄製結尾，顯示最後一個時間窗"
+            onClick={jumpEnd}
+          >
             結尾
           </button>
-          <button type="button" className="btn btn-small" onClick={zoomIn} title="縮小時間視窗（+）">
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="放大：縮小時間視窗長度，放大波形時間解析度（快捷鍵 +）"
+            onClick={zoomIn}
+          >
             放大
           </button>
-          <button type="button" className="btn btn-small" onClick={zoomOut} title="放大時間視窗（-）">
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="縮小：放大時間視窗長度，顯示更長時間範圍（快捷鍵 -）"
+            onClick={zoomOut}
+          >
             縮小
           </button>
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="振幅刻度：每列波形對應的電壓範圍（µV）；數值越小波形看起來越大"
+          >
             <span>振幅刻度</span>
             <input
               type="range"
@@ -386,7 +412,10 @@ export function EegViewer({
               {amplitudeUv} µV
             </span>
           </label>
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="通道列高：每個 EEG 通道波形列的高度（px）；也可拖曳畫布列邊界調整"
+          >
             <span>通道列高</span>
             <input
               type="range"
@@ -404,7 +433,10 @@ export function EegViewer({
         </div>
 
         <div className="eeg-position" role="group" aria-label="時間位置控制">
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="時間位置：目前時間窗的起始秒數；拖曳可平移波形時間軸"
+          >
             <span>時間位置（秒）</span>
             <input
               type="range"
@@ -416,10 +448,20 @@ export function EegViewer({
               onChange={(e) => setT0(Number(e.target.value))}
             />
           </label>
-          <button type="button" className="btn btn-small" onClick={() => pan(-windowSec * 0.1)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="向左平移：將時間窗往前移動目前視窗長度的 10%"
+            onClick={() => pan(-windowSec * 0.1)}
+          >
             向左平移
           </button>
-          <button type="button" className="btn btn-small" onClick={() => pan(windowSec * 0.1)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="向右平移：將時間窗往後移動目前視窗長度的 10%"
+            onClick={() => pan(windowSec * 0.1)}
+          >
             向右平移
           </button>
           <span className="range-label" aria-label="目前時間範圍">
@@ -437,6 +479,7 @@ export function EegViewer({
                 type="button"
                 className="btn btn-small eeg-pattern-layer-toggle"
                 aria-pressed={patternOverlayVisible}
+                data-tooltip="搜尋圖層：在波形畫布上疊加／隱藏異常波形候選箭頭與區塊（不修改原始訊號）"
                 onClick={() => setPatternOverlayVisible(!patternOverlayVisible)}
               >
                 {patternOverlayVisible ? '隱藏搜尋圖層' : '顯示搜尋圖層'}
@@ -478,7 +521,7 @@ export function EegViewer({
             className={`eeg-canvas${dragging ? ' dragging' : ''}${resizing ? ' resizing' : ''}${hoverBoundary && !dragging && !resizing ? ' row-hover' : ''}`}
             role="img"
             aria-label="EEG 波形畫布"
-            title="拖曳列邊界可調整所有通道列高；拖曳波形可左右平移時間位置"
+            data-tooltip="EEG 波形畫布：每列為一個通道的 min/max 波形包封；拖曳列邊界可調整所有通道列高，拖曳波形可左右平移時間位置"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerEnd}

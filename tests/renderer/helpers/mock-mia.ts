@@ -2509,7 +2509,7 @@ export function createMockMia(options: MockMiaOptions = {}): MockMiaController {
         if (renderFns.dockerEegDemo) return renderFns.dockerEegDemo(request)
         const next: DockerOverview = JSON.parse(JSON.stringify(controller.dockerOverview)) as DockerOverview
         const demo = next.containers.find((entry) => entry.isEegDemo)
-        if (request.action === 'start') {
+        if (request.action === 'start' || request.action === 'rebuild') {
           if (demo) {
             demo.state = 'running'
             demo.status = 'Up Just now'

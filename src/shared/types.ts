@@ -3681,7 +3681,7 @@ export interface DockerActionRequest {
 }
 
 export interface DockerEegDemoRequest {
-  action: 'start' | 'stop'
+  action: 'start' | 'stop' | 'rebuild'
 }
 
 export interface MiaApi {

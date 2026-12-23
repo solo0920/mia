@@ -28,7 +28,7 @@ export interface DockerState {
   loadLogs(): Promise<void>
   setLogsTail(tail: number): Promise<void>
   runAction(action: DockerAction): Promise<boolean>
-  runEegDemo(action: 'start' | 'stop'): Promise<boolean>
+  runEegDemo(action: 'start' | 'stop' | 'rebuild'): Promise<boolean>
   openUrl(url: string): Promise<boolean>
   clearActionError(): void
   reset(): void

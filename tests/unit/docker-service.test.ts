@@ -372,20 +372,66 @@ describe('DockerService actions and EEG demo lifecycle', () => {
     ])
   })
 
-  it('starts a stopped EEG demo container directly', async () => {
+  it('starts a stopped non-compose EEG demo container directly', async () => {
     const containerId = 'a'.repeat(64)
-    const { service, calls } = makeService((args) => {
-      if (args[0] === 'info') return ok('29.10.1\n')
-      if (args[0] === 'ps') return ok(psLine({ State: 'exited', Status: 'Exited (0) 5 minutes ago' }))
-      if (args[0] === 'start') return ok(containerId)
-      throw new Error(`unexpected docker args: ${args.join(' ')}`)
-    })
+    const { service, calls } = makeService(
+      (args) => {
+        if (args[0] === 'info') return ok('29.10.1\n')
+        if (args[0] === 'ps') {
+          return ok(
+            psLine({
+              State: 'exited',
+              Status: 'Exited (0) 5 minutes ago',
+              Labels: 'com.mia.service=eeg-demo'
+            })
+          )
+        }
+        if (args[0] === 'start') return ok(containerId)
+        throw new Error(`unexpected docker args: ${args.join(' ')}`)
+      },
+      { composeCandidates: [join(dir, 'missing.yml')] }
+    )
     const overview = await service.startEegDemo()
     expect(calls.some((args) => args[0] === 'start' && args[1] === containerId)).toBe(true)
     expect(overview.eegDemo.state).toBe('stopped')
   })
 
-  it('uses compose up without --build when the image already exists', async () => {
+  it('rebuilds and starts a stopped compose-managed EEG demo container via compose up --build', async () => {
+    const containerId = 'a'.repeat(64)
+    let demoState: 'stopped' | 'running' = 'stopped'
+    const { service, calls } = makeService((args) => {
+      if (args[0] === 'info') return ok('29.10.1\n')
+      if (args[0] === 'ps') {
+        return ok(
+          psLine({
+            ID: containerId,
+            State: demoState,
+            Status: demoState === 'running' ? 'Up 1 second' : 'Exited (0) 5 minutes ago'
+          })
+        )
+      }
+      if (args[0] === 'compose') {
+        demoState = 'running'
+        return ok('')
+      }
+      throw new Error(`unexpected docker args: ${args.join(' ')}`)
+    })
+    const overview = await service.startEegDemo()
+    const composeCall = calls.find((args) => args[0] === 'compose')
+    expect(composeCall).toEqual([
+      'compose',
+      '-f',
+      composeFile,
+      '-p',
+      EEG_DEMO_COMPOSE_PROJECT,
+      'up',
+      '-d',
+      '--build'
+    ])
+    expect(overview.eegDemo.state).toBe('running')
+  })
+
+  it('always passes --build when starting via compose so source changes are picked up', async () => {
     const { service, calls } = makeService((args) => {
       if (args[0] === 'info') return ok('29.10.1\n')
       if (args[0] === 'ps') return ok('')
@@ -402,7 +448,30 @@ describe('DockerService actions and EEG demo lifecycle', () => {
       '-p',
       EEG_DEMO_COMPOSE_PROJECT,
       'up',
-      '-d'
+      '-d',
+      '--build'
+    ])
+  })
+
+  it('rebuilds and force-recreates the EEG demo container', async () => {
+    const { service, calls } = makeService((args) => {
+      if (args[0] === 'info') return ok('29.10.1\n')
+      if (args[0] === 'ps') return ok(psLine())
+      if (args[0] === 'compose') return ok('')
+      throw new Error(`unexpected docker args: ${args.join(' ')}`)
+    })
+    const overview = await service.rebuildEegDemo()
+    expect(overview.available).toBe(true)
+    expect(calls.find((args) => args[0] === 'compose')).toEqual([
+      'compose',
+      '-f',
+      composeFile,
+      '-p',
+      EEG_DEMO_COMPOSE_PROJECT,
+      'up',
+      '-d',
+      '--build',
+      '--force-recreate'
     ])
   })
 

@@ -5,6 +5,7 @@ import type {
 } from '../../../shared/analysis'
 import type { EegChannel } from '../../../shared/types'
 import { buildEegReportJson, previewToSvg, waveformToSvg } from '../lib/eeg-report'
+import { eegChannelTooltip } from '../lib/eeg-channel-info'
 import { errorText, getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
 import { useEegAnalysisStore } from '../store/eeg-analysis-store'
@@ -280,7 +281,13 @@ function MontageEditorSection({
             placeholder="standard_1005"
           />
         </label>
-        <button type="button" className="btn btn-small" disabled={tool.loading} onClick={() => void loadMontage()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={tool.loading}
+          data-tooltip="載入 Montage 座標：由 Python worker 載入標準 10-05 電極 2D 座標，供互動編輯與 reference 驗證"
+          onClick={() => void loadMontage()}
+        >
           {tool.loading ? '讀取中…' : '載入 Montage 座標'}
         </button>
         <label className="field-inline">
@@ -309,6 +316,7 @@ function MontageEditorSection({
               role="img"
               aria-label="Montage 互動電極畫布"
               className="analysis-montage-svg"
+              data-tooltip="Montage 互動電極畫布：拖曳電極可調整顯示位置；點擊電極可選取 reference channel 或建立 bipolar pair"
               onPointerMove={handlePointerMove}
               onPointerUp={() => setDragging(null)}
               onPointerLeave={() => setDragging(null)}
@@ -351,6 +359,7 @@ function MontageEditorSection({
                       role="button"
                       tabIndex={0}
                       aria-label={`電極 ${name}${isReference ? '（參考）' : ''}`}
+                      data-tooltip={`${eegChannelTooltip(name)}；點擊可選取為 reference／bipolar 電極，拖曳可調整顯示位置`}
                       onClick={() => handleChannelClick(name)}
                       onPointerDown={(event) => {
                         event.preventDefault()
@@ -393,6 +402,7 @@ function MontageEditorSection({
                   type="button"
                   className="btn btn-small"
                   disabled={tool.loading}
+                  data-tooltip="驗證 Montage 並產生 Reference 計畫：由 Python worker 驗證目前 reference channels／bipolar pairs 並計算 plan hash"
                   onClick={() => void validatePlan()}
                 >
                   驗證 Montage 並產生 Reference 計畫
@@ -401,6 +411,7 @@ function MontageEditorSection({
                   type="button"
                   className="btn btn-small"
                   disabled={referenceChannels.length === 0 && pairs.length === 0}
+                  data-tooltip="清除選取／重設座標：取消所有 reference 與 bipolar 選取，並還原電極顯示位置"
                   onClick={() => {
                     setReferenceChannels([])
                     setPairs([])
@@ -425,6 +436,7 @@ function MontageEditorSection({
                     <button
                       type="button"
                       className="btn btn-small btn-primary"
+                      data-tooltip="加入 Recipe Reference 步驟：將已驗證的 reference plan 加入分析 Recipe 的 reference 步驟"
                       onClick={() => {
                         addReferencePlanStep(plan)
                         pushToast('success', '已將驗證後的 Reference 步驟加入 Recipe')
@@ -432,7 +444,12 @@ function MontageEditorSection({
                     >
                       加入 Recipe Reference 步驟
                     </button>
-                    <button type="button" className="btn btn-small" onClick={() => void exportMontage()}>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      data-tooltip="匯出編輯後 Montage JSON：將目前電極位置與 reference plan 另存為 JSON 檔"
+                      onClick={() => void exportMontage()}
+                    >
                       匯出編輯後 Montage JSON
                     </button>
                   </div>
@@ -508,6 +525,7 @@ function ErpSection({
           type="button"
           className="btn btn-small"
           disabled={tool.loading}
+          data-tooltip="計算 ERP：依 annotation 事件切 epochs，計算各 label 的平均 ERP、峰值振幅與潛時"
           onClick={() =>
             void tool.run('erp', {
               tminSec: Number(tmin),
@@ -533,6 +551,7 @@ function ErpSection({
               className="analysis-svg-output"
               role="img"
               aria-label="ERP 平均波形圖"
+              data-tooltip="ERP 平均波形圖：各 label 的 event-related potential 平均波形（研究用途，非臨床診斷）"
               dangerouslySetInnerHTML={{ __html: svg }}
             />
           ) : null}
@@ -556,7 +575,7 @@ function ErpSection({
                     <tr key={`${String(label.label)}-${String(channel.name)}-${index}`}>
                       <td>{String(label.label)}</td>
                       <td>{String(label.trialCount)}</td>
-                      <td>{String(channel.name)}</td>
+                      <td data-tooltip={eegChannelTooltip(String(channel.name))}>{String(channel.name)}</td>
                       <td>{numberText(channel.mean_amplitude_uv, 3)}</td>
                       <td>{numberText(channel.peak_amplitude_uv, 3)}</td>
                       <td>{numberText(channel.peak_latency_sec, 4)}</td>
@@ -671,7 +690,12 @@ function TfrTopomapSection({
       <div className="analysis-foundation-controls">
         <label className="field-inline">
           <span>通道</span>
-          <select aria-label="TFR 通道" value={channel} onChange={(event) => setChannel(event.target.value)}>
+          <select
+            aria-label="TFR 通道"
+            data-tooltip="TFR 通道：選擇要計算時頻圖的 EEG 通道"
+            value={channel}
+            onChange={(event) => setChannel(event.target.value)}
+          >
             {eegChannels.map((item) => (
               <option key={item.name} value={item.name}>
                 {item.name}
@@ -699,6 +723,7 @@ function TfrTopomapSection({
           type="button"
           className="btn btn-small"
           disabled={tfrTool.loading || !channel}
+          data-tooltip="計算 TFR：對所選通道計算時頻功率（time-frequency representation）與峰值頻率／時間"
           onClick={() =>
             void tfrTool.run('tfr', {
               channel,
@@ -720,6 +745,7 @@ function TfrTopomapSection({
         <div aria-label="TFR 結果">
           <div
             className="analysis-svg-output"
+            data-tooltip="TFR 時頻圖：橫軸為時間、縱軸為頻率、顏色代表功率（dB）；僅供研究預覽"
             dangerouslySetInnerHTML={{ __html: tfrSvg.html }}
           />
           <p className="muted small">
@@ -755,6 +781,7 @@ function TfrTopomapSection({
           type="button"
           className="btn btn-small"
           disabled={topoTool.loading}
+          data-tooltip="計算地形圖：依指定頻帶與標準 montage 座標產生頭皮功率分布圖"
           onClick={() =>
             void topoTool.run('topomap', {
               band,
@@ -769,7 +796,11 @@ function TfrTopomapSection({
       <ToolError error={topoTool.error} />
       {topoSvg ? (
         <div aria-label="Topography 結果">
-          <div className="analysis-svg-output" dangerouslySetInnerHTML={{ __html: topoSvg.html }} />
+          <div
+            className="analysis-svg-output"
+            data-tooltip="Topography 地形圖：頭皮上各位置的頻帶功率分布，峰值通道以標記顯示（研究預覽）"
+            dangerouslySetInnerHTML={{ __html: topoSvg.html }}
+          />
           <p className="small">
             頻帶 {String(topoData.band)}（{numberText(topoData.fmin_hz, 1)}–{numberText(topoData.fmax_hz, 1)} Hz）· 峰值通道{' '}
             <strong>{String(topoData.peak_channel)}</strong> · 缺座標：
@@ -863,7 +894,13 @@ function IcaSection({
           <span>Seed</span>
           <input type="number" aria-label="ICA seed" value={seed} onChange={(event) => setSeed(event.target.value)} />
         </label>
-        <button type="button" className="btn btn-small" disabled={reviewTool.loading} onClick={() => void loadIca()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={reviewTool.loading}
+          data-tooltip="取得 ICA 元件：執行 FastICA 並列出各元件 variance、kurtosis、EOG 相關與規則式偽跡標記"
+          onClick={() => void loadIca()}
+        >
           {reviewTool.loading ? 'ICA 執行中…' : '取得 ICA 元件'}
         </button>
       </div>
@@ -902,6 +939,7 @@ function IcaSection({
               type="button"
               className="btn btn-small"
               disabled={applyTool.loading}
+              data-tooltip="套用選取元件清理（預覽）：排除勾選的 ICA 元件並預覽清理前後波形與 RMS 變化"
               onClick={() =>
                 void applyTool.run('ica_apply', {
                   maxSeconds: 30,
@@ -928,6 +966,7 @@ function IcaSection({
             className="analysis-svg-output"
             role="img"
             aria-label="ICA 清理前後波形圖"
+            data-tooltip="ICA 清理前後波形圖：比較排除選取元件前後的波形與 RMS（僅預覽，不寫回原始檔）"
             dangerouslySetInnerHTML={{ __html: applyDataSvg }}
           />
           <p className="small">
@@ -999,6 +1038,7 @@ function SourceLocalizationSection({
           type="button"
           className="btn btn-small"
           disabled={tool.loading}
+          data-tooltip="執行 Source localization：以標準 montage 簡化 leadfield 與 minimum-norm 估計皮質來源分布（研究預覽）"
           onClick={() =>
             void tool.run('source_localization', {
               band,
@@ -1015,7 +1055,13 @@ function SourceLocalizationSection({
       <ToolError error={tool.error} />
       {tool.result && data.peak ? (
         <div aria-label="Source localization 結果">
-          {svg ? <div className="analysis-svg-output" dangerouslySetInnerHTML={{ __html: svg }} /> : null}
+          {svg ? (
+            <div
+              className="analysis-svg-output"
+              data-tooltip="Source localization 結果圖：簡化頭模型上的來源活化分布（非個人化頭模型或臨床定位）"
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+          ) : null}
           <p className="small">
             峰值（{numberText(asRecord(data.peak).x, 3)}, {numberText(asRecord(data.peak).y, 3)},{' '}
             {numberText(asRecord(data.peak).z, 3)}）· activation {numberText(asRecord(data.peak).activation, 3)} · 使用通道{' '}
@@ -1091,6 +1137,7 @@ function CausalSection({
           type="button"
           className="btn btn-small"
           disabled={tool.loading}
+          data-tooltip="執行 Causal 前處理預覽：以 stateful causal IIR（SOS）濾波並驗證 chunk 一致性與 gap 重置"
           onClick={() =>
             void tool.run('causal', {
               lowHz: Number(lowHz),
@@ -1114,6 +1161,7 @@ function CausalSection({
               className="analysis-svg-output"
               role="img"
               aria-label="Causal 前處理前後波形圖"
+              data-tooltip="Causal 前處理前後波形圖：比較 causal IIR 濾波前後波形；含暖機暫態，與離線 zero-phase FIR 不同"
               dangerouslySetInnerHTML={{ __html: svg }}
             />
           ) : null}
@@ -1174,6 +1222,7 @@ function SnirfFnirsSection({
           type="button"
           className="btn btn-small"
           disabled={snirfTool.loading}
+          data-tooltip="產生 SNIRF 研究容器：以虛擬兩波長建立 .snirf 研究檔案（非臨床 fNIRS 擷取）"
           onClick={() => {
             setExportStatus(null)
             void snirfTool.run('snirf', { maxSeconds: Number(maxSeconds) })
@@ -1181,7 +1230,13 @@ function SnirfFnirsSection({
         >
           {snirfTool.loading ? '建立 SNIRF 中…' : '產生 SNIRF 研究容器'}
         </button>
-        <button type="button" className="btn btn-small" disabled={fnirsTool.loading} onClick={() => void fnirsTool.run('fnirs', { maxSeconds: Number(maxSeconds) })}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={fnirsTool.loading}
+          data-tooltip="fNIRS 通道摘要：讀取 .snirf 並摘要 fNIRS 通道、光密度與 HbO／HbR 轉換（若 MNE 支援）"
+          onClick={() => void fnirsTool.run('fnirs', { maxSeconds: Number(maxSeconds) })}
+        >
           {fnirsTool.loading ? 'fNIRS 分析中…' : 'fNIRS 通道摘要'}
         </button>
       </div>
@@ -1194,7 +1249,12 @@ function SnirfFnirsSection({
             {String(snirfData.size_bytes)} bytes · SHA-256 <span className="mono small">{String(snirfData.sha256)}</span>
           </p>
           <div className="form-actions">
-            <button type="button" className="btn btn-small btn-primary" onClick={() => void saveSnirf()}>
+            <button
+              type="button"
+              className="btn btn-small btn-primary"
+              data-tooltip="另存 SNIRF 檔案：經主程序另存對話框將研究容器寫入本機（不覆寫來源檔）"
+              onClick={() => void saveSnirf()}
+            >
               另存 SNIRF 檔案
             </button>
           </div>
@@ -1358,17 +1418,42 @@ function ReportExportSection({
         {collected.length > 0 ? collected.join('、') : '（尚無）'}
       </p>
       <div className="form-actions">
-        <button type="button" className="btn btn-small" disabled={!source || busy} onClick={() => exportJson()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!source || busy}
+          data-tooltip="匯出 JSON 報告：將 Preview 波形與已執行進階工具摘要匯出為研究報告 JSON"
+          onClick={() => exportJson()}
+        >
           匯出 JSON 報告
         </button>
-        <button type="button" className="btn btn-small" disabled={!preview.result || busy} onClick={() => exportSvg()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!preview.result || busy}
+          data-tooltip="匯出 SVG 波形（非正式）：將 Preview 波形匯出為向量 SVG 圖檔"
+          onClick={() => exportSvg()}
+        >
           匯出 SVG 波形（非正式）
         </button>
-        <button type="button" className="btn btn-small" disabled={!preview.result || busy} onClick={() => exportPng()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!preview.result || busy}
+          data-tooltip="匯出 PNG 波形（非正式）：將 Preview 波形匯出為 PNG 圖片"
+          onClick={() => exportPng()}
+        >
           匯出 PNG 波形（非正式）
         </button>
       </div>
-      <canvas ref={canvasRef} width={900} height={140} className="analysis-preview-canvas" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        width={900}
+        height={140}
+        className="analysis-preview-canvas"
+        aria-hidden="true"
+        data-tooltip="Preview 波形預覽畫布：用於匯出 SVG／PNG 的目前 Preview 波形"
+      />
       {error ? (
         <div className="error-box" role="alert">
           {error}

@@ -125,6 +125,7 @@ export function EegModule(): React.JSX.Element {
             aria-controls="eeg-panel-file-viewer"
             tabIndex={tab === 'file-viewer' ? 0 : -1}
             className={`eeg-workbench-tab${tab === 'file-viewer' ? ' active' : ''}`}
+            data-tooltip="檔案檢視：開啟本機 EEG 檔案並檢視波形、事件與分析工作台"
             onClick={() => selectTab('file-viewer')}
             onKeyDown={(e) => handleTabKeyDown(e, 'file-viewer')}
           >
@@ -142,11 +143,12 @@ export function EegModule(): React.JSX.Element {
             aria-controls="eeg-panel-live-stream"
             tabIndex={tab === 'live-stream' ? 0 : -1}
             className={`eeg-workbench-tab${tab === 'live-stream' ? ' active' : ''}`}
+            data-tooltip="即時串流：使用內建 fixture 重播模擬 EEG，測試 causal DSP 與串流推論流程"
             onClick={() => selectTab('live-stream')}
             onKeyDown={(e) => handleTabKeyDown(e, 'live-stream')}
           >
             <span>即時串流</span>
-            <span className="eeg-simulated-badge" title="內建 fixture 重播，非裝置擷取">
+            <span className="eeg-simulated-badge" data-tooltip="模擬資料：內建 fixture 重播，非真實裝置擷取">
               模擬資料
             </span>
             <span
@@ -158,7 +160,7 @@ export function EegModule(): React.JSX.Element {
                 className="eeg-stream-status-dot"
                 role="img"
                 aria-label={`串流狀態：${streamIndicatorLabel}`}
-                title={`串流狀態：${streamIndicatorLabel}`}
+                data-tooltip={`串流狀態：${streamIndicatorLabel}（模擬 fixture 重播）`}
                 data-state={streamIndicator}
               />
               <span className="eeg-tab-stream-status-text">{streamIndicatorLabel}</span>
@@ -183,6 +185,7 @@ export function EegModule(): React.JSX.Element {
             role="tab"
             aria-selected={view === 'viewer'}
             className={`btn btn-small${view === 'viewer' ? ' active' : ''}`}
+            data-tooltip="波形檢視：顯示多通道 EEG 波形、時間軸控制與事件註記"
             onClick={() => setFileViewerMode('waveform')}
           >
             波形檢視
@@ -193,6 +196,7 @@ export function EegModule(): React.JSX.Element {
             aria-selected={view === 'workbench'}
             aria-label="分析工作台"
             className={`btn btn-small${view === 'workbench' ? ' active' : ''}`}
+            data-tooltip="分析工作台：建立可重現的 EEG 前處理 Recipe、Preview 與正式分析 Run"
             onClick={() => setFileViewerMode('analysis')}
           >
             分析工作台
@@ -211,16 +215,22 @@ export function EegModule(): React.JSX.Element {
                 type="button"
                 className="btn btn-primary"
                 disabled={opening}
+                data-tooltip="開啟 EEG 檔案：從本機選擇 EDF、BDF、BrainVision、EEGLAB 或 FIF 檔案"
                 onClick={() => void openEegForViewing({ kind: 'dialog' })}
               >
                 {opening ? '開啟中…' : '開啟 EEG 檔案'}
               </button>
-              <LibraryPickerButton defaultCategory="eeg" className="btn" />
+              <LibraryPickerButton
+                defaultCategory="eeg"
+                className="btn"
+                data-tooltip="從資料庫選擇：從已下載的 EEG 資料集挑選檔案並載入波形"
+              />
               {locations ? (
                 <button
                   type="button"
                   className="btn btn-small"
                   disabled={opening || !locations.eegSampleExists}
+                  data-tooltip="載入 T0 合成 EEG：開啟內建合成示範檔，用於離線測試波形與分析功能"
                   onClick={() =>
                     void openEegForViewing({
                       kind: 'paths',

@@ -26,7 +26,6 @@ const PROBE_TIMEOUT_MS = 6_000
 const ACTION_TIMEOUT_MS = 45_000
 const LOGS_TIMEOUT_MS = 15_000
 const IMAGE_TIMEOUT_MS = 6_000
-const COMPOSE_START_TIMEOUT_MS = 120_000
 const COMPOSE_BUILD_TIMEOUT_MS = 600_000
 const RUN_TIMEOUT_MS = 60_000
 const MAX_LOG_CHARS = 200_000
@@ -670,16 +669,21 @@ export class DockerService {
       )
     }
     if (overview.eegDemo.state === 'running') return overview
-    if (overview.eegDemo.containerId) {
-      await this.runOrThrow(['start', overview.eegDemo.containerId], ACTION_TIMEOUT_MS)
+    const composePath = overview.eegDemo.composePath
+    const demoContainer = overview.containers.find((container) => container.isEegDemo) ?? null
+    const composeManaged =
+      demoContainer === null || demoContainer.composeProject === EEG_DEMO_COMPOSE_PROJECT
+    if (composePath && composeManaged) {
+      // Always pass --build so source changes (e.g. static UI) are picked up;
+      // Docker layer cache keeps unchanged builds fast.
+      await this.runOrThrow(
+        ['compose', '-f', composePath, '-p', EEG_DEMO_COMPOSE_PROJECT, 'up', '-d', '--build'],
+        COMPOSE_BUILD_TIMEOUT_MS
+      )
       return this.getOverview()
     }
-    const composePath = overview.eegDemo.composePath
-    if (composePath) {
-      const hasImage = overview.eegDemo.imagePresent
-      const args = ['compose', '-f', composePath, '-p', EEG_DEMO_COMPOSE_PROJECT, 'up', '-d']
-      if (!hasImage) args.push('--build')
-      await this.runOrThrow(args, hasImage ? COMPOSE_START_TIMEOUT_MS : COMPOSE_BUILD_TIMEOUT_MS)
+    if (overview.eegDemo.containerId) {
+      await this.runOrThrow(['start', overview.eegDemo.containerId], ACTION_TIMEOUT_MS)
       return this.getOverview()
     }
     if (overview.eegDemo.imagePresent) {
@@ -710,6 +714,38 @@ export class DockerService {
       'EEG_DEMO_UNAVAILABLE',
       `找不到 ${EEG_DEMO_IMAGE} 映像或 compose 檔；請在專案目錄執行 docker compose -f eeg_demo/docker-compose.yml up -d --build`
     )
+  }
+
+  async rebuildEegDemo(): Promise<DockerOverview> {
+    const overview = await this.getOverview()
+    if (!overview.available) {
+      throw new DockerServiceError(
+        overview.error?.code ?? 'DOCKER_UNAVAILABLE',
+        overview.error?.message ?? 'Docker 目前無法使用'
+      )
+    }
+    const composePath = overview.eegDemo.composePath
+    if (!composePath) {
+      throw new DockerServiceError(
+        'EEG_DEMO_UNAVAILABLE',
+        '找不到 eeg_demo/docker-compose.yml，無法重建 EEG Demo 映像'
+      )
+    }
+    await this.runOrThrow(
+      [
+        'compose',
+        '-f',
+        composePath,
+        '-p',
+        EEG_DEMO_COMPOSE_PROJECT,
+        'up',
+        '-d',
+        '--build',
+        '--force-recreate'
+      ],
+      COMPOSE_BUILD_TIMEOUT_MS
+    )
+    return this.getOverview()
   }
 
   async stopEegDemo(): Promise<DockerOverview> {

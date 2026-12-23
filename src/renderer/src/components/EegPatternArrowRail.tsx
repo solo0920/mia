@@ -58,7 +58,7 @@ export function EegPatternArrowRail({
           data-onset={mark.onsetSec}
           aria-label={`選取候選 ${index + 1}：${mark.onsetSec.toFixed(2)} 秒`}
           aria-pressed={mark.selected}
-          title={`候選 ${index + 1}：${mark.onsetSec.toFixed(2)} 秒，持續 ${Math.max(0, mark.durationSec).toFixed(2)} 秒`}
+          data-tooltip={`候選 ${index + 1}：${mark.onsetSec.toFixed(2)} 秒，持續 ${Math.max(0, mark.durationSec).toFixed(2)} 秒；點擊可選取並同步波形定位`}
           style={{
             left: `${mark.x}px`,
             top: `${layout.railPadding + mark.lane * layout.laneHeight}px`

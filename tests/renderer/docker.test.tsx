@@ -155,6 +155,9 @@ describe('Docker module', () => {
     await waitFor(() =>
       expect(within(demoCard).getByRole('button', { name: '開啟 Demo 網頁' })).toBeInTheDocument()
     )
+
+    fireEvent.click(within(demoCard).getByRole('button', { name: '重建映像' }))
+    await waitFor(() => expect(mia.api.docker.eegDemo).toHaveBeenLastCalledWith({ action: 'rebuild' }))
   })
 
   it('shows a clear error state when Docker is unavailable', async () => {

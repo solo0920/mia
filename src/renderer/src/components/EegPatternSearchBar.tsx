@@ -469,7 +469,7 @@ export function EegPatternSearchBar({
               disabled={buttonDisabledFor(option.kind)}
               aria-pressed={isSelected}
               aria-busy={isPending ? 'true' : undefined}
-              title={`${option.description}${option.experimental ? '（實驗性）' : ''}；${countLabel}`}
+              data-tooltip={`${option.label}：${option.description}${option.experimental ? '（實驗性）' : ''}；${countLabel}`}
               onClick={() => handlePatternClick(option.kind)}
             >
               <PatternWaveIcon kind={option.kind} />
@@ -486,7 +486,10 @@ export function EegPatternSearchBar({
       </div>
 
       <div className="eeg-pattern-search-settings">
-        <label className="field-inline eeg-pattern-setting">
+        <label
+          className="field-inline eeg-pattern-setting"
+          data-tooltip="參數 profile：選擇候選搜尋的門檻預設（高特異度／平衡／高敏感度）"
+        >
           <span>參數 profile</span>
           <select
             aria-label="參數 profile"
@@ -501,7 +504,10 @@ export function EegPatternSearchBar({
             ))}
           </select>
         </label>
-        <label className="field-inline eeg-pattern-setting">
+        <label
+          className="field-inline eeg-pattern-setting"
+          data-tooltip="候選引擎：heuristic 為規則式基準；pytorch 為實驗性 ranker，失敗時自動回退 heuristic"
+        >
           <span>候選引擎</span>
           <select
             aria-label="候選引擎"
@@ -516,7 +522,10 @@ export function EegPatternSearchBar({
             ))}
           </select>
         </label>
-        <label className="field-inline eeg-pattern-setting">
+        <label
+          className="field-inline eeg-pattern-setting"
+          data-tooltip="敏感度：調整 detector 門檻倍率（0.5–1.5×）；越高越容易產生候選"
+        >
           <span>敏感度</span>
           <input
             type="range"
@@ -541,7 +550,7 @@ export function EegPatternSearchBar({
             type="button"
             className="btn btn-small"
             aria-label="關閉提示"
-            title="關閉提示"
+            data-tooltip="關閉提示：隱藏目前搜尋提示訊息"
             onClick={dismissPatternNotice}
           >
             ×
@@ -560,6 +569,7 @@ export function EegPatternSearchBar({
             type="button"
             className="btn btn-small"
             aria-label="關閉衍生檔案提示"
+            data-tooltip="關閉提示：隱藏衍生 Annotation／JSON 檔案操作結果"
             onClick={() => setArtifactMessage(null)}
           >
             ×
@@ -588,7 +598,12 @@ export function EegPatternSearchBar({
           {activeError.detail && activeError.detail !== activeError.title ? (
             <span className="muted small">{activeError.detail}</span>
           ) : null}
-          <button type="button" className="btn btn-small" onClick={handleRetry}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="重試：重新送出目前候選搜尋請求"
+            onClick={handleRetry}
+          >
             重試
           </button>
         </div>
@@ -605,6 +620,7 @@ export function EegPatternSearchBar({
               type="button"
               className="btn btn-small"
               disabled={searchForFile.status === 'cancelling'}
+              data-tooltip="取消搜尋：通知 worker 停止目前候選搜尋，取消結果不快取"
               onClick={() => void cancelPatternSearch(searchForFile.searchId)}
             >
               取消搜尋
@@ -650,6 +666,7 @@ export function EegPatternSearchBar({
                     type="button"
                     className="btn btn-small eeg-pattern-load-more"
                     disabled={!ready || isSearching}
+                    data-tooltip="載入更多候選：向後端請求下一批候選（每次增加 50 筆，上限 500 筆）"
                     onClick={handleLoadMore}
                   >
                     載入更多候選
@@ -673,6 +690,7 @@ export function EegPatternSearchBar({
                     type="button"
                     className="btn btn-small"
                     disabled={resultCandidates.length === 0}
+                    data-tooltip="上一個：選取目前候選清單中的上一個事件並同步波形定位"
                     onClick={() => moveCandidate(-1)}
                   >
                     上一個
@@ -681,6 +699,7 @@ export function EegPatternSearchBar({
                     type="button"
                     className="btn btn-small"
                     disabled={resultCandidates.length === 0}
+                    data-tooltip="下一個：選取目前候選清單中的下一個事件並同步波形定位"
                     onClick={() => moveCandidate(1)}
                   >
                     下一個
@@ -690,6 +709,7 @@ export function EegPatternSearchBar({
                       type="button"
                       className="btn btn-small"
                       aria-expanded={listOpen}
+                      data-tooltip="候選清單：展開或收合目前 pattern 的候選事件列表"
                       onClick={() => setListOpen((open) => !open)}
                     >
                       {listOpen ? '收合候選清單' : '展開候選清單'}
@@ -702,6 +722,7 @@ export function EegPatternSearchBar({
                   type="button"
                   className="btn btn-small"
                   disabled={!patternResult || isSearching || artifactBusy}
+                  data-tooltip="轉為 Annotation：經確認後將目前候選寫入獨立衍生 Annotation JSON，不修改原始 EDF／annotations"
                   onClick={() => openArtifactDialog('annotations')}
                 >
                   轉為 Annotation
@@ -710,6 +731,7 @@ export function EegPatternSearchBar({
                   type="button"
                   className="btn btn-small"
                   disabled={!patternResult || isSearching || artifactBusy}
+                  data-tooltip="匯出 JSON：經確認後將搜尋結果（fingerprint、版本、parameters、候選特徵）匯出為獨立 JSON"
                   onClick={() => openArtifactDialog('export')}
                 >
                   匯出 JSON
@@ -780,6 +802,7 @@ export function EegPatternSearchBar({
                               className={`eeg-pattern-candidate-row${isSelected ? ' is-selected' : ''}`}
                               data-candidate-id={candidate.id}
                               aria-pressed={isSelected}
+                              data-tooltip={`候選事件：${formatSeconds(candidate.onsetSec)} 秒 · 通道 ${candidate.peakChannel || candidate.channels[0] || '—'} · 持續 ${formatSeconds(candidate.durationSec)} 秒 · 分數 ${formatScore(candidate.score)}`}
                               onClick={() => {
                                 if (resultKind) selectPattern(resultKind, candidate.id)
                               }}
@@ -842,6 +865,7 @@ export function EegPatternSearchBar({
                     type="button"
                     className="btn"
                     disabled={artifactBusy}
+                    data-tooltip="取消：關閉對話框，不寫入任何衍生檔案"
                     onClick={() => {
                       setArtifactDialog(null)
                       setArtifactError(null)
@@ -853,6 +877,7 @@ export function EegPatternSearchBar({
                     type="button"
                     className="btn btn-primary"
                     disabled={artifactBusy || !patternResult || !activeMeta}
+                    data-tooltip="確認：寫入獨立衍生檔（不修改原始 EDF 或原始 annotations）"
                     onClick={() => void confirmPatternArtifact()}
                   >
                     {artifactBusy

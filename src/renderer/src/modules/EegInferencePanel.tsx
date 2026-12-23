@@ -197,7 +197,13 @@ export function EegInferencePanel({ active = true }: { active?: boolean } = {}):
         使用遠端後端已完成的訓練工作（需先於模型驗收頁匯出 ONNX 並通過 parity），由主程序取得 bundle 後交給本機串流服務執行 ONNX Runtime；模擬資料與模擬標註不可作為臨床或準確度宣稱。
       </p>
       <div className="form-actions">
-        <button type="button" className="btn btn-small" disabled={jobsLoading} onClick={() => void loadJobs()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={jobsLoading}
+          data-tooltip="載入已完成的模型工作：向遠端後端取得 status=completed 的 PyTorch 訓練工作清單"
+          onClick={() => void loadJobs()}
+        >
           {jobsLoading ? '載入模型工作中…' : '載入已完成的模型工作'}
         </button>
         {jobsError ? (
@@ -236,10 +242,22 @@ export function EegInferencePanel({ active = true }: { active?: boolean } = {}):
             <option value="none">不標註（只看預測）</option>
           </select>
         </label>
-        <button type="button" className="btn btn-small btn-primary" disabled={!jobId || creating} onClick={() => void createSession()}>
+        <button
+          type="button"
+          className="btn btn-small btn-primary"
+          disabled={!jobId || creating}
+          data-tooltip="載入 ONNX 並建立推論工作階段：取得已匯出模型 bundle，由本機串流服務建立 ONNX Runtime 推論 session"
+          onClick={() => void createSession()}
+        >
           {creating ? '建立推論工作階段中…' : '載入 ONNX 並建立推論工作階段'}
         </button>
-        <button type="button" className="btn btn-small" disabled={!session} onClick={() => void clearSession()}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!session}
+          data-tooltip="清除推論工作階段：刪除本機推論 session 並重置滑動窗統計"
+          onClick={() => void clearSession()}
+        >
           清除推論工作階段
         </button>
       </div>
@@ -271,6 +289,7 @@ export function EegInferencePanel({ active = true }: { active?: boolean } = {}):
                 type="button"
                 className="btn btn-small"
                 disabled={!labelNames.length}
+                data-tooltip={`人工標註：將下一個 ready 視窗標記為 ${labelNames[0] ?? '類別 0'}，用於滑動窗 balanced accuracy`}
                 onClick={() => setPendingTruth(0)}
               >
                 下一個視窗標註 {labelNames[0] ?? '類別 0'}
@@ -280,6 +299,7 @@ export function EegInferencePanel({ active = true }: { active?: boolean } = {}):
                   key={label}
                   type="button"
                   className="btn btn-small"
+                  data-tooltip={`人工標註：將下一個 ready 視窗標記為 ${label}，用於滑動窗 balanced accuracy`}
                   onClick={() => setPendingTruth(index + 1)}
                 >
                   下一個視窗標註 {label}

@@ -81,23 +81,48 @@ export function HomeModule(): React.JSX.Element {
       <section aria-label="捷徑" className="home-section">
         <h3>捷徑</h3>
         <div className="shortcut-grid">
-          <button type="button" className="shortcut-card" onClick={importDicom}>
+          <button
+            type="button"
+            className="shortcut-card"
+            data-tooltip="匯入 DICOM：開啟本機 DICOM 檔案並在 DICOM 模組檢視影像與中繼資料"
+            onClick={importDicom}
+          >
             <span className="shortcut-title">匯入 DICOM</span>
             <span className="shortcut-desc">開啟本機 DICOM 檔案並檢視影像</span>
           </button>
-          <button type="button" className="shortcut-card" onClick={openEeg}>
+          <button
+            type="button"
+            className="shortcut-card"
+            data-tooltip="開啟 EEG：載入 EDF、BDF、BrainVision、EEGLAB 或 FIF 並檢視波形與頻譜"
+            onClick={openEeg}
+          >
             <span className="shortcut-title">開啟 EEG</span>
             <span className="shortcut-desc">載入 EDF、BDF、BrainVision、EEGLAB 或 FIF</span>
           </button>
-          <button type="button" className="shortcut-card" onClick={() => setActiveModule('pacs')}>
+          <button
+            type="button"
+            className="shortcut-card"
+            data-tooltip="PACS 查詢：前往 PACS 模組設定 DICOMweb／DIMSE 伺服器並查詢影像"
+            onClick={() => setActiveModule('pacs')}
+          >
             <span className="shortcut-title">PACS 查詢</span>
             <span className="shortcut-desc">連線至 DICOMweb 或 DIMSE 伺服器</span>
           </button>
-          <button type="button" className="shortcut-card" onClick={() => setActiveModule('docker')}>
+          <button
+            type="button"
+            className="shortcut-card"
+            data-tooltip="Docker / EEG Demo：前往 Docker 模組一鍵啟動 EEG Research Demo 容器並檢視服務狀態"
+            onClick={() => setActiveModule('docker')}
+          >
             <span className="shortcut-title">Docker / EEG Demo</span>
             <span className="shortcut-desc">一鍵啟動 EEG Research Demo 容器並檢視服務狀態</span>
           </button>
-          <button type="button" className="shortcut-card" onClick={() => goSettings('general')}>
+          <button
+            type="button"
+            className="shortcut-card"
+            data-tooltip="設定：調整 PACS 逾時、EEG 引擎、遠端後端與預設時間視窗"
+            onClick={() => goSettings('general')}
+          >
             <span className="shortcut-title">設定</span>
             <span className="shortcut-desc">調整 PACS 逾時、EEG 引擎與預設時間視窗</span>
           </button>
@@ -112,7 +137,12 @@ export function HomeModule(): React.JSX.Element {
           {engine.state === 'unavailable' ? (
             <>
               <p className="engine-problem">{engine.message ?? 'EEG 引擎目前無法使用。'}</p>
-              <button type="button" className="btn btn-small" onClick={() => goSettings('eeg')}>
+              <button
+                type="button"
+                className="btn btn-small"
+                data-tooltip="前往設定：開啟 EEG 引擎設定以檢查 Python 解譯器與 MNE 套件"
+                onClick={() => goSettings('eeg')}
+              >
                 前往設定
               </button>
             </>

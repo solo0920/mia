@@ -1121,6 +1121,7 @@ describe('EEG Analysis IPC handlers', () => {
       performAction: vi.fn(async () => overview),
       startEegDemo: vi.fn(async () => overview),
       stopEegDemo: vi.fn(async () => overview),
+      rebuildEegDemo: vi.fn(async () => overview),
       openUrl: vi.fn(async () => null)
     }
     const dockerHandlers = createIpcHandlers({
@@ -1171,6 +1172,11 @@ describe('EEG Analysis IPC handlers', () => {
       data: overview
     })
     expect(fake.stopEegDemo).toHaveBeenCalledTimes(1)
+    expect(await dockerHandlers[IPC.dockerEegDemo]({ action: 'rebuild' })).toEqual({
+      ok: true,
+      data: overview
+    })
+    expect(fake.rebuildEegDemo).toHaveBeenCalledTimes(1)
 
     await expectFail(await dockerHandlers[IPC.dockerOpenUrl](42))
     await expectFail(await dockerHandlers[IPC.dockerOpenUrl]('http://example.com'))

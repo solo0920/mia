@@ -229,6 +229,10 @@ describe('Docker request validators', () => {
       ok: true,
       value: { action: 'stop' }
     })
+    expect(validateDockerEegDemoRequest({ action: 'rebuild' })).toEqual({
+      ok: true,
+      value: { action: 'rebuild' }
+    })
     expect(validateDockerEegDemoRequest({ action: 'restart' }).ok).toBe(false)
     expect(validateDockerEegDemoRequest('start').ok).toBe(false)
 

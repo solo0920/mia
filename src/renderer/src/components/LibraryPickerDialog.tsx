@@ -426,12 +426,14 @@ export interface LibraryPickerButtonProps {
   defaultCategory?: PickerCategory
   className?: string
   label?: string
+  'data-tooltip'?: string
 }
 
 export function LibraryPickerButton({
   defaultCategory = 'all',
   className = 'btn btn-small',
-  label = '從資料庫選擇'
+  label = '從資料庫選擇',
+  'data-tooltip': dataTooltip
 }: LibraryPickerButtonProps): React.JSX.Element {
   const openLibraryPicker = useLibraryStore((s) => s.openLibraryPicker)
   return (
@@ -439,6 +441,7 @@ export function LibraryPickerButton({
       type="button"
       className={className}
       aria-haspopup="dialog"
+      data-tooltip={dataTooltip}
       onClick={() => openLibraryPicker(defaultCategory)}
     >
       {label}

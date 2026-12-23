@@ -22,6 +22,7 @@ import {
   dicomWaveformCanvasHeight,
   drawDicomWaveforms
 } from '../lib/dicom-waveform-draw'
+import { eegChannelTooltip } from '../lib/eeg-channel-info'
 import { displayUnknown, getMia } from '../lib/mia'
 import { useAppStore } from '../store/app-store'
 
@@ -535,19 +536,42 @@ function DicomWaveformViewerInner({
             value={Math.min(maxWindow, Math.max(minWindow, windowSec))}
             onChange={(e) => updateWindowSec(Number(e.target.value))}
           />
-          <button type="button" className="btn btn-small" onClick={jumpStart}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="開頭：將時間位置跳到波形起點（0 秒）"
+            onClick={jumpStart}
+          >
             開頭
           </button>
-          <button type="button" className="btn btn-small" onClick={jumpEnd}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="結尾：將時間位置跳到波形結尾，顯示最後一個時間窗"
+            onClick={jumpEnd}
+          >
             結尾
           </button>
-          <button type="button" className="btn btn-small" onClick={zoomIn} title="縮小時間視窗（+）">
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="放大：縮小時間視窗長度，放大波形時間解析度（快捷鍵 +）"
+            onClick={zoomIn}
+          >
             放大
           </button>
-          <button type="button" className="btn btn-small" onClick={zoomOut} title="放大時間視窗（-）">
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="縮小：放大時間視窗長度，顯示更長時間範圍（快捷鍵 -）"
+            onClick={zoomOut}
+          >
             縮小
           </button>
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="振幅刻度：每列波形對應的電壓範圍；數值越小波形看起來越大"
+          >
             <span>振幅刻度（{unit}）</span>
             <input
               type="range"
@@ -565,7 +589,10 @@ function DicomWaveformViewerInner({
               {amplitude} {unit}
             </span>
           </label>
-          <label className="field-inline">
+          <label
+            className="field-inline"
+            data-tooltip="通道列高：每個波形通道列的高度（px）；也可拖曳畫布列邊界調整"
+          >
             <span>通道列高</span>
             <input
               type="range"
@@ -605,6 +632,7 @@ function DicomWaveformViewerInner({
             type="button"
             className="btn btn-small"
             aria-expanded={channelPanelOpen}
+            data-tooltip="通道面板：展開／收合左側通道清單，可勾選顯示或隱藏各波形通道"
             onClick={() => setChannelPanelOpen((prev) => !prev)}
           >
             通道（{visibleChannels.length}/{waveform.channels.length}）
@@ -624,10 +652,20 @@ function DicomWaveformViewerInner({
               onChange={(e) => updateT0(Number(e.target.value))}
             />
           </label>
-          <button type="button" className="btn btn-small" onClick={() => pan(-windowSec * 0.1)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="向左平移：將時間窗往前移動目前視窗長度的 10%"
+            onClick={() => pan(-windowSec * 0.1)}
+          >
             向左平移
           </button>
-          <button type="button" className="btn btn-small" onClick={() => pan(windowSec * 0.1)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="向右平移：將時間窗往後移動目前視窗長度的 10%"
+            onClick={() => pan(windowSec * 0.1)}
+          >
             向右平移
           </button>
           <span className="range-label" aria-label="目前時間範圍">
@@ -649,7 +687,12 @@ function DicomWaveformViewerInner({
       {error ? (
         <div className="error-box dicom-waveform-error" role="alert">
           <span>波形載入失敗：{error}</span>
-          <button type="button" className="btn btn-small" onClick={() => setRetryTick((prev) => prev + 1)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="重試：重新向主程序請求此 Waveform 的 min/max 包封資料"
+            onClick={() => setRetryTick((prev) => prev + 1)}
+          >
             重試
           </button>
         </div>
@@ -663,10 +706,20 @@ function DicomWaveformViewerInner({
                 通道（可見 {visibleChannels.length}/{waveform.channels.length}）
               </h4>
               <div className="channel-actions">
-                <button type="button" className="btn btn-small" onClick={showAllChannels}>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  data-tooltip="全部顯示：在波形畫布顯示此 instance 的所有波形通道"
+                  onClick={showAllChannels}
+                >
                   全部顯示
                 </button>
-                <button type="button" className="btn btn-small" onClick={hideAllChannels}>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  data-tooltip="全部隱藏：隱藏所有波形通道，只保留清單以便重新勾選"
+                  onClick={hideAllChannels}
+                >
                   全部隱藏
                 </button>
               </div>
@@ -696,12 +749,14 @@ function DicomWaveformViewerInner({
                       type="checkbox"
                       aria-label={`顯示通道 ${label}`}
                       checked={visible}
+                      data-tooltip={`${label}：${eegChannelTooltip(label)}；${visible ? '目前顯示中，點擊可隱藏' : '目前隱藏中，點擊可顯示'}`}
                       onChange={() => toggleChannel(channel.index)}
                     />
                     <button
                       type="button"
                       className="channel-select"
                       aria-pressed={selected}
+                      data-tooltip={`${label}：${eegChannelTooltip(label)}（${formatUnit(channel.unit)} · index ${channel.index}）`}
                       onClick={() => selectChannel(channel.index)}
                     >
                       <span className="channel-name">{label}</span>
@@ -722,7 +777,7 @@ function DicomWaveformViewerInner({
             className={`dicom-waveform-canvas${dragging ? ' dragging' : ''}${resizing ? ' resizing' : ''}${hoverBoundary && !dragging && !resizing ? ' row-hover' : ''}`}
             role="img"
             aria-label="DICOM Waveform 波形畫布"
-            title="拖曳列邊界可調整所有通道列高；拖曳波形可左右平移時間位置"
+            data-tooltip="DICOM Waveform 波形畫布：每列為一個通道的 min/max 波形包封；拖曳列邊界可調整所有通道列高，拖曳波形可左右平移時間位置"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerEnd}

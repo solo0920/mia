@@ -27,7 +27,10 @@ function DemoBanner(): React.JSX.Element | null {
   const pushToast = useAppStore((s) => s.pushToast)
   const demo = overview?.eegDemo
   if (!overview?.available || !demo) return null
-  const busy = actionPending === 'demo:start' || actionPending === 'demo:stop'
+  const busy =
+    actionPending === 'demo:start' ||
+    actionPending === 'demo:stop' ||
+    actionPending === 'demo:rebuild'
 
   const start = async (): Promise<void> => {
     clearActionError()
@@ -38,6 +41,11 @@ function DemoBanner(): React.JSX.Element | null {
     clearActionError()
     const ok = await runEegDemo('stop')
     if (ok) pushToast('success', 'EEG Demo 容器已停止')
+  }
+  const rebuild = async (): Promise<void> => {
+    clearActionError()
+    const ok = await runEegDemo('rebuild')
+    if (ok) pushToast('success', 'EEG Demo 映像已重建並重新啟動')
   }
 
   return (
@@ -64,10 +72,21 @@ function DemoBanner(): React.JSX.Element | null {
       <div className="docker-demo-actions">
         {demo.state === 'running' ? (
           <>
-            <button type="button" className="btn btn-primary" onClick={() => void openUrl(demo.url)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-tooltip="開啟 Demo 網頁：在瀏覽器開啟本機 EEG Research Demo（http://127.0.0.1:8000）"
+              onClick={() => void openUrl(demo.url)}
+            >
               開啟 Demo 網頁
             </button>
-            <button type="button" className="btn btn-small" disabled={busy} onClick={() => void stop()}>
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              data-tooltip="停止容器：停止 EEG Demo 容器，保留映像與資料 volume"
+              onClick={() => void stop()}
+            >
               {actionPending === 'demo:stop' ? '停止中…' : '停止容器'}
             </button>
           </>
@@ -76,11 +95,25 @@ function DemoBanner(): React.JSX.Element | null {
             type="button"
             className="btn btn-primary"
             disabled={busy || (!demo.composeAvailable && !demo.imagePresent)}
+            data-tooltip="啟動 EEG Demo 容器：以 docker compose up -d --build 啟動（或 fallback docker run），套用最新程式碼"
             onClick={() => void start()}
           >
-            {actionPending === 'demo:start' ? '啟動中…（首次可能建置映像）' : '啟動 EEG Demo 容器'}
+            {actionPending === 'demo:start' ? '啟動中…（會建置映像）' : '啟動 EEG Demo 容器'}
           </button>
         )}
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={busy || !demo.composeAvailable}
+          data-tooltip={
+            demo.composeAvailable
+              ? '重建映像：執行 docker compose up -d --build --force-recreate，重新建置映像並重建容器以套用最新程式碼'
+              : '找不到 eeg_demo/docker-compose.yml，無法重建映像'
+          }
+          onClick={() => void rebuild()}
+        >
+          {actionPending === 'demo:rebuild' ? '重建中…' : '重建映像'}
+        </button>
       </div>
     </section>
   )
@@ -134,6 +167,7 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
                 type="button"
                 className="btn btn-small"
                 disabled={actionPending !== null}
+                data-tooltip="重啟：執行 docker restart，重新啟動此容器（不重建映像）"
                 onClick={() => void act('restart')}
               >
                 {actionPending === `restart:${detail.id}` ? '重啟中…' : '重啟'}
@@ -142,6 +176,7 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
                 type="button"
                 className="btn btn-danger btn-small"
                 disabled={actionPending !== null}
+                data-tooltip="停止：執行 docker stop，停止此容器（保留容器與資料 volume）"
                 onClick={() => void act('stop')}
               >
                 {actionPending === `stop:${detail.id}` ? '停止中…' : '停止'}
@@ -152,6 +187,7 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
               type="button"
               className="btn btn-primary btn-small"
               disabled={actionPending !== null}
+              data-tooltip="啟動：執行 docker start，啟動此已停止的容器"
               onClick={() => void act('start')}
             >
               {actionPending === `start:${detail.id}` ? '啟動中…' : '啟動'}
@@ -160,6 +196,7 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
           <button
             type="button"
             className="btn btn-small"
+            data-tooltip="重新整理：重新讀取容器 inspect 詳情與最新日誌"
             onClick={() => {
               void loadDetail()
               void loadLogs()
@@ -173,7 +210,12 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
       {actionError ? (
         <div className="error-box" role="alert">
           <span>{actionError}</span>
-          <button type="button" className="btn btn-small" onClick={clearActionError}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="關閉錯誤訊息"
+            onClick={clearActionError}
+          >
             關閉
           </button>
         </div>
@@ -238,6 +280,7 @@ function ContainerDetailView({ detail }: { detail: DockerContainerDetail }): Rea
                     <button
                       type="button"
                       className="btn btn-small"
+                      data-tooltip={`開啟連接埠：在瀏覽器開啟 http://127.0.0.1:${port.hostPort}（容器內 ${port.containerPort}/${port.protocol}）`}
                       onClick={() => void open(`http://127.0.0.1:${port.hostPort}`)}
                     >
                       開啟
@@ -350,7 +393,7 @@ function DockerLogsPanel({
       <div className="section-heading">
         <h3>日誌（最近 {logsTail} 行）</h3>
         <div className="docker-log-controls">
-          <label className="muted small">
+          <label className="muted small" data-tooltip="顯示行數：設定 docker logs --tail 要讀取的最後 N 行日誌">
             顯示行數
             <select
               aria-label="日誌顯示行數"
@@ -363,7 +406,10 @@ function DockerLogsPanel({
               <option value={1000}>1000</option>
             </select>
           </label>
-          <label className="muted small docker-auto-refresh">
+          <label
+            className="muted small docker-auto-refresh"
+            data-tooltip="自動更新：容器執行中時每 4 秒自動重新讀取日誌"
+          >
             <input
               type="checkbox"
               checked={autoRefresh}
@@ -371,7 +417,13 @@ function DockerLogsPanel({
             />
             自動更新
           </label>
-          <button type="button" className="btn btn-small" disabled={logsLoading} onClick={() => void loadLogs()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={logsLoading}
+            data-tooltip="重新載入：立即重新讀取此容器最近 N 行日誌"
+            onClick={() => void loadLogs()}
+          >
             {logsLoading ? '載入中…' : '重新載入'}
           </button>
         </div>
@@ -389,7 +441,11 @@ function DockerLogsPanel({
           讀取日誌中…
         </p>
       ) : (
-        <pre className="docker-logs" aria-label="容器日誌內容">
+        <pre
+          className="docker-logs"
+          aria-label="容器日誌內容"
+          data-tooltip="容器日誌：docker logs 的 stdout／stderr 輸出（最近 N 行，過長時只保留最後 200,000 字元）"
+        >
           {logs?.text?.trim() ? logs.text : '尚無日誌輸出。'}
         </pre>
       )}
@@ -423,7 +479,12 @@ function DockerMain(): React.JSX.Element {
       <div className="docker-empty">
         <h2>Docker 目前無法使用</h2>
         <p className="muted">{error ?? overview?.error?.message ?? '請確認 Docker Desktop 已啟動。'}</p>
-        <button type="button" className="btn btn-primary" onClick={() => void refresh()}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-tooltip="重新連線：重新檢查 Docker daemon 並讀取容器清單"
+          onClick={() => void refresh()}
+        >
           重新連線
         </button>
       </div>
@@ -445,7 +506,12 @@ function DockerMain(): React.JSX.Element {
       ) : detailError ? (
         <div className="error-box" role="alert">
           <span>讀取容器詳情失敗：{detailError}</span>
-          <button type="button" className="btn btn-small" onClick={() => void refresh()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="重新整理：重新讀取 Docker 容器清單與詳情"
+            onClick={() => void refresh()}
+          >
             重新整理
           </button>
         </div>

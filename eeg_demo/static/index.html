@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MIA EEG Research Demo</title>
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261224-2" />
   </head>
   <body>
     <header class="topbar">
@@ -28,13 +28,21 @@
     <main>
       <section class="card upload-card" aria-label="Analyze EEG">
         <div class="upload-grid">
-          <label class="file-drop" for="file-input">
+          <label
+            class="file-drop"
+            for="file-input"
+            data-tooltip="上傳 EEGMMIDB 1.0.0 的 EDF 檔（僅支援 runs 4/8/12、固定 16 通道 T1/T2 運動想像）"
+          >
             <span class="file-drop-title">Upload EEGMMIDB EDF</span>
             <span class="file-drop-hint" id="file-hint">Run 4 / 8 / 12 motor imagery (T1 left fist / T2 right fist)</span>
             <input id="file-input" type="file" accept=".edf" />
           </label>
           <div class="control-stack">
-            <label class="field" for="ica-mode">
+            <label
+              class="field"
+              for="ica-mode"
+              data-tooltip="ICA artifact handling：flagged 會自動排除規則標記的偽跡成分（研究 Demo 規則，非人工審核）；none 僅檢視波形與 ICA 診斷，停用預測與 PSD"
+            >
               <span>ICA artifact handling</span>
               <select id="ica-mode">
                 <option value="flagged">Remove flagged artifact components (default; research-demo rule, no manual review)</option>
@@ -42,9 +50,31 @@
               </select>
             </label>
             <div class="button-row">
-              <button id="analyze-btn" class="primary" type="button">Analyze uploaded EDF</button>
-              <button id="sample-btn" class="secondary" type="button">Run held-out sample (S030R04)</button>
-              <button id="rerun-btn" class="ghost" type="button" hidden>Re-run current source</button>
+              <button
+                id="analyze-btn"
+                class="primary"
+                type="button"
+                data-tooltip="Analyze uploaded EDF：分析所選 EDF 並執行濾波、ICA、epoch、PSD+ML 與 EEGNet 推論"
+              >
+                Analyze uploaded EDF
+              </button>
+              <button
+                id="sample-btn"
+                class="secondary"
+                type="button"
+                data-tooltip="Run held-out sample：執行內建 held-out 受試者 S030 的 R04 範例（僅供 Demo，不是泛化或臨床證據）"
+              >
+                Run held-out sample (S030R04)
+              </button>
+              <button
+                id="rerun-btn"
+                class="ghost"
+                type="button"
+                hidden
+                data-tooltip="Re-run current source：使用目前來源與 ICA 模式重新執行分析"
+              >
+                Re-run current source
+              </button>
             </div>
           </div>
         </div>
@@ -74,7 +104,13 @@
             <p class="muted small" id="result-subtitle"></p>
           </div>
           <div class="button-row">
-            <button id="download-report" type="button">Download Pipeline Report JSON</button>
+            <button
+              id="download-report"
+              type="button"
+              data-tooltip="Download Pipeline Report JSON：下載包含輸入 SHA-256、參數、模型版本、ICA 診斷與結果指紋的完整 Pipeline Report"
+            >
+              Download Pipeline Report JSON
+            </button>
           </div>
         </div>
         <div class="notice-banner" id="notice-banner" role="note">
@@ -94,20 +130,60 @@
         <section class="card" id="waveform-panel" aria-label="Waveforms">
           <div class="panel-head">
             <h3>Raw / Filtered / ICA cleaned waveforms</h3>
-            <div class="inline-controls">
-              <label for="waveform-channel">Channel
-                <select id="waveform-channel"></select>
-              </label>
-              <label for="waveform-series">View
-                <select id="waveform-series">
-                  <option value="compare">Filtered vs ICA cleaned</option>
-                  <option value="raw">Raw</option>
-                  <option value="filtered">Filtered (1–40 Hz, avg ref)</option>
-                  <option value="ica">ICA cleaned</option>
-                </select>
-              </label>
-            </div>
           </div>
+          <section class="waveform-filter-shell" id="waveform-filters" aria-label="Waveform filters">
+            <div class="waveform-filter-rows" id="waveform-filter-rows">
+              <div class="waveform-filter-row">
+                <span class="waveform-filter-label">Channel</span>
+                <div class="waveform-chips" id="waveform-channel-chips" role="group" aria-label="Channel"></div>
+              </div>
+              <div class="waveform-filter-row">
+                <span class="waveform-filter-label">View</span>
+                <div class="waveform-chips" id="waveform-series-chips" role="group" aria-label="View">
+                  <button
+                    class="waveform-chip is-active"
+                    type="button"
+                    data-waveform-series="compare"
+                    aria-pressed="true"
+                    data-tooltip="Filtered vs ICA cleaned：同時疊加 1–40 Hz 平均參考濾波後波形與 ICA 清理後波形，比較偽跡移除前後差異"
+                  >
+                    Filtered vs ICA cleaned
+                  </button>
+                  <button
+                    class="waveform-chip"
+                    type="button"
+                    data-waveform-series="raw"
+                    aria-pressed="false"
+                    data-tooltip="Raw：原始 EDF 訊號（尚未濾波、平均參考或重採樣）"
+                  >
+                    Raw
+                  </button>
+                  <button
+                    class="waveform-chip"
+                    type="button"
+                    data-waveform-series="filtered"
+                    aria-pressed="false"
+                    data-tooltip="Filtered (1–40 Hz, avg ref)：1–40 Hz 零相位 FIR、平均參考並重採樣至 128 Hz 的波形"
+                  >
+                    Filtered (1–40 Hz, avg ref)
+                  </button>
+                  <button
+                    class="waveform-chip"
+                    type="button"
+                    data-waveform-series="ica"
+                    aria-pressed="false"
+                    data-tooltip="ICA cleaned：依規則式 ICA 候選排除後的清理波形（研究 Demo 自動規則，非人工審核或臨床分類器）"
+                  >
+                    ICA cleaned
+                  </button>
+                </div>
+              </div>
+              <div class="waveform-filter-row waveform-filter-row-summary">
+                <span class="waveform-filter-label">目前</span>
+                <div class="waveform-filter-summary" id="waveform-filter-summary" role="status" aria-live="polite">Channel — · View Filtered vs ICA cleaned</div>
+              </div>
+            </div>
+          </section>
           <div class="canvas-wrap">
             <canvas id="waveform-canvas" height="280" aria-label="EEG waveform chart"></canvas>
           </div>
@@ -183,6 +259,6 @@
       <span>Research / education only · Not a medical device</span>
     </footer>
 
-    <script src="/static/app.js"></script>
+    <script src="/static/app.js?v=20261224-2"></script>
   </body>
 </html>

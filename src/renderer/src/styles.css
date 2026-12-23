@@ -3299,6 +3299,13 @@ input.top-search-input::placeholder {
   pointer-events: none;
 }
 
+.global-tooltip {
+  z-index: 300;
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .openspec-change-tooltip-content {
   display: flex;
   flex-direction: column;

@@ -25,12 +25,32 @@
     text: '#e6edf7'
   };
 
+  const SERIES_LABELS = {
+    compare: 'Filtered vs ICA cleaned',
+    raw: 'Raw',
+    filtered: 'Filtered (1–40 Hz, avg ref)',
+    ica: 'ICA cleaned'
+  };
+
+  const CHANNEL_TOOLTIPS = {
+    Fp1: 'Fp1（左前額極）：前額電極，常用於觀察眼動／眨眼等前額偽跡',
+    C3: 'C3（左中央）：左側運動皮質附近，T1 左手運動想像的主要觀察通道',
+    Cz: 'Cz（中央中線）：頭頂中央，輔助觀察雙側運動想像',
+    C4: 'C4（右中央）：右側運動皮質附近，T2 右手運動想像的主要觀察通道'
+  };
+
+  function channelTooltip(channel) {
+    return CHANNEL_TOOLTIPS[channel] || `${channel} 通道波形`;
+  }
+
   const state = {
     info: null,
     currentSource: null, // { kind: 'file'|'sample', file?: File }
     lastResult: null,
     polling: false,
-    activeJobId: null
+    activeJobId: null,
+    waveformChannel: 'Fp1',
+    waveformSeries: 'compare'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -267,14 +287,38 @@
     ctx.restore();
   }
 
+  function syncWaveformFilterControls() {
+    const channels = (state.lastResult && state.lastResult.visuals.waveforms.channels) || [];
+    if (channels.length > 0 && !channels.includes(state.waveformChannel)) {
+      state.waveformChannel = channels[0];
+    }
+    if (!SERIES_LABELS[state.waveformSeries]) state.waveformSeries = 'compare';
+    for (const button of document.querySelectorAll('#waveform-channel-chips [data-waveform-channel]')) {
+      const active = button.dataset.waveformChannel === state.waveformChannel;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    for (const button of document.querySelectorAll('#waveform-series-chips [data-waveform-series]')) {
+      const active = button.dataset.waveformSeries === state.waveformSeries;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    const summary = $('waveform-filter-summary');
+    if (summary) {
+      summary.textContent =
+        `Channel ${state.waveformChannel || '—'} · View ${SERIES_LABELS[state.waveformSeries] || state.waveformSeries}`;
+    }
+  }
+
   function drawWaveform() {
     const result = state.lastResult;
     if (!result) return;
     const waves = result.visuals.waveforms;
     const canvas = $('waveform-canvas');
     const { ctx, width, height } = setupCanvas(canvas);
-    const channel = $('waveform-channel').value || waves.channels[0];
-    const series = $('waveform-series').value || 'compare';
+    const channels = waves.channels || [];
+    const channel = channels.includes(state.waveformChannel) ? state.waveformChannel : channels[0];
+    const series = SERIES_LABELS[state.waveformSeries] ? state.waveformSeries : 'compare';
     const times = waves.times_sec || [];
     const seriesEntries = [];
     if (series === 'raw') seriesEntries.push({ label: 'Raw', data: waves.raw_uv[channel], color: COLORS.raw });
@@ -327,8 +371,8 @@
     ctx.restore();
     const down = waves.downsampled || {};
     $('waveform-note').textContent =
-      `Channel ${channel} · ${down.original_samples || '?'} samples decimated to ${down.displayed_points || times.length} points ` +
-      `(step ${down.decimation_step || 1}). Source file was not modified.`;
+      `Channel ${channel} · View ${SERIES_LABELS[series]} · ${down.original_samples || '?'} samples decimated to ` +
+      `${down.displayed_points || times.length} points (step ${down.decimation_step || 1}). Source file was not modified.`;
   }
 
   function renderIca(result) {
@@ -509,16 +553,23 @@
 
   function populateWaveControls(result) {
     const waves = result.visuals.waveforms;
-    const channelSelect = $('waveform-channel');
-    const previous = channelSelect.value;
-    clearChildren(channelSelect);
-    for (const channel of waves.channels || []) {
-      const option = document.createElement('option');
-      option.value = channel;
-      option.textContent = channel;
-      channelSelect.appendChild(option);
+    const channels = waves.channels || [];
+    if (!channels.includes(state.waveformChannel)) {
+      state.waveformChannel = channels[0] || 'Fp1';
     }
-    if ((waves.channels || []).includes(previous)) channelSelect.value = previous;
+    const channelChips = $('waveform-channel-chips');
+    clearChildren(channelChips);
+    for (const channel of channels) {
+      const button = makeEl('button', 'waveform-chip', channel);
+      button.type = 'button';
+      button.dataset.waveformChannel = channel;
+      button.dataset.tooltip = channelTooltip(channel);
+      button.setAttribute('aria-label', `${channel}：${channelTooltip(channel)}`);
+      button.setAttribute('aria-pressed', channel === state.waveformChannel ? 'true' : 'false');
+      if (channel === state.waveformChannel) button.classList.add('is-active');
+      channelChips.appendChild(button);
+    }
+    syncWaveformFilterControls();
   }
 
   function renderResult(payload) {
@@ -687,8 +738,21 @@
       }
     });
 
-    $('waveform-channel').addEventListener('change', drawWaveform);
-    $('waveform-series').addEventListener('change', drawWaveform);
+    $('waveform-filters').addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('button') : null;
+      if (!target) return;
+      const channel = target.dataset.waveformChannel;
+      const series = target.dataset.waveformSeries;
+      if (channel) {
+        state.waveformChannel = channel;
+      } else if (series) {
+        state.waveformSeries = series;
+      } else {
+        return;
+      }
+      syncWaveformFilterControls();
+      drawWaveform();
+    });
 
     $('download-report').addEventListener('click', () => {
       if (!state.lastResult) return;

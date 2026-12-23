@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/analysis'
 import type { EegMetadata, EegSignalResult } from '../../../shared/types'
 import { formatDateTime, formatMs, getMia } from '../lib/mia'
+import { eegChannelTooltip } from '../lib/eeg-channel-info'
 import { drawEegWaveforms, eegCanvasHeight, EEG_ROW_HEIGHT } from '../lib/eeg-draw'
 import { useEegStore } from '../store/eeg-store'
 import { EegAdvancedPanel } from './EegAdvancedPanel'
@@ -84,6 +85,7 @@ function MontageSummary({ result }: { result: Record<string, unknown> }): React.
           viewBox="0 0 280 160"
           role="img"
           aria-label="電極座標 2D 分布"
+          data-tooltip="Montage 電極座標 2D 分布：藍點為標準 montage 對應到的 EEG 通道位置"
         >
           <rect x="2" y="2" width="276" height="156" rx="12" fill="none" stroke="#2a3a48" />
           {points.map((point) => {
@@ -170,7 +172,13 @@ function CompareCanvas({
       <p className="muted small">
         {meta ? `${meta.name} · ${meta.format} · ${meta.sfreq} Hz` : '尚未載入'}
       </p>
-      <canvas ref={canvasRef} className="eeg-canvas" role="img" aria-label={`${label}波形畫布`} />
+      <canvas
+        ref={canvasRef}
+        className="eeg-canvas"
+        role="img"
+        aria-label={`${label}波形畫布`}
+        data-tooltip={`${label}波形畫布：與另一側使用相同時間窗與振幅刻度，方便比較前後處理差異`}
+      />
       {rows.length === 0 ? <p className="muted small">尚無可比較的訊號</p> : null}
     </div>
   )
@@ -216,6 +224,7 @@ function JobRow({
             type="button"
             className="btn btn-small"
             disabled={!canCancel}
+            data-tooltip="取消分析 Job：停止目前排隊或執行中的分析工作並清理暫存檔"
             onClick={() => onCancel(job.jobId)}
           >
             {job.status === 'cancelling' ? '取消中…' : '取消'}
@@ -226,6 +235,7 @@ function JobRow({
             type="button"
             className="btn btn-small"
             disabled={!runtimeAvailable}
+            data-tooltip="重試分析 Job：以相同 Recipe 與來源重新建立分析工作"
             onClick={() => onRetry(job.jobId)}
           >
             重試
@@ -261,6 +271,7 @@ function RunRow({
           className="btn btn-small"
           onClick={() => onSelect(run.runId)}
           aria-pressed={selected}
+          data-tooltip="檢視 Manifest：顯示此 Run 的 Recipe／Input SHA-256、環境版本、通道與產物資訊"
         >
           檢視 Manifest
         </button>
@@ -272,6 +283,7 @@ function RunRow({
           type="button"
           className="btn btn-small"
           disabled={disabled}
+          data-tooltip="載入衍生結果：將此 Run 的衍生 FIF 載入 EEG Viewer 檢視（原始檔仍保留）"
           onClick={() => onLoad(run.runId)}
         >
           載入衍生結果
@@ -280,6 +292,7 @@ function RunRow({
           type="button"
           className="btn btn-small"
           disabled={disabled}
+          data-tooltip="前後比較：並列比較原始波形與此 Run 衍生波形（相同時間窗與振幅刻度）"
           onClick={() => onCompare(run.runId)}
         >
           前後比較
@@ -288,6 +301,7 @@ function RunRow({
           type="button"
           className="btn btn-small"
           disabled={disabled}
+          data-tooltip="匯出 FIF：將此 Run 的衍生雙精度 FIF 另存到本機"
           onClick={() => onExport(run.runId, 'fif')}
         >
           匯出 FIF
@@ -296,6 +310,7 @@ function RunRow({
           type="button"
           className="btn btn-small"
           disabled={disabled}
+          data-tooltip="匯出 Manifest：將此 Run 的 Run Manifest JSON 另存到本機"
           onClick={() => onExport(run.runId, 'manifest')}
         >
           匯出 Manifest
@@ -507,30 +522,66 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
               key={preset}
               type="button"
               className="btn btn-small"
+              data-tooltip={`新增 ${label} 濾波步驟：${label === 'high_pass' ? '保留高於截止頻率的訊號' : label === 'low_pass' ? '保留低於截止頻率的訊號' : label === 'band_pass' ? '保留指定頻帶內的訊號' : '移除指定頻率的窄帶干擾（如 50/60 Hz）'}`}
               onClick={() => addFilterStep(preset)}
             >
               新增 {label}
             </button>
           ))}
-          <button type="button" className="btn btn-small" onClick={() => addAverageReferenceStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Average Reference：以所有未排除 EEG 通道的平均值作為共同參考"
+            onClick={() => addAverageReferenceStep()}
+          >
             新增 Average Reference
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addResampleStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Resample：將訊號重新取樣到指定取樣率（Hz）"
+            onClick={() => addResampleStep()}
+          >
             新增 Resample
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addBipolarReferenceStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Bipolar Reference：以電極配對（A-B）差值作為參考"
+            onClick={() => addBipolarReferenceStep()}
+          >
             新增 Bipolar Reference
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addReferenceChannelsStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Channel Reference：以指定通道作為參考電極"
+            onClick={() => addReferenceChannelsStep()}
+          >
             新增 Channel Reference
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addInterpolateBadsStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增壞通道內插：以 regression 或 nearest mean 補償人工確認的壞通道"
+            onClick={() => addInterpolateBadsStep()}
+          >
             新增壞通道內插
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addWaveletDenoiseStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Wavelet 去噪：以小波閾值抑制雜訊（研究性前處理）"
+            onClick={() => addWaveletDenoiseStep()}
+          >
             新增 Wavelet 去噪
           </button>
-          <button type="button" className="btn btn-small" onClick={() => addRegressReferenceStep()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="新增 Regression 去噪：以指定參考通道做線性回歸並扣除其貢獻"
+            onClick={() => addRegressReferenceStep()}
+          >
             新增 Regression 去噪
           </button>
         </div>
@@ -547,6 +598,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                     type="button"
                     className="btn btn-small"
                     disabled={index === 0}
+                    data-tooltip="上移：將此 Recipe 步驟往前移動，改變實際套用順序"
                     onClick={() => moveStep(step.id, -1)}
                   >
                     上移
@@ -555,11 +607,17 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                     type="button"
                     className="btn btn-small"
                     disabled={index === recipeDraft.steps.length - 1}
+                    data-tooltip="下移：將此 Recipe 步驟往後移動，改變實際套用順序"
                     onClick={() => moveStep(step.id, 1)}
                   >
                     下移
                   </button>
-                  <button type="button" className="btn btn-small" onClick={() => removeStep(step.id)}>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    data-tooltip="移除：從 Recipe 移除此步驟（不會修改原始 EEG 檔案）"
+                    onClick={() => removeStep(step.id)}
+                  >
                     移除
                   </button>
                 </div>
@@ -736,7 +794,12 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
           </div>
         ) : null}
         <div className="analysis-recipe-actions">
-          <button type="button" className="btn btn-small" onClick={() => validateDraft()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="驗證 Recipe：由 Python worker 檢查步驟參數並計算 recipe_sha256"
+            onClick={() => validateDraft()}
+          >
             驗證 Recipe
           </button>
           <span className="analysis-hash-line" aria-label="Python recipe_sha256">
@@ -766,9 +829,12 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                       type="checkbox"
                       aria-label={`排除通道 ${channel.name}`}
                       checked={checked}
+                      data-tooltip={`排除通道 ${channel.name}：${eegChannelTooltip(channel.name, channel.type, channel.unit)}；排除後不參與 Filter 與 Average Reference，也不內插`}
                       onChange={() => toggleExcludedChannel(channel.name)}
                     />
-                    <span>{channel.name}</span>
+                    <span data-tooltip={eegChannelTooltip(channel.name, channel.type, channel.unit)}>
+                      {channel.name}
+                    </span>
                     <span className="muted small">
                       {checked ? '已排除（不內插、不參與運算、保留原值）' : '參與 EEG 處理'}
                     </span>
@@ -795,6 +861,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="通道品質報告：檢查各通道振幅、平坦度、雜訊等品質指標並列出建議壞通道"
             onClick={() => void runFoundationTool('quality')}
           >
             通道品質報告
@@ -803,6 +870,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="Epochs 摘要：依事件註記切分 0–4 秒 epochs 並回傳 trial 數與 shape"
             onClick={() => void runFoundationTool('epochs', { tminSec: 0, tmaxSec: 4 })}
           >
             Epochs 摘要
@@ -811,6 +879,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="ICA 元件檢視：對前 30 秒訊號執行 FastICA 並列出元件統計與偽跡候選"
             onClick={() => void runFoundationTool('ica', { maxSeconds: 30 })}
           >
             ICA 元件檢視
@@ -819,6 +888,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="ASR 摘要：以 ASR（Artifact Subspace Reconstruction）估計偽跡子空間摘要"
             onClick={() => void runFoundationTool('asr', { calibrationSeconds: 10 })}
           >
             ASR 摘要
@@ -827,6 +897,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="EMD 摘要：經驗模態分解前 256 samples，回傳 IMF 數量與能量摘要"
             onClick={() => void runFoundationTool('emd', { maxSamples: 256 })}
           >
             EMD 摘要
@@ -835,6 +906,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-small"
             disabled={foundationTool.loading || !activeMeta}
+            data-tooltip="Montage 電極座標：載入 standard_1005 電極 2D 座標並標示缺少座標的通道"
             onClick={() => void runFoundationTool('montage', { montage: 'standard_1005' })}
           >
             Montage 電極座標
@@ -876,6 +948,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                               type="checkbox"
                               aria-label={`人工確認壞通道 ${channel.name}`}
                               checked={checked}
+                              data-tooltip={`人工確認壞通道 ${channel.name}：${eegChannelTooltip(channel.name)}；勾選後可加入壞通道內插步驟`}
                               onChange={() =>
                                 setConfirmedBadSelection((current) =>
                                   current.includes(channel.name)
@@ -884,7 +957,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                                 )
                               }
                             />
-                            <span>{channel.name}</span>
+                            <span data-tooltip={eegChannelTooltip(channel.name)}>{channel.name}</span>
                             <span className="muted small">
                               {channel.reasons.length > 0 ? channel.reasons.join('、') : '品質警示'}
                             </span>
@@ -899,6 +972,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
                     type="button"
                     className="btn btn-small"
                     disabled={confirmedBadSelection.length === 0}
+                    data-tooltip="以人工確認壞通道新增內插步驟：將勾選的壞通道加入 interpolate_bads Recipe 步驟"
                     onClick={() => {
                       addInterpolateBadsStep(confirmedBadSelection.join(','))
                       setConfirmedBadSelection([])
@@ -927,6 +1001,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn"
             disabled={controlsDisabled || draftInvalid || preview.loading}
+            data-tooltip="Preview（非正式）：先以目前 Recipe 試算波形與摘要，不寫入正式 Run 歷史或 Manifest"
             onClick={() => void runPreview()}
           >
             {preview.loading ? 'Preview 執行中…' : 'Preview（非正式）'}
@@ -935,6 +1010,7 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
             type="button"
             className="btn btn-primary"
             disabled={controlsDisabled || draftInvalid}
+            data-tooltip="執行正式分析（Run）：建立 FIFO 分析 Job，完成後原子發布衍生 FIF 與 Run Manifest"
             onClick={() => void startJob()}
           >
             執行正式分析（Run）
@@ -1024,7 +1100,12 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
       <section className="analysis-section" aria-label="本機 Run 歷史">
         <div className="section-heading">
           <h3>本機 Run 歷史</h3>
-          <button type="button" className="btn btn-small" onClick={() => void refreshRuns()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="重新整理歷史：重新掃描本機已發布的 Run Manifest 與衍生結果"
+            onClick={() => void refreshRuns()}
+          >
             重新整理歷史
           </button>
         </div>
@@ -1162,7 +1243,12 @@ export function EegAnalysisWorkbench(): React.JSX.Element {
         <section className="analysis-section analysis-compare" aria-label="前後波形比較">
           <div className="section-heading">
             <h3>前後波形比較</h3>
-            <button type="button" className="btn btn-small" onClick={() => closeCompare()}>
+            <button
+              type="button"
+              className="btn btn-small"
+              data-tooltip="關閉比較：結束原始與衍生波形的前後比較面板"
+              onClick={() => closeCompare()}
+            >
               關閉比較
             </button>
           </div>

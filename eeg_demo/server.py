@@ -110,6 +110,15 @@ def create_app(
                     )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def static_no_store(request: Request, call_next):
+        """Keep local demo HTML/JS/CSS fresh after rebuilding the container."""
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.exception_handler(PipelineError)
     async def _pipeline_error_handler(_request: Request, exc: PipelineError) -> JSONResponse:
         return _pipeline_http_error(exc)

@@ -26,6 +26,7 @@ export function DicomAside(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={importing}
+          data-tooltip="匯入 DICOM 檔案：選擇一個或多個本機 DICOM 檔案並解析為 Study／Series／Instance"
           onClick={() => void importViaDialog('files')}
         >
           匯入 DICOM 檔案
@@ -34,6 +35,7 @@ export function DicomAside(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={importing}
+          data-tooltip="匯入資料夾：遞迴掃描本機資料夾中的 DICOM 檔案並匯入"
           onClick={() => void importViaDialog('folder')}
         >
           匯入資料夾

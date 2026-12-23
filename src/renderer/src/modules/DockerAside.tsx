@@ -57,6 +57,7 @@ export function DockerAside(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={loading || refreshing}
+          data-tooltip="重新整理：重新讀取目前 Docker 容器清單與 EEG Demo 狀態"
           onClick={() => void refresh()}
         >
           {loading || refreshing ? '更新中…' : '重新整理'}
@@ -66,7 +67,12 @@ export function DockerAside(): React.JSX.Element {
       {error ? (
         <div className="error-box" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn btn-small" onClick={() => void refresh()}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="重試：重新連線 Docker daemon 並讀取容器清單"
+            onClick={() => void refresh()}
+          >
             重試
           </button>
         </div>
@@ -84,13 +90,19 @@ export function DockerAside(): React.JSX.Element {
           <div className="aside-actions">
             {demo.state === 'running' ? (
               <>
-                <button type="button" className="btn btn-primary btn-small" onClick={() => void openDemo()}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-small"
+                  data-tooltip="開啟 Demo：在瀏覽器開啟本機 EEG Research Demo 網頁"
+                  onClick={() => void openDemo()}
+                >
                   開啟 Demo
                 </button>
                 <button
                   type="button"
                   className="btn btn-small"
                   disabled={demoBusy}
+                  data-tooltip="停止：停止 EEG Demo 容器（保留映像與資料 volume）"
                   onClick={() => void stopDemo()}
                 >
                   {actionPending === 'demo:stop' ? '停止中…' : '停止'}
@@ -101,6 +113,7 @@ export function DockerAside(): React.JSX.Element {
                 type="button"
                 className="btn btn-primary btn-small"
                 disabled={demoBusy || (!demo.composeAvailable && !demo.imagePresent)}
+                data-tooltip="啟動 EEG Demo：以 docker compose up -d --build 啟動容器（找不到 compose 時 fallback docker run）"
                 onClick={() => void startDemo()}
               >
                 {actionPending === 'demo:start' ? '啟動中…' : '啟動 EEG Demo'}
@@ -118,7 +131,12 @@ export function DockerAside(): React.JSX.Element {
       {actionError ? (
         <div className="error-box" role="alert">
           <span>{actionError}</span>
-          <button type="button" className="btn btn-small" onClick={clearActionError}>
+          <button
+            type="button"
+            className="btn btn-small"
+            data-tooltip="關閉錯誤訊息"
+            onClick={clearActionError}
+          >
             關閉
           </button>
         </div>
@@ -146,6 +164,7 @@ export function DockerAside(): React.JSX.Element {
                     className={`docker-container-row${selected ? ' selected' : ''}`}
                     aria-pressed={selected}
                     aria-label={`容器 ${container.name}`}
+                    data-tooltip={`容器 ${container.name}：${dockerStateLabel(container.state)} · ${container.status} · 映像 ${container.image}${ports ? ` · 連接埠 ${ports}` : ''}`}
                     onClick={() => void selectContainer(container.id)}
                   >
                     <span className="docker-container-main">

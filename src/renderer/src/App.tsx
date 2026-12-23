@@ -5,6 +5,7 @@ import { getMia } from './lib/mia'
 import { AboutDialog } from './components/AboutDialog'
 import { AccountDialog } from './components/AccountDialog'
 import { GlobalSearch } from './components/GlobalSearch'
+import { GlobalTooltip } from './components/GlobalTooltip'
 import { LibraryPickerDialog } from './components/LibraryPickerDialog'
 import { MetadataPanel } from './components/MetadataPanel'
 import { NavRail } from './components/NavRail'
@@ -369,6 +370,7 @@ export function App(): React.JSX.Element {
       </button>
       <StatusBar />
       <Toasts />
+      <GlobalTooltip />
       <UpdateDialog />
       <LibraryPickerDialog />
       <AboutDialog />

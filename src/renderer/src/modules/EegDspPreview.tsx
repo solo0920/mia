@@ -146,6 +146,7 @@ export function EegDspPreview(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={busy || chunks.length === 0}
+          data-tooltip="DSP 預覽目前緩衝：將最近 32 個串流 chunks 送入本機 causal DSP session 並取回二進位封包"
           onClick={() => void runPreview()}
         >
           {busy ? 'DSP 處理中…' : 'DSP 預覽目前緩衝'}
@@ -154,6 +155,7 @@ export function EegDspPreview(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={!dspSessionId || busy}
+          data-tooltip="清除 DSP 工作階段：刪除本機 DSP session 並清除目前預覽結果"
           onClick={() => void clearSession()}
         >
           清除 DSP 工作階段
@@ -162,6 +164,7 @@ export function EegDspPreview(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           disabled={!batch || parquetBusy}
+          data-tooltip="寫入 Parquet（研究）：將目前 DSP 預覽的 raw／filtered 波形批次寫入本機 Parquet 錄製"
           onClick={() => {
             const mia = getMia()
             if (!mia || !batch) return

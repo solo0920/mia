@@ -211,6 +211,7 @@ export function EegStreamCanvas({
         role="img"
         aria-label="即時串流波形畫布"
         data-testid="eeg-stream-canvas"
+        data-tooltip="即時串流波形畫布：顯示最近 1 秒的模擬 fixture 波形；序列缺口會以斷線呈現，不插值補齊"
       />
       {chunks.length === 0 ? (
         <div className="eeg-empty-overlay" aria-label="等待即時串流資料">
@@ -451,7 +452,7 @@ export function EegStreamPanel({
             className="eeg-simulated-badge"
             role="note"
             data-testid="eeg-stream-simulated-badge"
-            title="內建 fixture 重播，非真實裝置擷取"
+            data-tooltip="模擬資料：內建 fixture 重播，非真實裝置擷取"
           >
             模擬資料
           </span>
@@ -466,6 +467,7 @@ export function EegStreamPanel({
           type="button"
           className="btn btn-primary btn-small"
           disabled={!canStart}
+          data-tooltip="開始：啟動本機即時串流工作階段並重播內建 fixture（模擬資料）"
           onClick={() => void handleStart()}
         >
           開始
@@ -474,6 +476,7 @@ export function EegStreamPanel({
           type="button"
           className="btn btn-small"
           disabled={!canPause}
+          data-tooltip="暫停：停止接受新排程，等待目前 in-flight chunk 完成後進入 PAUSED"
           onClick={() => void runCommand('pause', (mia) => mia.eegStream.pause())}
         >
           暫停
@@ -482,6 +485,7 @@ export function EegStreamPanel({
           type="button"
           className="btn btn-small"
           disabled={!canResume}
+          data-tooltip="繼續：先續送緩衝中的 chunk，再恢復串流生產（不補播）"
           onClick={() => void runCommand('resume', (mia) => mia.eegStream.resume())}
         >
           繼續
@@ -490,11 +494,12 @@ export function EegStreamPanel({
           type="button"
           className="btn btn-small"
           disabled={!canStop || pendingAction === 'stop'}
+          data-tooltip="停止：結束目前串流工作階段並清空佇列／緩衝"
           onClick={() => void runCommand('stop', (mia) => mia.eegStream.stop())}
         >
           停止
         </button>
-        <label className="field-inline">
+        <label className="field-inline" data-tooltip="播放速度：只改變 fixture 發送節奏（0.5×–4×），不改變訊號時間軸">
           <span>播放速度</span>
           <select
             aria-label="播放速度"
@@ -509,7 +514,7 @@ export function EegStreamPanel({
             ))}
           </select>
         </label>
-        <label className="field-inline">
+        <label className="field-inline" data-tooltip="波形振幅：即時波形畫布的顯示電壓刻度（µV）">
           <span>波形振幅</span>
           <select
             aria-label="即時波形振幅刻度"
@@ -535,7 +540,7 @@ export function EegStreamPanel({
             className="eeg-stream-status-dot"
             role="img"
             aria-label={`串流狀態：${indicatorLabel}`}
-            title={`串流狀態：${indicatorLabel}`}
+            data-tooltip={`串流狀態：${indicatorLabel}（模擬 fixture 重播）`}
             data-state={indicator}
           />
           <span className="eeg-stream-status-text">串流狀態：{indicatorLabel}</span>

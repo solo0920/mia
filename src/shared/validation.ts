@@ -1084,7 +1084,7 @@ export const DOCKER_LOGS_TAIL_DEFAULT = 200
 export const DOCKER_LOGS_TAIL_MIN = 1
 export const DOCKER_LOGS_TAIL_MAX = 1000
 const DOCKER_ACTIONS: readonly DockerActionRequest['action'][] = ['start', 'stop', 'restart']
-const DOCKER_DEMO_ACTIONS: readonly DockerEegDemoRequest['action'][] = ['start', 'stop']
+const DOCKER_DEMO_ACTIONS: readonly DockerEegDemoRequest['action'][] = ['start', 'stop', 'rebuild']
 
 export function validateDockerContainerId(raw: unknown): ValidationResult<string> {
   if (typeof raw !== 'string' || raw.trim() === '') {
@@ -1151,7 +1151,7 @@ export function validateDockerEegDemoRequest(raw: unknown): ValidationResult<Doc
     typeof raw.action !== 'string' ||
     !DOCKER_DEMO_ACTIONS.includes(raw.action as DockerEegDemoRequest['action'])
   ) {
-    return { ok: false, errors: [{ field: 'action', message: 'action 必須是 start 或 stop' }] }
+    return { ok: false, errors: [{ field: 'action', message: 'action 必須是 start、stop 或 rebuild' }] }
   }
   return { ok: true, value: { action: raw.action as DockerEegDemoRequest['action'] } }
 }

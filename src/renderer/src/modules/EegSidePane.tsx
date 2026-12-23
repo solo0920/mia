@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { BackendBandPowers, EegPsdResult } from '../../../shared/types'
+import { eegChannelTooltip } from '../lib/eeg-channel-info'
 import { useAppStore } from '../store/app-store'
 import { useEngineStore } from '../store/engine-store'
 import { useEegStore } from '../store/eeg-store'
@@ -73,6 +74,7 @@ function PsdChart({ psd }: { psd: EegPsdResult }): React.JSX.Element {
         role="img"
         aria-label={`功率譜密度圖，峰值頻率 ${psd.peakFrequency.toFixed(2)} Hz`}
         className="psd-svg"
+        data-tooltip={`功率譜密度（PSD）圖：顯示 ${psd.channel} 通道的 Welch PSD 曲線，峰值頻率 ${psd.peakFrequency.toFixed(2)} Hz`}
       >
         <rect x="0" y="0" width={points.width} height={points.height} fill="#0b1117" rx="4" />
         <line
@@ -197,7 +199,9 @@ export function EegSidePane(): React.JSX.Element {
         {channelInfo ? (
           <dl className="summary-list">
             <dt>名稱</dt>
-            <dd>{channelInfo.name}</dd>
+            <dd data-tooltip={eegChannelTooltip(channelInfo.name, channelInfo.type, channelInfo.unit)}>
+              {channelInfo.name}
+            </dd>
             <dt>類型</dt>
             <dd>{channelInfo.type}</dd>
             <dt>單位</dt>
@@ -233,6 +237,7 @@ export function EegSidePane(): React.JSX.Element {
             <button
               type="button"
               className="btn btn-small"
+              data-tooltip="前往設定：開啟「設定 → 遠端後端」以填入 x570 GPU 後端 URL 與 Token"
               onClick={() => {
                 const app = useAppStore.getState()
                 app.setSettingsCategory('backend')
@@ -250,6 +255,7 @@ export function EegSidePane(): React.JSX.Element {
                 type="button"
                 className="btn btn-small"
                 disabled={analysisLoading}
+                data-tooltip="執行遠端分析：將目前 EEG 送往已設定的 x570 GPU 後端計算頻帶功率與主頻"
                 onClick={() => void runRemoteAnalysis()}
               >
                 {analysisLoading ? '分析中…' : '執行遠端分析'}
@@ -289,7 +295,7 @@ export function EegSidePane(): React.JSX.Element {
                   <tbody>
                     {analysis.channels.map((channel) => (
                       <tr key={channel.name}>
-                        <td>{channel.name}</td>
+                        <td data-tooltip={eegChannelTooltip(channel.name)}>{channel.name}</td>
                         <td>{channel.dominantFrequencyHz.toFixed(1)}</td>
                         {BAND_KEYS.map((band) => (
                           <td key={band.key}>
@@ -317,8 +323,8 @@ export function EegSidePane(): React.JSX.Element {
                 <button
                   type="button"
                   className="annotation-button"
+                  data-tooltip={`事件註記：${annotation.description}（${annotation.onset.toFixed(2)} 秒，持續 ${annotation.duration.toFixed(2)} 秒）；點擊將時間視窗移至事件位置`}
                   onClick={() => jumpToAnnotation(annotation.onset)}
-                  title="點擊將時間視窗移至事件位置"
                 >
                   <span className="annotation-onset">{annotation.onset.toFixed(2)} 秒</span>
                   <span>{annotation.description}</span>

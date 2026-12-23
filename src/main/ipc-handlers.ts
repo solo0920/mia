@@ -242,9 +242,9 @@ export function createIpcHandlers(deps: IpcHandlerDeps): Record<string, IpcHandl
       const valid = validateDockerEegDemoRequest(rawRequest)
       if (!valid.ok) return validationFail(valid.errors)
       const service = requireDockerService(deps)
-      return ok(
-        valid.value.action === 'start' ? await service.startEegDemo() : await service.stopEegDemo()
-      )
+      if (valid.value.action === 'start') return ok(await service.startEegDemo())
+      if (valid.value.action === 'rebuild') return ok(await service.rebuildEegDemo())
+      return ok(await service.stopEegDemo())
     }),
     [IPC.dockerOpenUrl]: safe(async (rawUrl) => {
       const valid = validateDockerServiceUrl(rawUrl)
