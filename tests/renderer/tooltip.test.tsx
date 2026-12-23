@@ -71,4 +71,43 @@ describe('global data-tooltip layer', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('放大：縮小時間視窗長度')
     expect(useAppStore.getState().activeModule).toBe('eeg')
   })
+
+  it('updates the canvas tooltip with the hovered EEG channel meaning', async () => {
+    const mia = createMockMia()
+    installMia(mia.api)
+    await renderHydratedApp()
+    clickNav('EEG')
+    const main = screen.getByRole('main')
+    fireEvent.click(within(main).getByRole('button', { name: '載入 T0 合成 EEG' }))
+    const canvas = (await within(main).findByRole('img', { name: 'EEG 波形畫布' })) as HTMLCanvasElement
+    canvas.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 800,
+        bottom: 208,
+        width: 800,
+        height: 208,
+        toJSON: () => ({})
+      }) as DOMRect
+
+    // sampleEegMeta channels: Fz (row 0), Cz (row 1), Pz (row 2), rowHeight 64, top padding 8.
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 100, pointerId: 1 })
+    await waitFor(() =>
+      expect(canvas).toHaveAttribute('data-tooltip', expect.stringContaining('Cz：中央中線'))
+    )
+    fireEvent.mouseOver(canvas, { clientX: 300, clientY: 100 })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Cz：中央中線')
+
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 20, pointerId: 1 })
+    await waitFor(() =>
+      expect(canvas).toHaveAttribute('data-tooltip', expect.stringContaining('Fz：額葉中線'))
+    )
+    fireEvent.mouseMove(canvas, { clientX: 300, clientY: 20 })
+    await waitFor(() =>
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Fz：額葉中線')
+    )
+  })
 })

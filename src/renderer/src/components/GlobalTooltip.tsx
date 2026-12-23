@@ -23,12 +23,39 @@ export function GlobalTooltip(): React.JSX.Element | null {
   const tooltipRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const show = (target: Element): void => {
-      const text = target.getAttribute('data-tooltip')
-      if (!text) return
+    const buildState = (
+      target: Element,
+      text: string,
+      cursor?: { x: number; y: number }
+    ): TooltipState => {
       const rect = target.getBoundingClientRect()
       const viewportWidth = window.innerWidth || 1024
       const viewportHeight = window.innerHeight || 768
+      const followCursor =
+        cursor !== undefined &&
+        (target.hasAttribute('data-tooltip-cursor') || rect.height > viewportHeight * 0.5)
+      if (followCursor && cursor) {
+        let left = cursor.x + 14
+        if (left + TOOLTIP_MAX_WIDTH > viewportWidth - VIEWPORT_MARGIN) {
+          left = cursor.x - 14 - TOOLTIP_MAX_WIDTH
+        }
+        left = Math.min(
+          Math.max(VIEWPORT_MARGIN, left),
+          Math.max(VIEWPORT_MARGIN, viewportWidth - TOOLTIP_MAX_WIDTH - VIEWPORT_MARGIN)
+        )
+        const placement =
+          cursor.y + TOOLTIP_ESTIMATED_HEIGHT > viewportHeight && cursor.y > TOOLTIP_ESTIMATED_HEIGHT
+            ? 'top'
+            : 'bottom'
+        return placement === 'top'
+          ? {
+              text,
+              left,
+              bottom: Math.max(VIEWPORT_MARGIN, viewportHeight - cursor.y + 14),
+              placement
+            }
+          : { text, left, top: cursor.y + 14, placement }
+      }
       const left = Math.min(
         Math.max(VIEWPORT_MARGIN, rect.left),
         Math.max(VIEWPORT_MARGIN, viewportWidth - TOOLTIP_MAX_WIDTH - VIEWPORT_MARGIN)
@@ -37,26 +64,53 @@ export function GlobalTooltip(): React.JSX.Element | null {
         rect.bottom + TOOLTIP_ESTIMATED_HEIGHT > viewportHeight && rect.top > TOOLTIP_ESTIMATED_HEIGHT
           ? 'top'
           : 'bottom'
-      setState(
-        placement === 'top'
-          ? {
-              text,
-              left,
-              bottom: Math.max(VIEWPORT_MARGIN, viewportHeight - rect.top + VIEWPORT_MARGIN),
-              placement
-            }
-          : {
-              text,
-              left,
-              top: rect.bottom + VIEWPORT_MARGIN,
-              placement
-            }
-      )
+      return placement === 'top'
+        ? {
+            text,
+            left,
+            bottom: Math.max(VIEWPORT_MARGIN, viewportHeight - rect.top + VIEWPORT_MARGIN),
+            placement
+          }
+        : {
+            text,
+            left,
+            top: rect.bottom + VIEWPORT_MARGIN,
+            placement
+          }
+    }
+    const show = (target: Element, cursor?: { x: number; y: number }): void => {
+      const text = target.getAttribute('data-tooltip')
+      if (!text) return
+      setState(buildState(target, text, cursor))
     }
     const hide = (): void => setState(null)
     const onMouseOver = (event: MouseEvent): void => {
       const target = event.target instanceof Element ? event.target.closest('[data-tooltip]') : null
-      if (target) show(target)
+      if (target) show(target, { x: event.clientX, y: event.clientY })
+    }
+    const onMouseMove = (event: MouseEvent): void => {
+      const target = event.target instanceof Element ? event.target.closest('[data-tooltip]') : null
+      if (!target) return
+      const text = target.getAttribute('data-tooltip')
+      if (!text) return
+      setState((current) => {
+        const rect = target.getBoundingClientRect()
+        const viewportHeight = window.innerHeight || 768
+        const follows =
+          target.hasAttribute('data-tooltip-cursor') || rect.height > viewportHeight * 0.5
+        if (current && current.text === text && !follows) return current
+        const next = buildState(target, text, { x: event.clientX, y: event.clientY })
+        if (
+          current &&
+          current.text === next.text &&
+          current.left === next.left &&
+          current.top === next.top &&
+          current.bottom === next.bottom
+        ) {
+          return current
+        }
+        return next
+      })
     }
     const onMouseOut = (event: MouseEvent): void => {
       const target = event.target instanceof Element ? event.target.closest('[data-tooltip]') : null
@@ -77,6 +131,7 @@ export function GlobalTooltip(): React.JSX.Element | null {
       if (event.key === 'Escape') hide()
     }
     document.addEventListener('mouseover', onMouseOver)
+    document.addEventListener('mousemove', onMouseMove)
     document.addEventListener('mouseout', onMouseOut)
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
@@ -85,6 +140,7 @@ export function GlobalTooltip(): React.JSX.Element | null {
     window.addEventListener('resize', hide)
     return () => {
       document.removeEventListener('mouseover', onMouseOver)
+      document.removeEventListener('mousemove', onMouseMove)
       document.removeEventListener('mouseout', onMouseOut)
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)

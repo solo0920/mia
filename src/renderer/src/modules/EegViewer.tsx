@@ -6,6 +6,7 @@ import {
   EEG_TOP_PADDING,
   type EegPatternOverlayInput
 } from '../lib/eeg-draw'
+import { eegChannelTooltip } from '../lib/eeg-channel-info'
 import { getMia } from '../lib/mia'
 import { EegPatternSearchBar } from '../components/EegPatternSearchBar'
 import { EegPatternArrowRail } from '../components/EegPatternArrowRail'
@@ -97,6 +98,7 @@ export function EegViewer({
   const [dragging, setDragging] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [hoverBoundary, setHoverBoundary] = useState(false)
+  const [hoveredChannel, setHoveredChannel] = useState<string | null>(null)
 
   const visibleNames = useMemo(
     () => visibleChannelNames(meta, visibleChannels),
@@ -182,6 +184,20 @@ export function EegViewer({
     const scaleY = rect.height > 0 ? canvasHeight / rect.height : 1
     return (e.clientY - rect.top) * scaleY
   }
+
+  const channelAtCanvasY = (y: number): string | null => {
+    if (visibleRows.length === 0) return null
+    const index = Math.floor((y - EEG_TOP_PADDING) / rowHeight)
+    if (index < 0 || index >= visibleRows.length) return null
+    return visibleRows[index]?.channel ?? null
+  }
+
+  const hoveredChannelInfo = hoveredChannel
+    ? meta.channels.find((channel) => channel.name === hoveredChannel) ?? null
+    : null
+  const canvasTooltip = hoveredChannel
+    ? `${eegChannelTooltip(hoveredChannel, hoveredChannelInfo?.type, hoveredChannelInfo?.unit)}；拖曳波形可左右平移時間位置，拖曳列邊界可調整通道列高`
+    : 'EEG 波形畫布：每列為一個通道的 min/max 波形包封；移到不同通道列可查看該通道說明；拖曳列邊界可調整所有通道列高，拖曳波形可左右平移時間位置'
 
   useEffect(() => {
     if (!active) return
@@ -276,8 +292,11 @@ export function EegViewer({
       return
     }
     if (!resize && !drag) {
-      const next = hitsRowBoundary(canvasPointY(e))
+      const y = canvasPointY(e)
+      const next = hitsRowBoundary(y)
       setHoverBoundary((prev) => (prev === next ? prev : next))
+      const nextChannel = next ? null : channelAtCanvasY(y)
+      setHoveredChannel((prev) => (prev === nextChannel ? prev : nextChannel))
     }
   }
 
@@ -305,7 +324,10 @@ export function EegViewer({
   }
 
   const handleCanvasPointerLeave = (): void => {
-    if (!dragRef.current && !resizeRef.current) setHoverBoundary(false)
+    if (!dragRef.current && !resizeRef.current) {
+      setHoverBoundary(false)
+      setHoveredChannel(null)
+    }
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -521,7 +543,8 @@ export function EegViewer({
             className={`eeg-canvas${dragging ? ' dragging' : ''}${resizing ? ' resizing' : ''}${hoverBoundary && !dragging && !resizing ? ' row-hover' : ''}`}
             role="img"
             aria-label="EEG 波形畫布"
-            data-tooltip="EEG 波形畫布：每列為一個通道的 min/max 波形包封；拖曳列邊界可調整所有通道列高，拖曳波形可左右平移時間位置"
+            data-tooltip={canvasTooltip}
+            data-tooltip-cursor="true"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerEnd}
