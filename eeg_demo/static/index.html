@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MIA EEG Research Demo</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="brand">MIA</span>
+        <div>
+          <h1>EEG Research Demo</h1>
+          <p class="subtitle">
+            Raw EDF → MNE filter/reference → ICA artifact review → PSD+ML &amp; EEGNet predictions
+          </p>
+        </div>
+      </div>
+      <div class="badges" aria-label="Scope badges">
+        <span>EEGMMIDB 1.0.0</span>
+        <span>Run 4 / 8 / 12</span>
+        <span>EDF only</span>
+        <span class="badge-warn">Research only · Not clinical</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="card upload-card" aria-label="Analyze EEG">
+        <div class="upload-grid">
+          <label class="file-drop" for="file-input">
+            <span class="file-drop-title">Upload EEGMMIDB EDF</span>
+            <span class="file-drop-hint" id="file-hint">Run 4 / 8 / 12 motor imagery (T1 left fist / T2 right fist)</span>
+            <input id="file-input" type="file" accept=".edf" />
+          </label>
+          <div class="control-stack">
+            <label class="field" for="ica-mode">
+              <span>ICA artifact handling</span>
+              <select id="ica-mode">
+                <option value="flagged">Remove flagged artifact components (default)</option>
+                <option value="none">Show ICA review only (keep all components)</option>
+              </select>
+            </label>
+            <div class="button-row">
+              <button id="analyze-btn" class="primary" type="button">Analyze uploaded EDF</button>
+              <button id="sample-btn" class="secondary" type="button">Run held-out sample (S030R04)</button>
+              <button id="rerun-btn" class="ghost" type="button" hidden>Re-run current source</button>
+            </div>
+          </div>
+        </div>
+        <p class="muted small" id="upload-hint">
+          Fixed 16-channel montage · 1–40 Hz zero-phase FIR · average reference · 128 Hz · 0.5–3.5 s T1/T2 epochs.
+          The source file is never modified.
+        </p>
+      </section>
+
+      <section id="status-panel" class="card status-card" aria-live="polite" hidden>
+        <div class="status-head">
+          <span id="status-stage">Queued</span>
+          <span id="status-percent">0%</span>
+        </div>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+          <div id="progress-fill"></div>
+        </div>
+        <p id="status-detail" class="muted small">Waiting to start…</p>
+        <div id="error-box" class="error-box" role="alert" hidden></div>
+      </section>
+
+      <section id="results" hidden>
+        <div class="result-head">
+          <div>
+            <h2>Analysis result</h2>
+            <p class="muted small" id="result-subtitle"></p>
+          </div>
+          <div class="button-row">
+            <button id="download-report" type="button">Download Pipeline Report JSON</button>
+          </div>
+        </div>
+        <div class="notice-banner" role="note">
+          Research and education demo only — not a clinical diagnostic device, not for emotion recognition,
+          and no clinical accuracy is claimed. The bundled sample subject S030 was excluded from final model training.
+        </div>
+
+        <section class="card summary-card" aria-label="Prediction summary">
+          <div class="model-summary" id="psd-summary"></div>
+          <div class="model-summary" id="eegnet-summary"></div>
+          <dl class="meta-grid" id="meta-grid"></dl>
+        </section>
+
+        <section class="card" id="waveform-panel" aria-label="Waveforms">
+          <div class="panel-head">
+            <h3>Raw / Filtered / ICA cleaned waveforms</h3>
+            <div class="inline-controls">
+              <label for="waveform-channel">Channel
+                <select id="waveform-channel"></select>
+              </label>
+              <label for="waveform-series">View
+                <select id="waveform-series">
+                  <option value="compare">Filtered vs ICA cleaned</option>
+                  <option value="raw">Raw</option>
+                  <option value="filtered">Filtered (1–40 Hz, avg ref)</option>
+                  <option value="ica">ICA cleaned</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="waveform-canvas" height="280" aria-label="EEG waveform chart"></canvas>
+          </div>
+          <p class="muted small" id="waveform-note"></p>
+        </section>
+
+        <section class="card" id="ica-panel" aria-label="ICA artifact review">
+          <h3>ICA artifact review</h3>
+          <div id="ica-stats" class="stat-chips"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Component</th>
+                  <th>Kurtosis</th>
+                  <th>Frontal proxy corr</th>
+                  <th>Mixing energy</th>
+                  <th>Candidate</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="ica-table-body"></tbody>
+            </table>
+          </div>
+          <p class="muted small" id="ica-note"></p>
+        </section>
+
+        <section class="card" id="psd-panel" aria-label="PSD and band powers">
+          <h3>PSD curve and five-band powers</h3>
+          <div class="canvas-wrap">
+            <canvas id="psd-canvas" height="280" aria-label="Power spectral density chart"></canvas>
+          </div>
+          <div id="band-bars" class="band-bars"></div>
+          <p class="muted small" id="psd-note"></p>
+        </section>
+
+        <section class="card" id="prediction-panel" aria-label="Model predictions">
+          <h3>Per-trial predictions and confidence</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Trial</th>
+                  <th>Onset (s)</th>
+                  <th>True event</th>
+                  <th>PSD+ML P(T2)</th>
+                  <th>PSD+ML predicted</th>
+                  <th>EEGNet P(T2)</th>
+                  <th>EEGNet predicted</th>
+                </tr>
+              </thead>
+              <tbody id="trials-table-body"></tbody>
+            </table>
+          </div>
+          <p class="muted small">
+            Per-trial probabilities are averaged for the file-level prediction. T1 = left fist motor imagery,
+            T2 = right fist motor imagery. Research baseline only.
+          </p>
+        </section>
+
+        <section class="card" id="report-panel" aria-label="Pipeline report">
+          <details>
+            <summary>Pipeline Report (JSON) — parameters, hashes, model versions, metrics</summary>
+            <pre id="report-json"></pre>
+          </details>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>MIA EEG Research Demo</span>
+      <span>EEGMMIDB 1.0.0 · ODC-By 1.0 · Schalk et al., PhysioNet, DOI 10.13026/C28G6P</span>
+      <span>Research / education only · Not a medical device</span>
+    </footer>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

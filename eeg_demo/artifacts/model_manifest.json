@@ -1,0 +1,1981 @@
+{
+  "artifacts": [
+    {
+      "metrics": {
+        "config": {
+          "epochs": 200,
+          "feature_layout": "for channel in channels: for band in [delta,theta,alpha,beta,gamma]: log10(abs_uv2+1e-6), relative",
+          "input_dim": 160,
+          "learning_rate": 0.01,
+          "loss": "cross_entropy",
+          "model": "linear_softmax",
+          "n_classes": 2,
+          "normalization": "train_fold_zscore",
+          "optimizer": "Adam",
+          "seed": 42,
+          "weight_decay": 0.0001
+        },
+        "cv": {
+          "accuracy": {
+            "mean": 0.547111,
+            "n": 5,
+            "std": 0.0247
+          },
+          "aurocMacro": {
+            "mean": 0.55868,
+            "n": 5,
+            "std": 0.029242
+          },
+          "balancedAccuracy": {
+            "mean": 0.546517,
+            "n": 5,
+            "std": 0.024498
+          },
+          "ece": {
+            "mean": 0.127038,
+            "n": 5,
+            "std": 0.030859
+          },
+          "logLoss": {
+            "mean": 0.761002,
+            "n": 5,
+            "std": 0.03714
+          },
+          "macroF1": {
+            "mean": 0.543876,
+            "n": 5,
+            "std": 0.024706
+          }
+        },
+        "holdout": {
+          "accuracy": 0.577778,
+          "aurocMacro": 0.513889,
+          "balancedAccuracy": 0.5625,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                19,
+                5
+              ],
+              [
+                14,
+                7
+              ]
+            ]
+          },
+          "ece": 0.123307,
+          "epochCount": 45,
+          "logLoss": 0.764327,
+          "macroF1": 0.545455
+        }
+      },
+      "path": "psd_classifier.pt",
+      "role": "psd_ml",
+      "sha256": "a92e4af0d0434f0e3ce4d6e0948cb714df95ea0a703689a32ae13c2857391547",
+      "size_bytes": 5539,
+      "version": "0.1.0"
+    },
+    {
+      "metrics": {
+        "config": {
+          "D": 2,
+          "F1": 8,
+          "F2": 16,
+          "batch_size": 32,
+          "channels": 16,
+          "dropout": 0.25,
+          "epochs": 12,
+          "input_normalization": "per_epoch_channel_zscore",
+          "kernel_length": 64,
+          "learning_rate": 0.001,
+          "loss": "cross_entropy",
+          "n_classes": 2,
+          "optimizer": "Adam",
+          "samples": 385,
+          "seed": 42
+        },
+        "cv": {
+          "accuracy": {
+            "mean": 0.676,
+            "n": 5,
+            "std": 0.04894
+          },
+          "aurocMacro": {
+            "mean": 0.731823,
+            "n": 5,
+            "std": 0.053988
+          },
+          "balancedAccuracy": {
+            "mean": 0.675904,
+            "n": 5,
+            "std": 0.049053
+          },
+          "ece": {
+            "mean": 0.079196,
+            "n": 5,
+            "std": 0.031609
+          },
+          "logLoss": {
+            "mean": 0.617473,
+            "n": 5,
+            "std": 0.057037
+          },
+          "macroF1": {
+            "mean": 0.675355,
+            "n": 5,
+            "std": 0.04934
+          }
+        },
+        "holdout": {
+          "accuracy": 0.666667,
+          "aurocMacro": 0.789683,
+          "balancedAccuracy": 0.654762,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                20,
+                4
+              ],
+              [
+                11,
+                10
+              ]
+            ]
+          },
+          "ece": 0.116036,
+          "epochCount": 45,
+          "logLoss": 0.558987,
+          "macroF1": 0.649351
+        }
+      },
+      "path": "eegnet.pt",
+      "role": "eegnet",
+      "sha256": "eee0135f938b6804f9a4cf994e4c0b06dfca71c66c66ea01c1fd5e4dc6d5f429",
+      "size_bytes": 14025,
+      "version": "0.1.0"
+    }
+  ],
+  "created_at": "2026-12-23T11:22:01Z",
+  "dataset": {
+    "attribution": "EEG Motor Movement/Imagery Dataset (eegmmidb 1.0.0), Schalk et al., PhysioNet, DOI 10.13026/C28G6P, licensed under ODC-By-1.0.",
+    "citation": "Schalk, G. (2009). EEG Motor Movement/Imagery Dataset (version 1.0.0). PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P",
+    "file_count": 90,
+    "id": "eegmmidb",
+    "license": "ODC-By-1.0",
+    "manifest_path": "datasets/manifests/eegmmidb/1.0.0.json",
+    "manifest_sha256": "354ff5083ff12cbeb00c3d004a8ca2a96aa0187cf538a2a34091f7b6567dcd1c",
+    "runs": [
+      4,
+      8,
+      12
+    ],
+    "subject_count": 30,
+    "subjects": [
+      "S001",
+      "S002",
+      "S003",
+      "S004",
+      "S005",
+      "S006",
+      "S007",
+      "S008",
+      "S009",
+      "S010",
+      "S011",
+      "S012",
+      "S013",
+      "S014",
+      "S015",
+      "S016",
+      "S017",
+      "S018",
+      "S019",
+      "S020",
+      "S021",
+      "S022",
+      "S023",
+      "S024",
+      "S025",
+      "S026",
+      "S027",
+      "S028",
+      "S029",
+      "S030"
+    ],
+    "version": "1.0.0"
+  },
+  "demo": "MIA EEG Research Demo",
+  "environment": {
+    "device": "cpu",
+    "mne": "1.13.2",
+    "numpy": "2.4.6",
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "python": "3.11.18",
+    "torch": "2.16.0"
+  },
+  "evaluation": {
+    "baseline_csp_lda": {
+      "cv": {
+        "accuracy": {
+          "mean": 0.558518,
+          "n": 5,
+          "std": 0.012915
+        },
+        "balancedAccuracy": {
+          "mean": 0.557697,
+          "n": 5,
+          "std": 0.013106
+        },
+        "ece": {
+          "mean": null,
+          "n": 0,
+          "std": null
+        },
+        "logLoss": {
+          "mean": 0.688268,
+          "n": 5,
+          "std": 0.006336
+        },
+        "macroF1": {
+          "mean": 0.553801,
+          "n": 5,
+          "std": 0.012972
+        }
+      },
+      "holdout": {
+        "available": true,
+        "metrics": {
+          "accuracy": 0.533333,
+          "balancedAccuracy": 0.5,
+          "cohenKappa": 0.0,
+          "epochCount": 45,
+          "logLoss": 0.718498,
+          "macroF1": 0.347826
+        }
+      },
+      "method": "backend.pytorch_workbench.automation.baselines.evaluate_csp_lda"
+    },
+    "cv_folds": 5,
+    "cv_mean_std": {
+      "csp_lda": {
+        "accuracy": {
+          "mean": 0.558518,
+          "n": 5,
+          "std": 0.012915
+        },
+        "balancedAccuracy": {
+          "mean": 0.557697,
+          "n": 5,
+          "std": 0.013106
+        },
+        "ece": {
+          "mean": null,
+          "n": 0,
+          "std": null
+        },
+        "logLoss": {
+          "mean": 0.688268,
+          "n": 5,
+          "std": 0.006336
+        },
+        "macroF1": {
+          "mean": 0.553801,
+          "n": 5,
+          "std": 0.012972
+        }
+      },
+      "eegnet": {
+        "accuracy": {
+          "mean": 0.676,
+          "n": 5,
+          "std": 0.04894
+        },
+        "aurocMacro": {
+          "mean": 0.731823,
+          "n": 5,
+          "std": 0.053988
+        },
+        "balancedAccuracy": {
+          "mean": 0.675904,
+          "n": 5,
+          "std": 0.049053
+        },
+        "ece": {
+          "mean": 0.079196,
+          "n": 5,
+          "std": 0.031609
+        },
+        "logLoss": {
+          "mean": 0.617473,
+          "n": 5,
+          "std": 0.057037
+        },
+        "macroF1": {
+          "mean": 0.675355,
+          "n": 5,
+          "std": 0.04934
+        }
+      },
+      "psd_ml": {
+        "accuracy": {
+          "mean": 0.547111,
+          "n": 5,
+          "std": 0.0247
+        },
+        "aurocMacro": {
+          "mean": 0.55868,
+          "n": 5,
+          "std": 0.029242
+        },
+        "balancedAccuracy": {
+          "mean": 0.546517,
+          "n": 5,
+          "std": 0.024498
+        },
+        "ece": {
+          "mean": 0.127038,
+          "n": 5,
+          "std": 0.030859
+        },
+        "logLoss": {
+          "mean": 0.761002,
+          "n": 5,
+          "std": 0.03714
+        },
+        "macroF1": {
+          "mean": 0.543876,
+          "n": 5,
+          "std": 0.024706
+        }
+      }
+    },
+    "cv_subjects": [
+      "S001",
+      "S002",
+      "S003",
+      "S004",
+      "S005",
+      "S006",
+      "S007",
+      "S008",
+      "S009",
+      "S010",
+      "S011",
+      "S012",
+      "S013",
+      "S014",
+      "S015",
+      "S016",
+      "S017",
+      "S018",
+      "S019",
+      "S020",
+      "S021",
+      "S022",
+      "S023",
+      "S024",
+      "S025",
+      "S026",
+      "S027",
+      "S028",
+      "S029"
+    ],
+    "folds": [
+      {
+        "csp_lda": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.57037,
+            "balancedAccuracy": 0.569727,
+            "cohenKappa": 0.139608,
+            "epochCount": 270,
+            "logLoss": 0.678576,
+            "macroF1": 0.569212
+          }
+        },
+        "eegnet": {
+          "accuracy": 0.62963,
+          "aurocMacro": 0.680808,
+          "balancedAccuracy": 0.62889,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                93,
+                44
+              ],
+              [
+                56,
+                77
+              ]
+            ]
+          },
+          "ece": 0.079312,
+          "epochCount": 270,
+          "logLoss": 0.656758,
+          "macroF1": 0.628324
+        },
+        "fold": 0,
+        "psd_ml": {
+          "accuracy": 0.548148,
+          "aurocMacro": 0.56369,
+          "balancedAccuracy": 0.546293,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                92,
+                45
+              ],
+              [
+                77,
+                56
+              ]
+            ]
+          },
+          "ece": 0.149308,
+          "epochCount": 270,
+          "logLoss": 0.805924,
+          "macroF1": 0.53997
+        },
+        "train_epochs": 1035,
+        "train_subjects": [
+          "S001",
+          "S002",
+          "S003",
+          "S004",
+          "S005",
+          "S006",
+          "S008",
+          "S009",
+          "S011",
+          "S012",
+          "S013",
+          "S014",
+          "S015",
+          "S016",
+          "S017",
+          "S018",
+          "S020",
+          "S021",
+          "S022",
+          "S023",
+          "S025",
+          "S026",
+          "S029"
+        ],
+        "val_epochs": 270,
+        "val_subjects": [
+          "S007",
+          "S010",
+          "S019",
+          "S024",
+          "S027",
+          "S028"
+        ]
+      },
+      {
+        "csp_lda": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.548148,
+            "balancedAccuracy": 0.547465,
+            "cohenKappa": 0.095055,
+            "epochCount": 270,
+            "logLoss": 0.686844,
+            "macroF1": 0.543919
+          }
+        },
+        "eegnet": {
+          "accuracy": 0.648148,
+          "aurocMacro": 0.716747,
+          "balancedAccuracy": 0.647717,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                96,
+                40
+              ],
+              [
+                55,
+                79
+              ]
+            ]
+          },
+          "ece": 0.053692,
+          "epochCount": 270,
+          "logLoss": 0.618119,
+          "macroF1": 0.646748
+        },
+        "fold": 1,
+        "psd_ml": {
+          "accuracy": 0.551852,
+          "aurocMacro": 0.562939,
+          "balancedAccuracy": 0.551471,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                82,
+                54
+              ],
+              [
+                67,
+                67
+              ]
+            ]
+          },
+          "ece": 0.093004,
+          "epochCount": 270,
+          "logLoss": 0.720684,
+          "macroF1": 0.550464
+        },
+        "train_epochs": 1035,
+        "train_subjects": [
+          "S003",
+          "S004",
+          "S007",
+          "S008",
+          "S009",
+          "S010",
+          "S011",
+          "S012",
+          "S013",
+          "S014",
+          "S016",
+          "S017",
+          "S018",
+          "S019",
+          "S020",
+          "S021",
+          "S022",
+          "S023",
+          "S024",
+          "S026",
+          "S027",
+          "S028",
+          "S029"
+        ],
+        "val_epochs": 270,
+        "val_subjects": [
+          "S001",
+          "S002",
+          "S005",
+          "S006",
+          "S015",
+          "S025"
+        ]
+      },
+      {
+        "csp_lda": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.548148,
+            "balancedAccuracy": 0.545949,
+            "cohenKappa": 0.092262,
+            "epochCount": 270,
+            "logLoss": 0.694896,
+            "macroF1": 0.5425
+          }
+        },
+        "eegnet": {
+          "accuracy": 0.655556,
+          "aurocMacro": 0.702569,
+          "balancedAccuracy": 0.656291,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                86,
+                52
+              ],
+              [
+                41,
+                91
+              ]
+            ]
+          },
+          "ece": 0.140124,
+          "epochCount": 270,
+          "logLoss": 0.680429,
+          "macroF1": 0.655437
+        },
+        "fold": 2,
+        "psd_ml": {
+          "accuracy": 0.555556,
+          "aurocMacro": 0.551493,
+          "balancedAccuracy": 0.554513,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                83,
+                55
+              ],
+              [
+                65,
+                67
+              ]
+            ]
+          },
+          "ece": 0.13566,
+          "epochCount": 270,
+          "logLoss": 0.778503,
+          "macroF1": 0.553989
+        },
+        "train_epochs": 1035,
+        "train_subjects": [
+          "S001",
+          "S002",
+          "S003",
+          "S005",
+          "S006",
+          "S007",
+          "S008",
+          "S009",
+          "S010",
+          "S012",
+          "S015",
+          "S016",
+          "S017",
+          "S018",
+          "S019",
+          "S021",
+          "S022",
+          "S023",
+          "S024",
+          "S025",
+          "S027",
+          "S028",
+          "S029"
+        ],
+        "val_epochs": 270,
+        "val_subjects": [
+          "S004",
+          "S011",
+          "S013",
+          "S014",
+          "S020",
+          "S026"
+        ]
+      },
+      {
+        "csp_lda": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.548148,
+            "balancedAccuracy": 0.548148,
+            "cohenKappa": 0.096296,
+            "epochCount": 270,
+            "logLoss": 0.685472,
+            "macroF1": 0.543236
+          }
+        },
+        "eegnet": {
+          "accuracy": 0.677778,
+          "aurocMacro": 0.723182,
+          "balancedAccuracy": 0.677778,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                87,
+                48
+              ],
+              [
+                39,
+                96
+              ]
+            ]
+          },
+          "ece": 0.060597,
+          "epochCount": 270,
+          "logLoss": 0.618309,
+          "macroF1": 0.677419
+        },
+        "fold": 3,
+        "psd_ml": {
+          "accuracy": 0.577778,
+          "aurocMacro": 0.603347,
+          "balancedAccuracy": 0.577778,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                89,
+                46
+              ],
+              [
+                68,
+                67
+              ]
+            ]
+          },
+          "ece": 0.089699,
+          "epochCount": 270,
+          "logLoss": 0.71319,
+          "macroF1": 0.574956
+        },
+        "train_epochs": 1035,
+        "train_subjects": [
+          "S001",
+          "S002",
+          "S004",
+          "S005",
+          "S006",
+          "S007",
+          "S009",
+          "S010",
+          "S011",
+          "S013",
+          "S014",
+          "S015",
+          "S016",
+          "S017",
+          "S018",
+          "S019",
+          "S020",
+          "S022",
+          "S024",
+          "S025",
+          "S026",
+          "S027",
+          "S028"
+        ],
+        "val_epochs": 270,
+        "val_subjects": [
+          "S003",
+          "S008",
+          "S012",
+          "S021",
+          "S023",
+          "S029"
+        ]
+      },
+      {
+        "csp_lda": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.577778,
+            "balancedAccuracy": 0.577197,
+            "cohenKappa": 0.15457,
+            "epochCount": 225,
+            "logLoss": 0.695551,
+            "macroF1": 0.570136
+          }
+        },
+        "eegnet": {
+          "accuracy": 0.768889,
+          "aurocMacro": 0.835809,
+          "balancedAccuracy": 0.768845,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                88,
+                25
+              ],
+              [
+                27,
+                85
+              ]
+            ]
+          },
+          "ece": 0.062257,
+          "epochCount": 225,
+          "logLoss": 0.513752,
+          "macroF1": 0.768848
+        },
+        "fold": 4,
+        "psd_ml": {
+          "accuracy": 0.502222,
+          "aurocMacro": 0.511931,
+          "balancedAccuracy": 0.502528,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                49,
+                64
+              ],
+              [
+                48,
+                64
+              ]
+            ]
+          },
+          "ece": 0.167518,
+          "epochCount": 225,
+          "logLoss": 0.786711,
+          "macroF1": 0.5
+        },
+        "train_epochs": 1080,
+        "train_subjects": [
+          "S001",
+          "S002",
+          "S003",
+          "S004",
+          "S005",
+          "S006",
+          "S007",
+          "S008",
+          "S010",
+          "S011",
+          "S012",
+          "S013",
+          "S014",
+          "S015",
+          "S019",
+          "S020",
+          "S021",
+          "S023",
+          "S024",
+          "S025",
+          "S026",
+          "S027",
+          "S028",
+          "S029"
+        ],
+        "val_epochs": 225,
+        "val_subjects": [
+          "S009",
+          "S016",
+          "S017",
+          "S018",
+          "S022"
+        ]
+      }
+    ],
+    "holdout_subject": "S030",
+    "models": {
+      "csp_lda": {
+        "cv": {
+          "accuracy": {
+            "mean": 0.558518,
+            "n": 5,
+            "std": 0.012915
+          },
+          "balancedAccuracy": {
+            "mean": 0.557697,
+            "n": 5,
+            "std": 0.013106
+          },
+          "ece": {
+            "mean": null,
+            "n": 0,
+            "std": null
+          },
+          "logLoss": {
+            "mean": 0.688268,
+            "n": 5,
+            "std": 0.006336
+          },
+          "macroF1": {
+            "mean": 0.553801,
+            "n": 5,
+            "std": 0.012972
+          }
+        },
+        "holdout": {
+          "available": true,
+          "metrics": {
+            "accuracy": 0.533333,
+            "balancedAccuracy": 0.5,
+            "cohenKappa": 0.0,
+            "epochCount": 45,
+            "logLoss": 0.718498,
+            "macroF1": 0.347826
+          }
+        }
+      },
+      "eegnet": {
+        "cv": {
+          "accuracy": {
+            "mean": 0.676,
+            "n": 5,
+            "std": 0.04894
+          },
+          "aurocMacro": {
+            "mean": 0.731823,
+            "n": 5,
+            "std": 0.053988
+          },
+          "balancedAccuracy": {
+            "mean": 0.675904,
+            "n": 5,
+            "std": 0.049053
+          },
+          "ece": {
+            "mean": 0.079196,
+            "n": 5,
+            "std": 0.031609
+          },
+          "logLoss": {
+            "mean": 0.617473,
+            "n": 5,
+            "std": 0.057037
+          },
+          "macroF1": {
+            "mean": 0.675355,
+            "n": 5,
+            "std": 0.04934
+          }
+        },
+        "holdout": {
+          "accuracy": 0.666667,
+          "aurocMacro": 0.789683,
+          "balancedAccuracy": 0.654762,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                20,
+                4
+              ],
+              [
+                11,
+                10
+              ]
+            ]
+          },
+          "ece": 0.116036,
+          "epochCount": 45,
+          "logLoss": 0.558987,
+          "macroF1": 0.649351
+        },
+        "holdout_epochs": 45,
+        "training_epochs": 1305
+      },
+      "psd_ml": {
+        "cv": {
+          "accuracy": {
+            "mean": 0.547111,
+            "n": 5,
+            "std": 0.0247
+          },
+          "aurocMacro": {
+            "mean": 0.55868,
+            "n": 5,
+            "std": 0.029242
+          },
+          "balancedAccuracy": {
+            "mean": 0.546517,
+            "n": 5,
+            "std": 0.024498
+          },
+          "ece": {
+            "mean": 0.127038,
+            "n": 5,
+            "std": 0.030859
+          },
+          "logLoss": {
+            "mean": 0.761002,
+            "n": 5,
+            "std": 0.03714
+          },
+          "macroF1": {
+            "mean": 0.543876,
+            "n": 5,
+            "std": 0.024706
+          }
+        },
+        "holdout": {
+          "accuracy": 0.577778,
+          "aurocMacro": 0.513889,
+          "balancedAccuracy": 0.5625,
+          "confusionMatrix": {
+            "labels": [
+              "T1",
+              "T2"
+            ],
+            "matrix": [
+              [
+                19,
+                5
+              ],
+              [
+                14,
+                7
+              ]
+            ]
+          },
+          "ece": 0.123307,
+          "epochCount": 45,
+          "logLoss": 0.764327,
+          "macroF1": 0.545455
+        },
+        "holdout_epochs": 45,
+        "training_epochs": 1305
+      }
+    },
+    "notes": [
+      "Hyperparameters were fixed before holdout evaluation; holdout is a single subject and is not used for model selection.",
+      "Subject-wise splits prevent same-subject leakage between train and validation.",
+      "Research metrics only; not clinical accuracy."
+    ],
+    "protocol": "5-fold subject-wise cross-validation on subjects S001-S029; S030 held out from final training and evaluated once as demo subject."
+  },
+  "files": [
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R04.edf",
+      "run": 4,
+      "sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d",
+      "size_bytes": 2596896,
+      "subject": "S001"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R08.edf",
+      "run": 8,
+      "sha256": "358fb5189220725141968ae285fbe9e3f36210b834ffba71d940af308e3aca68",
+      "size_bytes": 2596896,
+      "subject": "S001"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S001/S001R12.edf",
+      "run": 12,
+      "sha256": "2b281c9b687b4c4176e83251d74743721f2d6ebd76656a972a3b9c44d9d88cd5",
+      "size_bytes": 2596896,
+      "subject": "S001"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R04.edf",
+      "run": 4,
+      "sha256": "fcd37831378c411d50c223d97ffbc00949be2271d093f1d8e56bbe7c02bd1539",
+      "size_bytes": 2555616,
+      "subject": "S002"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R08.edf",
+      "run": 8,
+      "sha256": "02d64941f6bcd1635bc7dd187a9553331b73933e9771f4e7c59249dfc5632c5a",
+      "size_bytes": 2555616,
+      "subject": "S002"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S002/S002R12.edf",
+      "run": 12,
+      "sha256": "a3d166b23375942a5ccf352924f7766f0ca9cfd1bac7951175e710d978f5239f",
+      "size_bytes": 2555616,
+      "subject": "S002"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R04.edf",
+      "run": 4,
+      "sha256": "7d0732eea963488a53153835524e55c2b68220b0a0c7c5be99e535a9f5367e7f",
+      "size_bytes": 2596896,
+      "subject": "S003"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R08.edf",
+      "run": 8,
+      "sha256": "0f50978bb972e693b8c758a9223a2d9fa35c7f117226391090bcc32a83ce765d",
+      "size_bytes": 2596896,
+      "subject": "S003"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S003/S003R12.edf",
+      "run": 12,
+      "sha256": "bbf7137bfa7905724741e95359fa090439d4422c07bdba16c792acb09ebd6421",
+      "size_bytes": 2596896,
+      "subject": "S003"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R04.edf",
+      "run": 4,
+      "sha256": "c9ddf0294961f0b877192a2479802b9c6c88403682a17b5ad679fd6485aa6f59",
+      "size_bytes": 2555616,
+      "subject": "S004"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R08.edf",
+      "run": 8,
+      "sha256": "1ab5909b183413283a7ea76e35311a68a4688558f0044b9faab3987291cbdb92",
+      "size_bytes": 2555616,
+      "subject": "S004"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S004/S004R12.edf",
+      "run": 12,
+      "sha256": "c44b7be0464d86be4d460ec66432869b7b3e8dcaa2067af02d6e772abf5c11de",
+      "size_bytes": 2555616,
+      "subject": "S004"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R04.edf",
+      "run": 4,
+      "sha256": "956d0857b17b040955fee9b2384f818f85bfb02248c387d9aa7930c42934ca0c",
+      "size_bytes": 2555616,
+      "subject": "S005"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R08.edf",
+      "run": 8,
+      "sha256": "eeed6c328ee256dd2c20d1808e05819bed4ce56b8de1c57914ded00565b6b7bc",
+      "size_bytes": 2555616,
+      "subject": "S005"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S005/S005R12.edf",
+      "run": 12,
+      "sha256": "dfaf07c8ecc583b07363485596258e66a75fb33169496c62918c6dd0803814ce",
+      "size_bytes": 2555616,
+      "subject": "S005"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R04.edf",
+      "run": 4,
+      "sha256": "4bd532bb728e1f2ed2afc0a5c162830a07465b6a4a58e105d1316c6ff1921f3b",
+      "size_bytes": 2555616,
+      "subject": "S006"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R08.edf",
+      "run": 8,
+      "sha256": "006e55ec16590f5f5b9230ac53a2f8fd0660960fa7b4b512ff61f8f7e2f8714e",
+      "size_bytes": 2555616,
+      "subject": "S006"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S006/S006R12.edf",
+      "run": 12,
+      "sha256": "296b5cb14549098dc55ee047cc9ff63faccf480e432b94797ff73cc7209b7353",
+      "size_bytes": 2555616,
+      "subject": "S006"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R04.edf",
+      "run": 4,
+      "sha256": "3b31e50c4a5ebbb25459b1ebdf802b7ca86010857637580aacd53067350553a6",
+      "size_bytes": 2596896,
+      "subject": "S007"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R08.edf",
+      "run": 8,
+      "sha256": "fa8cfc38727e908be4626cf82b19533f7a761f102319696e53e4ee2d61b1092b",
+      "size_bytes": 2596896,
+      "subject": "S007"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S007/S007R12.edf",
+      "run": 12,
+      "sha256": "70cd3287d6b4821661521954206f86dde9f5e62904edd76cc0cf1d03fe112df3",
+      "size_bytes": 2596896,
+      "subject": "S007"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R04.edf",
+      "run": 4,
+      "sha256": "034a26131e1425e6374a459e5887b1f831f7bfdb101a3658d2cd07620cf2c06b",
+      "size_bytes": 2555616,
+      "subject": "S008"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R08.edf",
+      "run": 8,
+      "sha256": "534c25b65a4fa68afe29a5c0272a686ac474e638c86521b177660d888401f374",
+      "size_bytes": 2555616,
+      "subject": "S008"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S008/S008R12.edf",
+      "run": 12,
+      "sha256": "ddced4ba4dc801313554039823fa1826d0dd52648f87a5ee5ada8e9cdd0678c8",
+      "size_bytes": 2555616,
+      "subject": "S008"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R04.edf",
+      "run": 4,
+      "sha256": "705f53460954e465e7a6ef45bd1f64e675548c08e9238dfb1f448713f9e559f8",
+      "size_bytes": 2555616,
+      "subject": "S009"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R08.edf",
+      "run": 8,
+      "sha256": "a8121c688ffca3db1d3b1f61dd53d6636ac91763cd2269b39636c65dfc6e4fe2",
+      "size_bytes": 2555616,
+      "subject": "S009"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S009/S009R12.edf",
+      "run": 12,
+      "sha256": "0c3f9700d6bfd8a8dd797803d61b80852688709011e5863f4e13e9ec3948191f",
+      "size_bytes": 2555616,
+      "subject": "S009"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R04.edf",
+      "run": 4,
+      "sha256": "8e68b22936cbcb7f84ed8ff037cb4a99f01064589d181c8056dbef06c1c7159b",
+      "size_bytes": 2555616,
+      "subject": "S010"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R08.edf",
+      "run": 8,
+      "sha256": "b468e77d0c8a73377b4510220c6be95bdefd572f6ed5c4b5f539c9dc0bdef485",
+      "size_bytes": 2555616,
+      "subject": "S010"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S010/S010R12.edf",
+      "run": 12,
+      "sha256": "0983609a12e6fd9b3ae99fd6968938ec5a3b012948894602233a65b720ac3975",
+      "size_bytes": 2555616,
+      "subject": "S010"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S011/S011R04.edf",
+      "run": 4,
+      "sha256": "072b75496dd935be460bc8ac9c3bf2d1fdcdb62f32ffb552955319abcb24cfe9",
+      "size_bytes": 2555616,
+      "subject": "S011"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S011/S011R08.edf",
+      "run": 8,
+      "sha256": "70b05e696e9faff6566cabda58b9144e1cd8ca3b16e04178309b22ef7bb612b7",
+      "size_bytes": 2555616,
+      "subject": "S011"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S011/S011R12.edf",
+      "run": 12,
+      "sha256": "9034d085bc01c1c738d80a48fdc43059f88c13d587b5de1c59d4a85ecd194ccb",
+      "size_bytes": 2555616,
+      "subject": "S011"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S012/S012R04.edf",
+      "run": 4,
+      "sha256": "974d6c7558c8d8ee48449bf9a1f40cda596febb6365e69e8e65c2d952644017e",
+      "size_bytes": 2555616,
+      "subject": "S012"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S012/S012R08.edf",
+      "run": 8,
+      "sha256": "5d7d13ad211f615a21db64c3a4dbc8ff4ef10dc3f777b8e6441d8942e8d40336",
+      "size_bytes": 2555616,
+      "subject": "S012"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S012/S012R12.edf",
+      "run": 12,
+      "sha256": "2b76c97a6cbc894a85a4f54385997b6aa07d3e9ec040ec1adf61a310b26f5caa",
+      "size_bytes": 2555616,
+      "subject": "S012"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S013/S013R04.edf",
+      "run": 4,
+      "sha256": "796eb8df7d12b32e6ebbfb6756e527217c7b59a282735eb782dd50f5f16c39c8",
+      "size_bytes": 2555616,
+      "subject": "S013"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S013/S013R08.edf",
+      "run": 8,
+      "sha256": "dac533ea38aaa6c7505565059a5a8e19825702e68f5d27f47edd11cff0035736",
+      "size_bytes": 2555616,
+      "subject": "S013"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S013/S013R12.edf",
+      "run": 12,
+      "sha256": "5a4d97f54f5769fb61a64854d46108b2554f1013f0e664810746911f69ea241d",
+      "size_bytes": 2555616,
+      "subject": "S013"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S014/S014R04.edf",
+      "run": 4,
+      "sha256": "7e443b4a4bb000506137ffd79eae9fd915a282f4c6c5aac71ad8b8612072227d",
+      "size_bytes": 2555616,
+      "subject": "S014"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S014/S014R08.edf",
+      "run": 8,
+      "sha256": "a63bc896da7b0fa302c3c3b0ad53a4c54f1a35fd1f66bebb2cedc81cbabc9320",
+      "size_bytes": 2555616,
+      "subject": "S014"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S014/S014R12.edf",
+      "run": 12,
+      "sha256": "e6ef184a364734f2cc0fce314c93ffa545660a89567475f56ddd979a2d0fbc39",
+      "size_bytes": 2555616,
+      "subject": "S014"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S015/S015R04.edf",
+      "run": 4,
+      "sha256": "1721d4a066e0c28221877d0f9e7da2402bdd924a532f5f19261c429def061273",
+      "size_bytes": 2555616,
+      "subject": "S015"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S015/S015R08.edf",
+      "run": 8,
+      "sha256": "70e4dcfa5bb501007b4a502fb1ac6975128fb316de67eb825f8eee00cba9377f",
+      "size_bytes": 2555616,
+      "subject": "S015"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S015/S015R12.edf",
+      "run": 12,
+      "sha256": "a5e56adba75340447849c46eb049b39799ee98d68133357741c6980f8f60c54a",
+      "size_bytes": 2555616,
+      "subject": "S015"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S016/S016R04.edf",
+      "run": 4,
+      "sha256": "501fdb3cc2fb504d2948e7ce665c81e828612cf1af80a0b964b34a13803a4d6b",
+      "size_bytes": 2555616,
+      "subject": "S016"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S016/S016R08.edf",
+      "run": 8,
+      "sha256": "c7d59291f3d037e25c672da1bf0c202f63b7913a0f72401cb73f27deddb5ac24",
+      "size_bytes": 2555616,
+      "subject": "S016"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S016/S016R12.edf",
+      "run": 12,
+      "sha256": "f4e5942da16ca0992db7884a42d0b2a16bad648fc4bbd483f2954a93ca48a931",
+      "size_bytes": 2555616,
+      "subject": "S016"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S017/S017R04.edf",
+      "run": 4,
+      "sha256": "9d13376473bae5b868c07fefde7d4ec465573b393a4831b0142a26812e5b6bf7",
+      "size_bytes": 2555616,
+      "subject": "S017"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S017/S017R08.edf",
+      "run": 8,
+      "sha256": "902e30ad95dd3786fa3d3e0532743edf049850536cf773974fb9fbe3f4475da5",
+      "size_bytes": 2555616,
+      "subject": "S017"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S017/S017R12.edf",
+      "run": 12,
+      "sha256": "ffb8ee6f01d5b12337052ee1eb9e1caccade52937b6999d34925e90634d5b82e",
+      "size_bytes": 2555616,
+      "subject": "S017"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S018/S018R04.edf",
+      "run": 4,
+      "sha256": "0b726bfd4ce56c9fa7417f84f52759c40eb7cd326f06a25374034c199f5fd8bf",
+      "size_bytes": 2555616,
+      "subject": "S018"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S018/S018R08.edf",
+      "run": 8,
+      "sha256": "b417c65a63c4b70f7eedc81ad11f8b5c067be5143d343a250d9397050ec5e27e",
+      "size_bytes": 2555616,
+      "subject": "S018"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S018/S018R12.edf",
+      "run": 12,
+      "sha256": "50b4e74957541c9f1f2161ec3665b58b247727b50ed9284f1d173b9b77d1feef",
+      "size_bytes": 2555616,
+      "subject": "S018"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S019/S019R04.edf",
+      "run": 4,
+      "sha256": "97eda5477ba1fa369a3718b332a0d5ce6a71e37b5153d6472d65b430103a3d06",
+      "size_bytes": 2555616,
+      "subject": "S019"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S019/S019R08.edf",
+      "run": 8,
+      "sha256": "ae16abeb147d185bf9bd6e1ceff37d95f73fa2b3d03561225a35447d72cc8020",
+      "size_bytes": 2555616,
+      "subject": "S019"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S019/S019R12.edf",
+      "run": 12,
+      "sha256": "a3c4942a316f2cc431aaa358288b3c8f55fffa7b832ebca26705f68f007983ea",
+      "size_bytes": 2555616,
+      "subject": "S019"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S020/S020R04.edf",
+      "run": 4,
+      "sha256": "3ff2fd30d246987573897d429b8a6c51cca3f1ea4cfcf8815c49e1f6f6512013",
+      "size_bytes": 2555616,
+      "subject": "S020"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S020/S020R08.edf",
+      "run": 8,
+      "sha256": "05314b692cd4c103071ed616e36f7dec96116f2b5251e0912a35d65782ae9205",
+      "size_bytes": 2555616,
+      "subject": "S020"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S020/S020R12.edf",
+      "run": 12,
+      "sha256": "63ef2b1452fe4a93a84c501f10fc35a234d87eece20f0b563b373229b9b8ae7d",
+      "size_bytes": 2555616,
+      "subject": "S020"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S021/S021R04.edf",
+      "run": 4,
+      "sha256": "9481518d6a0b086d782ba17e78fe12575500ce3c7f25071f29adc5eae093c863",
+      "size_bytes": 2596896,
+      "subject": "S021"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S021/S021R08.edf",
+      "run": 8,
+      "sha256": "8abd01e9b2a9c563469beac4d632727d9b341438b93aea76258ea180de2ac6e5",
+      "size_bytes": 2596896,
+      "subject": "S021"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S021/S021R12.edf",
+      "run": 12,
+      "sha256": "326023193bc901b74d1fcd5e7a88f064643a41842fef121fa031d9f628cbf3ea",
+      "size_bytes": 2596896,
+      "subject": "S021"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S022/S022R04.edf",
+      "run": 4,
+      "sha256": "d2f48578f30b4edea2e138e74854a09e36887f8833a3e0f48cb2346ead82b201",
+      "size_bytes": 2596896,
+      "subject": "S022"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S022/S022R08.edf",
+      "run": 8,
+      "sha256": "8f890909113d536152b987caff0d70c73468b0332dca478783e665598697367a",
+      "size_bytes": 2596896,
+      "subject": "S022"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S022/S022R12.edf",
+      "run": 12,
+      "sha256": "46f0835897374fdc2dbc634bc4c16a61cd03a4ca25506cf923b922629b07674d",
+      "size_bytes": 2596896,
+      "subject": "S022"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S023/S023R04.edf",
+      "run": 4,
+      "sha256": "16ebfe43b2510115dbf1b15a00a429cfbd6b3a1443c2bed08e6755282e06f3c2",
+      "size_bytes": 2555616,
+      "subject": "S023"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S023/S023R08.edf",
+      "run": 8,
+      "sha256": "70f7e8d4af5500e2114eea7db8c50d7c4b822fbd7c92c8907018e3aa094f4ffc",
+      "size_bytes": 2555616,
+      "subject": "S023"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S023/S023R12.edf",
+      "run": 12,
+      "sha256": "366faf95b5e6142e8c6cd9b55da2005533b199983ef0599d73d1535179e7ca5b",
+      "size_bytes": 2555616,
+      "subject": "S023"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S024/S024R04.edf",
+      "run": 4,
+      "sha256": "fe32b65b90079a307b05c42602aa66b3c79e09726ce9457e1d95242b102c6ba1",
+      "size_bytes": 2555616,
+      "subject": "S024"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S024/S024R08.edf",
+      "run": 8,
+      "sha256": "863899a80ad93a9ed8871be3bb775f8e74bf777dbf7a2c3da50e1433ceb3b50c",
+      "size_bytes": 2555616,
+      "subject": "S024"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S024/S024R12.edf",
+      "run": 12,
+      "sha256": "f6287534159e552ed194cd1e3d44719e5ac162691779fd1a6fa3ae535cc036df",
+      "size_bytes": 2555616,
+      "subject": "S024"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S025/S025R04.edf",
+      "run": 4,
+      "sha256": "25ee02ebfe5c2b2a652a295835d7a4da653c5e6b390084b7c78a4daa64336381",
+      "size_bytes": 2555616,
+      "subject": "S025"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S025/S025R08.edf",
+      "run": 8,
+      "sha256": "eca94875e6b247b85ee541ccca3118d259132e96212fcd059ccc943f48c2dd56",
+      "size_bytes": 2555616,
+      "subject": "S025"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S025/S025R12.edf",
+      "run": 12,
+      "sha256": "94a0c6cb21c67381221fdf364c8eadd17ce3b70021c579d0721c22d04c6d2523",
+      "size_bytes": 2555616,
+      "subject": "S025"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S026/S026R04.edf",
+      "run": 4,
+      "sha256": "1e6bb923f94a3b28354244ea4302d213e1656bb309fe3b3ab069e9dc0b2d62ea",
+      "size_bytes": 2555616,
+      "subject": "S026"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S026/S026R08.edf",
+      "run": 8,
+      "sha256": "2c035db71fdf3615a23be361328ff9e9017feb97c097b49a4f6c8aff2c36f1d8",
+      "size_bytes": 2555616,
+      "subject": "S026"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S026/S026R12.edf",
+      "run": 12,
+      "sha256": "681a772c11bbdd917acbf081308f8854c972afb4bf8a05d50fdef1b1c86feff2",
+      "size_bytes": 2555616,
+      "subject": "S026"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S027/S027R04.edf",
+      "run": 4,
+      "sha256": "4089acd89834f5aae1ea194c2d42b469b3dff95700554dbb4f0da68e91d94d48",
+      "size_bytes": 2555616,
+      "subject": "S027"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S027/S027R08.edf",
+      "run": 8,
+      "sha256": "bb50d3febb694639ff3d90cedae79d6f9531f4d6824919ebcc843254acc8cd96",
+      "size_bytes": 2555616,
+      "subject": "S027"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S027/S027R12.edf",
+      "run": 12,
+      "sha256": "d782cd20eb82862f4bb6f74f4fbd507ff2610480f581ccbc6ab885a60be94ac6",
+      "size_bytes": 2555616,
+      "subject": "S027"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S028/S028R04.edf",
+      "run": 4,
+      "sha256": "deee0e2e89467831f8d6d6ad4b142bbe5ffcf79a1e4dc993e1a52b5face5604a",
+      "size_bytes": 2555616,
+      "subject": "S028"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S028/S028R08.edf",
+      "run": 8,
+      "sha256": "f4faed4d95f419e54b95e5232155fa77af1a1a0a739bdc12b3bdfc6edb5f0a79",
+      "size_bytes": 2555616,
+      "subject": "S028"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S028/S028R12.edf",
+      "run": 12,
+      "sha256": "ce460f08c9ece9756e66c7e413e565d106676c865bd9a4fe6aa19097ff693bf7",
+      "size_bytes": 2555616,
+      "subject": "S028"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S029/S029R04.edf",
+      "run": 4,
+      "sha256": "4674f7e44919af804dfd99a38004f6b9ae62b21eacd61ca389df55aa18a00f01",
+      "size_bytes": 2576256,
+      "subject": "S029"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S029/S029R08.edf",
+      "run": 8,
+      "sha256": "a77d299e99458745c7010d023698208f6b0d56cd5f2a74628688d08a600df781",
+      "size_bytes": 2576256,
+      "subject": "S029"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S029/S029R12.edf",
+      "run": 12,
+      "sha256": "9d01ce9be2230b87a47050e0fcdbbfde4ff10144b9466fd286b618e59a81473a",
+      "size_bytes": 2576256,
+      "subject": "S029"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S030/S030R04.edf",
+      "run": 4,
+      "sha256": "41305848c93a818493e0bbfb965d01433bdce1b48e9ea1b355e88e08f5c20f20",
+      "size_bytes": 2576256,
+      "subject": "S030"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S030/S030R08.edf",
+      "run": 8,
+      "sha256": "6d4742bae0754084c96a1b14ff6430203b9d71b619fe9b33b420aa3d6fb83d28",
+      "size_bytes": 2576256,
+      "subject": "S030"
+    },
+    {
+      "epochs": 15,
+      "license_id": "ODC-By-1.0",
+      "path": "S030/S030R12.edf",
+      "run": 12,
+      "sha256": "c1e5ffc5f0876254f77021f0a478bb374e1ef3c1388f8e90694e984aa085ac90",
+      "size_bytes": 2576256,
+      "subject": "S030"
+    }
+  ],
+  "holdout_subjects": [
+    "S030"
+  ],
+  "notices": [
+    "Research and education demo only. Not a clinical diagnostic device; not for emotion recognition; no clinical accuracy is claimed."
+  ],
+  "preprocessing": {
+    "average_reference": true,
+    "channels": [
+      "Fp1",
+      "Fp2",
+      "F3",
+      "Fz",
+      "F4",
+      "Fc3",
+      "Fc1",
+      "Fcz",
+      "Fc2",
+      "Fc4",
+      "C3",
+      "Cz",
+      "C4",
+      "Cp3",
+      "Cpz",
+      "Cp4"
+    ],
+    "epoch": {
+      "samples": 385,
+      "tmax_sec": 3.5,
+      "tmin_sec": 0.5
+    },
+    "filter": {
+      "high_pass_hz": 1.0,
+      "low_pass_hz": 40.0,
+      "phase": "zero",
+      "type": "fir"
+    },
+    "ica": {
+      "correlation_threshold": 0.8,
+      "eog_proxy_channels": [
+        "Fp1",
+        "Fp2"
+      ],
+      "eog_proxy_note": "EEGMMIDB has no dedicated EOG channels; filtered Fp1/Fp2 are used as a frontal blink proxy reference for rule-based candidate flagging only.",
+      "kurtosis_threshold": 8.0,
+      "method": "fastica",
+      "mode_for_training": "flagged",
+      "n_components": 16,
+      "seed": 42
+    },
+    "sfreq_hz": 128.0
+  },
+  "reproduction_command": "python -m eeg_demo.training --manifest datasets/manifests/eegmmidb/1.0.0.json --data-root var/mia-data/raw/eegmmidb/1.0.0 --out eeg_demo/artifacts",
+  "schema_version": 1,
+  "task": {
+    "classes": [
+      {
+        "code": "T1",
+        "index": 0,
+        "label": "Left fist motor imagery"
+      },
+      {
+        "code": "T2",
+        "index": 1,
+        "label": "Right fist motor imagery"
+      }
+    ],
+    "label_mapping": {
+      "T1": 0,
+      "T2": 1
+    },
+    "name": "EEGMMIDB left/right fist motor imagery",
+    "runs": [
+      4,
+      8,
+      12
+    ]
+  },
+  "training_subjects": [
+    "S001",
+    "S002",
+    "S003",
+    "S004",
+    "S005",
+    "S006",
+    "S007",
+    "S008",
+    "S009",
+    "S010",
+    "S011",
+    "S012",
+    "S013",
+    "S014",
+    "S015",
+    "S016",
+    "S017",
+    "S018",
+    "S019",
+    "S020",
+    "S021",
+    "S022",
+    "S023",
+    "S024",
+    "S025",
+    "S026",
+    "S027",
+    "S028",
+    "S029"
+  ]
+}
