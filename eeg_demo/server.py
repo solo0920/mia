@@ -85,6 +85,30 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.manager = job_manager
+    upload_body_overhead_bytes = 256 * 1024
+
+    @app.middleware("http")
+    async def upload_content_length_guard(request: Request, call_next):
+        """Reject obviously oversized uploads before multipart parsing reads the body."""
+        if request.method == "POST" and request.url.path == "/api/v1/demo/jobs":
+            raw_length = request.headers.get("content-length")
+            if raw_length:
+                try:
+                    declared = int(raw_length)
+                except ValueError:
+                    declared = None
+                if declared is not None and declared > upload_limit_bytes + upload_body_overhead_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={
+                            "detail": {
+                                "code": "FILE_TOO_LARGE",
+                                "message": f"上傳請求超過上限 {upload_limit_mb:g} MB",
+                                "details": {"max_mb": upload_limit_mb, "stage": "content_length"},
+                            }
+                        },
+                    )
+        return await call_next(request)
 
     @app.exception_handler(PipelineError)
     async def _pipeline_error_handler(_request: Request, exc: PipelineError) -> JSONResponse:
@@ -153,13 +177,22 @@ def create_app(
                 "filename": SAMPLE_PATH.name,
                 "sha256": sample_sha,
                 "held_out_subject": "S030",
-                "note": "S030 was excluded from final model training; bundled EEGMMIDB run 4 sample.",
+                "note": (
+                    "S030 was excluded from final model training; this single EDF is a demo fixture only "
+                    "and not evidence of model generalisation, external validity, or clinical performance."
+                ),
             },
             "models": bundle_info,
+            "limits": {
+                "max_upload_mb": upload_limit_mb,
+                **job_manager.limits(),
+            },
+            "auth": "none (local/loopback research demo only; use a reverse proxy with auth if exposed)",
             "notices": [
                 RESEARCH_NOTICE,
                 "EEGMMIDB attribution: Schalk et al., PhysioNet, DOI 10.13026/C28G6P, ODC-By 1.0.",
-                "Uploaded temp files are deleted after analysis; only compact report JSON is persisted under the demo data root.",
+                "Uploaded temp files are deleted after analysis; only compact report JSON is persisted under the demo data root (bounded count).",
+                "ica_mode=none is review-only: predictions/PSD/evaluation references are disabled.",
             ],
         }
 

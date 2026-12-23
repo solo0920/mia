@@ -15,9 +15,23 @@ from typing import Any
 from .errors import PipelineError
 from .models import ModelBundle, load_model_bundle
 from .pipeline import analyze_edf, get_default_bundle
-from .preprocessing import VALID_ICA_MODES
+from .preprocessing import ICA_MODE_NONE, VALID_ICA_MODES
 
 SAMPLE_PATH = Path(__file__).resolve().parent / "samples" / "S030R04.edf"
+DEFAULT_MAX_ACTIVE_JOBS = 4
+DEFAULT_MAX_JOBS = 32
+DEFAULT_MAX_REPORTS = 100
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def _utc_now() -> str:
@@ -39,10 +53,21 @@ class JobManager:
         artifacts_dir: str | Path | None = None,
         max_workers: int = 1,
         sample_path: str | Path | None = None,
+        max_jobs: int | None = None,
+        max_active_jobs: int | None = None,
+        max_reports: int | None = None,
     ) -> None:
         self.data_root = Path(data_root).resolve() if data_root else default_data_root()
         self.artifacts_dir = Path(artifacts_dir).resolve() if artifacts_dir else None
         self.sample_path = Path(sample_path).resolve() if sample_path else SAMPLE_PATH.resolve()
+        self.max_jobs = int(max_jobs or _env_positive_int("MIA_EEG_DEMO_MAX_JOBS", DEFAULT_MAX_JOBS))
+        self.max_active_jobs = int(
+            max_active_jobs
+            or _env_positive_int("MIA_EEG_DEMO_MAX_ACTIVE_JOBS", DEFAULT_MAX_ACTIVE_JOBS)
+        )
+        self.max_reports = int(
+            max_reports or _env_positive_int("MIA_EEG_DEMO_MAX_REPORTS", DEFAULT_MAX_REPORTS)
+        )
         self.reports_dir = self.data_root / "reports"
         self.uploads_dir = self.data_root / "uploads"
         self.reports_dir.mkdir(parents=True, exist_ok=True)
@@ -69,6 +94,13 @@ class JobManager:
 
     def bundle_info(self) -> dict[str, Any]:
         return self._get_bundle().info()
+
+    def limits(self) -> dict[str, int]:
+        return {
+            "max_active_jobs": self.max_active_jobs,
+            "max_jobs": self.max_jobs,
+            "max_reports": self.max_reports,
+        }
 
     def new_upload_path(self, suffix: str = ".edf") -> Path:
         target = self.uploads_dir / f"{uuid.uuid4().hex}{suffix}"
@@ -102,9 +134,46 @@ class JobManager:
             "result": None,
         }
         with self._lock:
+            active = sum(
+                1
+                for item in self._jobs.values()
+                if item.get("status") in ("queued", "running")
+            )
+            if active >= self.max_active_jobs:
+                raise PipelineError(
+                    "JOB_QUEUE_FULL",
+                    "分析佇列已滿，請稍後再試",
+                    status_code=429,
+                    details={"max_active_jobs": self.max_active_jobs},
+                )
+            if len(self._jobs) >= self.max_jobs:
+                terminal = sorted(
+                    (
+                        (str(item.get("created_at") or ""), old_id)
+                        for old_id, item in self._jobs.items()
+                        if item.get("status") in ("completed", "failed")
+                    )
+                )
+                while len(self._jobs) >= self.max_jobs and terminal:
+                    _, old_id = terminal.pop(0)
+                    self._jobs.pop(old_id, None)
+                    self._inputs.pop(old_id, None)
+                if len(self._jobs) >= self.max_jobs:
+                    raise PipelineError(
+                        "JOB_STORE_FULL",
+                        "分析工作紀錄已達上限，請稍後再試",
+                        status_code=429,
+                        details={"max_jobs": self.max_jobs},
+                    )
             self._jobs[job_id] = job
             self._inputs[job_id] = input_path
-        self._executor.submit(self._run_job, job_id, input_path, ica_mode, delete_after)
+        try:
+            self._executor.submit(self._run_job, job_id, input_path, ica_mode, delete_after)
+        except Exception:
+            with self._lock:
+                self._jobs.pop(job_id, None)
+                self._inputs.pop(job_id, None)
+            raise
         return self._public_job(job_id)
 
     def submit_upload(
@@ -168,7 +237,7 @@ class JobManager:
             started_at=self._now(),
         )
         try:
-            bundle = self._get_bundle()
+            bundle = None if ica_mode == ICA_MODE_NONE else self._get_bundle()
             with self._lock:
                 job_snapshot = copy.deepcopy(self._jobs.get(job_id) or {})
             result = analyze_edf(
@@ -226,12 +295,25 @@ class JobManager:
                     input_path.unlink(missing_ok=True)
                 except OSError:
                     pass
+            with self._lock:
+                self._inputs.pop(job_id, None)
 
     def _persist_report(self, job_id: str, report: dict[str, Any]) -> None:
         target = self.reports_dir / f"{job_id}.json"
         tmp = target.with_suffix(".tmp")
         tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(target)
+        with self._lock:
+            existing = sorted(
+                self.reports_dir.glob("job-*.json"),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
+            for stale in existing[self.max_reports :]:
+                try:
+                    stale.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _public_job(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:

@@ -182,6 +182,11 @@
     appendMeta(grid, 'Epochs / trials', `${report.preprocessing.epoch_count} × ${report.preprocessing.epoch_shape.slice(1).join('×')}`);
     appendMeta(grid, 'Event counts', `T1 ${report.preprocessing.trial_counts.T1} · T2 ${report.preprocessing.trial_counts.T2}`);
     appendMeta(grid, 'ICA mode / excluded', `${report.ica.mode} · [${report.ica.excluded_components.join(', ') || 'none'}]`);
+    appendMeta(
+      grid,
+      'ICA components / rank',
+      `${report.ica.n_components} / ${report.ica.effective_rank} (${report.ica.component_policy || 'effective_rank'})`
+    );
     appendMeta(grid, 'Models manifest', `${String(report.models.manifest_sha256).slice(0, 16)}…`);
     appendMeta(grid, 'Result fingerprint', `${String(report.result_fingerprint).slice(0, 20)}…`);
     appendMeta(grid, 'Duration', `${formatNumber(report.total_duration_ms / 1000, 2)} s`);
@@ -331,7 +336,8 @@
     const stats = $('ica-stats');
     clearChildren(stats);
     const chips = [
-      ['Method', `${ica.method} · ${ica.n_components} components · seed ${ica.seed}`],
+      ['Method', `${ica.method} · seed ${ica.seed}`],
+      ['Components / rank', `${ica.n_components} / ${ica.effective_rank} (${ica.component_policy || 'effective_rank'})`],
       ['Mode', ica.mode],
       ['RMS before', `${formatNumber(ica.before_rms_uv, 2)} µV`],
       ['RMS after', `${formatNumber(ica.after_rms_uv, 2)} µV`],
@@ -371,13 +377,18 @@
       tr.appendChild(statusCell);
       tbody.appendChild(tr);
     }
-    $('ica-note').textContent = ica.eog_proxy_note
-      ? `${ica.eog_proxy_note} Thresholds: frontal proxy correlation ≥ ${ica.correlation_threshold}, kurtosis ≥ ${ica.kurtosis_threshold}. Rule-assisted candidates only; not a clinical artifact classifier. MIA FastICA implementation reused from backend/denoising.`
-      : 'Rule-assisted artifact candidates only; not a clinical artifact classifier.';
+    const proxyNote = ica.eog_proxy_note || 'Fp1/Fp2 frontal proxy is not EOG ground truth.';
+    const autoNote =
+      ica.auto_exclusion_note ||
+      'Rule-flagged candidates are automatically excluded as an un-reviewed research-demo rule and used consistently in training and inference.';
+    $('ica-note').textContent =
+      `${proxyNote} Thresholds: frontal proxy correlation ≥ ${ica.correlation_threshold}, kurtosis ≥ ${ica.kurtosis_threshold}. ` +
+      `Rule-assisted candidates only; not a clinical artifact classifier. ${autoNote} MIA FastICA implementation reused from backend/denoising; shared module not modified.`;
   }
 
   function renderPsd(result) {
     const psd = result.visuals.psd;
+    if (!psd) return;
     const canvas = $('psd-canvas');
     const { ctx, width, height } = setupCanvas(canvas);
     const area = { x: 64, y: 26, width: width - 82, height: height - 62 };
@@ -463,6 +474,7 @@
 
   function renderPredictions(result) {
     const predictions = result.visuals.predictions;
+    if (!predictions) return;
     const tbody = $('trials-table-body');
     clearChildren(tbody);
     const psdTrials = (predictions.psd_ml && predictions.psd_ml.per_trial) || [];
@@ -516,12 +528,32 @@
     $('results').hidden = false;
     $('rerun-btn').hidden = false;
     clearError();
-    renderSummary(result);
-    populateWaveControls(result);
-    drawWaveform();
-    renderIca(result);
-    renderPsd(result);
-    renderPredictions(result);
+    const reviewOnly = Boolean(result.report.review_only) || !result.visuals.predictions;
+    const reviewBanner = $('review-only-banner');
+    if (reviewOnly) {
+      $('summary-card').hidden = true;
+      $('psd-panel').hidden = true;
+      $('prediction-panel').hidden = true;
+      reviewBanner.hidden = false;
+      reviewBanner.textContent =
+        result.report.review_only_reason ||
+        'Review-only mode: ICA was not applied; model predictions, PSD scoring and evaluation references are disabled.';
+      populateWaveControls(result);
+      drawWaveform();
+      renderIca(result);
+    } else {
+      $('summary-card').hidden = false;
+      $('psd-panel').hidden = false;
+      $('prediction-panel').hidden = false;
+      reviewBanner.hidden = true;
+      reviewBanner.textContent = '';
+      renderSummary(result);
+      populateWaveControls(result);
+      drawWaveform();
+      renderIca(result);
+      renderPsd(result);
+      renderPredictions(result);
+    }
     $('report-json').textContent = JSON.stringify(result.report, null, 2);
     updateStatus({
       stage: 'completed',
@@ -615,8 +647,10 @@
         const eegMetrics = ((models.artifacts.eegnet || {}).metrics || {}).holdout || {};
         $('upload-hint').textContent =
           `Fixed 16-channel montage · 1–40 Hz FIR · average reference · 128 Hz · 0.5–3.5 s epochs. ` +
-          `Held-out S030 balanced accuracy (research baseline): PSD+ML ${formatNumber(psdMetrics.balancedAccuracy, 2)}, ` +
-          `EEGNet ${formatNumber(eegMetrics.balancedAccuracy, 2)}. Source files are never modified.`;
+          `Flagged-mode ICA candidate exclusion is an un-reviewed research-demo rule used consistently in training/inference; ` +
+          `none is review-only (no predictions/PSD). Held-out S030 balanced accuracy (research baseline, not generalisation evidence): ` +
+          `PSD+ML ${formatNumber(psdMetrics.balancedAccuracy, 2)}, EEGNet ${formatNumber(eegMetrics.balancedAccuracy, 2)}. ` +
+          `Possible ocular/cue confounds are not excluded. Source files are never modified.`;
       }
     } catch (error) {
       showError(`無法載入 Demo 資訊：${error && error.message ? error.message : String(error)}`);
@@ -673,7 +707,7 @@
     window.addEventListener('resize', () => {
       if (!state.lastResult) return;
       drawWaveform();
-      renderPsd(state.lastResult);
+      if (!state.lastResult.report.review_only) renderPsd(state.lastResult);
     });
   }
 

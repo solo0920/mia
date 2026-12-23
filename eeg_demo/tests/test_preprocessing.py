@@ -10,10 +10,12 @@ from eeg_demo.preprocessing import (
     CLASS_CODES,
     EPOCH_SAMPLES,
     canonical_channel_name,
+    effective_rank_from_covariance,
     extract_epochs,
     prepare_file,
     prepare_raw,
     resolve_channel_plan,
+    resolve_eog_proxy_channels,
 )
 
 
@@ -35,21 +37,48 @@ def test_prepare_file_ica_flagged_and_none(sample_path) -> None:
     assert flagged.raw_uv.shape == flagged.filtered_uv.shape == flagged.cleaned_uv.shape == (16, 15872)
     assert flagged.sfreq == 128.0
     assert flagged.ica["mode"] == "flagged"
+    assert flagged.ica["n_components"] == 15
+    assert flagged.ica["effective_rank"] == 15
+    assert flagged.ica["rank"]["effective_rank"] == 15
+    assert len(flagged.ica["rank"]["eigenvalues_uv2"]) == 16
+    assert flagged.ica["rank"]["relative_eigenvalues"][-1] < 1e-9
+    assert flagged.ica["component_policy"] == "effective_rank"
     assert len(flagged.ica["excluded_components"]) > 0
     assert flagged.ica["excluded_components"] == flagged.ica["flagged_components"]
+    assert all(index < 15 for index in flagged.ica["excluded_components"])
     assert flagged.ica["before_rms_uv"] != flagged.ica["after_rms_uv"]
     assert not np.allclose(flagged.filtered_uv, flagged.cleaned_uv)
+    assert flagged.ica["auto_exclusion_policy"] == "research_demo_rule_unreviewed"
+    assert "auto_exclusion_note" in flagged.ica
+    assert flagged.ica["eog_proxy_channels"] == ["Fp1", "Fp2"]
+    assert flagged.ica["eog_proxy_available"] is True
 
     assert none.ica["mode"] == "none"
     assert none.ica["excluded_components"] == []
     assert np.allclose(none.filtered_uv, none.cleaned_uv)
     assert flagged.ica["flagged_components"] == none.ica["flagged_components"]
 
-    # Component diagnostics exist for all 16 components and include exclusion state.
-    assert len(flagged.ica["components"]) == 16
+    # Component diagnostics exist for all effective-rank components and include exclusion state.
+    assert len(flagged.ica["components"]) == 15
     for component in flagged.ica["components"]:
         assert 0.0 <= component["mixing_energy_share"] <= 1.0
         assert component["excluded"] == (component["component"] in flagged.ica["excluded_components"])
+
+
+def test_effective_rank_and_eog_proxy_resolution(sample_path) -> None:
+    prepared = prepare_file(sample_path, ica_mode="none")
+    rank = effective_rank_from_covariance(prepared.filtered_uv, tolerance_relative=1e-9)
+    assert rank["n_channels"] == 16
+    assert rank["effective_rank"] == 15
+    assert rank["max_eigenvalue_uv2"] > rank["threshold_uv2"] > 0
+    assert rank["relative_eigenvalues"][-1] < 1e-9
+
+    indices, names = resolve_eog_proxy_channels(CANONICAL_CHANNELS)
+    assert indices == [0, 1] and names == ["Fp1", "Fp2"]
+    # Subset groups without Fp1/Fp2 must not silently slice the first two channels.
+    central = ["Fc3", "Fc1", "Fcz", "Fc2", "Fc4", "C3", "Cz", "C4", "Cp3", "Cpz", "Cp4"]
+    assert resolve_eog_proxy_channels(central) == ([], [])
+    assert resolve_eog_proxy_channels(["Fp1", "Fc3", "Fp2", "C3"]) == ([0, 2], ["Fp1", "Fp2"])
 
 
 def test_extract_epochs_shape_labels_and_onsets(sample_result) -> None:

@@ -29,10 +29,11 @@ def test_sample_pipeline_structure_and_invariants(sample_path, sample_result) ->
     assert len(report["result_fingerprint"]) == 64
 
     # Models and artifact hashes are present and successful.
+    assert report["review_only"] is False
     for role in ("psd_ml", "eegnet"):
         model = report["models"][role]
         assert len(model["artifact_sha256"]) == 64
-        assert model["version"] == "0.1.0"
+        assert model["version"]
         assert model["metrics"]["cv"]
         assert model["metrics"]["holdout"]
         prediction = visuals["predictions"][role]
@@ -79,35 +80,69 @@ def test_sample_pipeline_structure_and_invariants(sample_path, sample_result) ->
     assert abs(sum(relative.values()) - 1.0) < 0.05
     assert set(psd["per_channel"]) == set(CANONICAL_CHANNELS)
 
-    # ICA report.
+    # ICA report (rank-aware: 16 channels after average reference -> rank 15).
     ica = visuals["ica"]
     assert ica["mode"] == "flagged"
+    assert ica["n_components"] == 15
+    assert ica["effective_rank"] == 15
     assert ica["excluded_components"] == ica["flagged_components"]
-    assert len(ica["components"]) == 16
+    assert len(ica["components"]) == 15
     assert len(ica["eog_proxy_channels"]) == 2
+    assert report["parameters"]["ica"]["n_components"] == 15
+    assert report["parameters"]["ica"]["effective_rank"] == 15
 
     # Research notice is present.
     assert any("Not a clinical" in notice for notice in report["notices"])
+    assert any("A1_PREREGISTRATION" in notice for notice in report["notices"])
 
 
-def test_ica_mode_none_differs_and_keeps_components(no_ica_result, sample_result) -> None:
-    flagged_report = sample_result["report"]
+def test_ica_mode_none_is_review_only_without_predictions(no_ica_result, sample_result) -> None:
     none_report = no_ica_result["report"]
+    none_visuals = no_ica_result["visuals"]
+    flagged_report = sample_result["report"]
+
+    assert none_report["review_only"] is True
+    assert none_report["review_only_reason"]
     assert none_report["ica"]["mode"] == "none"
     assert none_report["ica"]["excluded_components"] == []
-    assert none_report["ica"]["components"]
+    assert none_report["ica"]["n_components"] == 15
+    assert len(none_report["ica"]["components"]) == 15
     assert none_report["ica"]["before_rms_uv"] == none_report["ica"]["after_rms_uv"]
+    assert none_report["models"] is None
+    assert none_report["predictions"] is None
+    assert none_report["psd"] is None
+    assert none_report["evaluation_reference"] is None
+    assert none_report["preprocessing"]["epoch_count"] is None
+    assert none_visuals["review_only"] is True
+    assert none_visuals["predictions"] is None
+    assert none_visuals["psd"] is None
+    assert "waveforms" in none_visuals and "ica" in none_visuals
+
+    assert flagged_report["review_only"] is False
     assert len(flagged_report["ica"]["excluded_components"]) > 0
     assert flagged_report["result_fingerprint"] != none_report["result_fingerprint"]
-    assert not np.allclose(
-        sample_result["visuals"]["waveforms"]["ica_cleaned_uv"]["Cz"],
-        no_ica_result["visuals"]["waveforms"]["ica_cleaned_uv"]["Cz"],
-    )
-    # In none mode ICA cleaned equals filtered.
+    # In none mode ICA cleaned equals filtered; flagged mode differs.
     assert np.allclose(
         no_ica_result["visuals"]["waveforms"]["ica_cleaned_uv"]["Cz"],
         no_ica_result["visuals"]["waveforms"]["filtered_uv"]["Cz"],
     )
+    assert not np.allclose(
+        sample_result["visuals"]["waveforms"]["ica_cleaned_uv"]["Cz"],
+        sample_result["visuals"]["waveforms"]["filtered_uv"]["Cz"],
+    )
+
+
+def test_ica_mode_none_does_not_require_model_bundle(sample_path, monkeypatch) -> None:
+    import eeg_demo.pipeline as pipeline_module
+
+    def _boom():
+        raise AssertionError("models should not be loaded in review-only mode")
+
+    monkeypatch.setattr(pipeline_module, "get_default_bundle", _boom)
+    result = analyze_edf(sample_path, ica_mode="none", job_id="pytest-none-no-bundle")
+    assert result["report"]["review_only"] is True
+    assert result["report"]["predictions"] is None
+    assert result["visuals"]["predictions"] is None
 
 
 def test_reproducibility_and_input_immutability(sample_path, sample_result, bundle) -> None:

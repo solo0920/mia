@@ -11,7 +11,7 @@ import hashlib
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import mne
 import numpy as np
@@ -63,14 +63,22 @@ ICA_MODE_NONE = "none"
 VALID_ICA_MODES = (ICA_MODE_FLAGGED, ICA_MODE_NONE)
 ICA_CONFIG: dict[str, Any] = {
     "method": "fastica",
-    "n_components": len(CANONICAL_CHANNELS),
+    "component_policy": "effective_rank",
+    "rank_tolerance_relative": 1e-9,
     "seed": 42,
     "correlation_threshold": 0.8,
     "kurtosis_threshold": 8.0,
     "eog_proxy_channels": ["Fp1", "Fp2"],
     "eog_proxy_note": (
-        "EEGMMIDB has no dedicated EOG channels; filtered Fp1/Fp2 are used as a frontal "
-        "blink proxy reference for rule-based candidate flagging only."
+        "EEGMMIDB has no dedicated EOG channels; Fp1/Fp2 (when present) are used as a frontal "
+        "blink proxy reference for rule-based candidate flagging only; this is not EOG ground truth."
+    ),
+    "auto_exclusion_policy": "research_demo_rule_unreviewed",
+    "auto_exclusion_note": (
+        "Rule-flagged candidate components are automatically excluded as an un-reviewed "
+        "research-demo rule and used consistently in training and inference. The shared "
+        "backend/denoising/ica.py contract normally expects manual review; this demo does not "
+        "modify that shared module. Not a clinical artifact classifier."
     ),
 }
 
@@ -93,6 +101,67 @@ def resolve_channel_plan(raw_ch_names: list[str]) -> tuple[list[str], list[str]]
     missing = [name for name in CANONICAL_CHANNELS if name not in by_canonical]
     ordered = [by_canonical[name] for name in CANONICAL_CHANNELS if name in by_canonical]
     return ordered, missing
+
+
+def resolve_eog_proxy_channels(
+    channels: Sequence[str],
+    configured: Sequence[str] | None = None,
+) -> tuple[list[int], list[str]]:
+    """Resolve EOG-proxy channels by name, never by positional slicing.
+
+    Groups that do not contain the configured proxy channels get an empty list
+    (kurtosis-only rules if ICA is run); they never silently use the first two
+    channels of the subset as a proxy.
+    """
+    wanted = list(configured if configured is not None else ICA_CONFIG["eog_proxy_channels"])
+    positions = {str(name): index for index, name in enumerate(channels)}
+    indices: list[int] = []
+    names: list[str] = []
+    for name in wanted:
+        if name in positions:
+            indices.append(positions[name])
+            names.append(name)
+    return indices, names
+
+
+def effective_rank_from_covariance(
+    data_uv: np.ndarray,
+    *,
+    tolerance_relative: float = 1e-9,
+) -> dict[str, Any]:
+    """Compute centered channel-covariance spectrum and effective numerical rank.
+
+    After average referencing with ``C`` channels, rank is at most ``C-1``; the
+    near-zero nullspace eigenvalue must not be floored to fit extra ICA
+    components. This computes the spectrum without modifying the shared
+    ``backend/denoising/ica.py`` module.
+    """
+    array = np.asarray(data_uv, dtype=np.float64)
+    if array.ndim != 2 or array.shape[0] < 1 or array.shape[1] < 2:
+        raise PipelineError("RANK_ESTIMATION_FAILED", "計算有效秩需要 (channels, samples) 二維資料")
+    if not np.all(np.isfinite(array)):
+        raise PipelineError("RANK_ESTIMATION_FAILED", "計算有效秩的資料含非有限數值")
+    centered = array - array.mean(axis=1, keepdims=True)
+    covariance = (centered @ centered.T) / float(max(1, array.shape[1] - 1))
+    covariance = 0.5 * (covariance + covariance.T)
+    try:
+        eigenvalues = np.linalg.eigvalsh(covariance)[::-1]
+    except np.linalg.LinAlgError as exc:
+        raise PipelineError("RANK_ESTIMATION_FAILED", f"Covariance eigenvalue 計算失敗：{exc}") from exc
+    max_eigenvalue = float(eigenvalues[0]) if len(eigenvalues) else 0.0
+    if not np.isfinite(max_eigenvalue) or max_eigenvalue <= 0.0:
+        raise PipelineError("RANK_ESTIMATION_FAILED", "Covariance 沒有正 eigenvalue")
+    threshold = max_eigenvalue * float(tolerance_relative)
+    rank = int(np.sum(eigenvalues > threshold))
+    return {
+        "effective_rank": rank,
+        "n_channels": int(array.shape[0]),
+        "rank_tolerance_relative": float(tolerance_relative),
+        "threshold_uv2": float(f"{threshold:.6g}"),
+        "max_eigenvalue_uv2": float(f"{max_eigenvalue:.6g}"),
+        "eigenvalues_uv2": [float(f"{float(value):.6g}") for value in eigenvalues],
+        "relative_eigenvalues": [float(f"{float(value) / max_eigenvalue:.6g}") for value in eigenvalues],
+    }
 
 
 @dataclass
@@ -169,14 +238,29 @@ def prepare_raw(raw: mne.io.BaseRaw, *, ica_mode: str = ICA_MODE_FLAGGED) -> Pre
         raise PipelineError("FILTER_FAILED", f"濾波或平均參考失敗：{exc}", status_code=422) from exc
     filtered_uv = np.asarray(filtered.get_data() * 1e6, dtype=np.float64)
 
+    proxy_indices, proxy_names = resolve_eog_proxy_channels(
+        CANONICAL_CHANNELS, ICA_CONFIG["eog_proxy_channels"]
+    )
+    rank_info = effective_rank_from_covariance(
+        filtered_uv, tolerance_relative=float(ICA_CONFIG["rank_tolerance_relative"])
+    )
+    n_components = int(rank_info["effective_rank"])
+    if n_components < 1:
+        raise PipelineError("RANK_ESTIMATION_FAILED", "有效秩不足，無法執行 ICA")
+    eog_proxy = filtered_uv[proxy_indices] if proxy_indices else None
+    proxy_note = (
+        str(ICA_CONFIG["eog_proxy_note"])
+        if proxy_names
+        else "No configured EOG proxy channels present in this channel set; kurtosis-only rule-based candidates; not EOG ground truth."
+    )
+
     try:
         model = fit_ica(
             filtered_uv,
             channel_names=CANONICAL_CHANNELS,
-            n_components=int(ICA_CONFIG["n_components"]),
+            n_components=n_components,
             seed=int(ICA_CONFIG["seed"]),
         )
-        eog_proxy = filtered_uv[:2]
         review = find_artifact_components(
             model,
             filtered_uv,
@@ -227,12 +311,20 @@ def prepare_raw(raw: mne.io.BaseRaw, *, ica_mode: str = ICA_MODE_FLAGGED) -> Pre
     ica_report = {
         "method": ICA_CONFIG["method"],
         "n_components": int(model.n_components),
+        "n_channels": len(CANONICAL_CHANNELS),
+        "component_policy": ICA_CONFIG["component_policy"],
+        "effective_rank": n_components,
+        "rank": rank_info,
         "seed": int(model.seed),
         "mode": ica_mode,
         "correlation_threshold": float(ICA_CONFIG["correlation_threshold"]),
         "kurtosis_threshold": float(ICA_CONFIG["kurtosis_threshold"]),
-        "eog_proxy_channels": list(ICA_CONFIG["eog_proxy_channels"]),
-        "eog_proxy_note": ICA_CONFIG["eog_proxy_note"],
+        "eog_proxy_channels": proxy_names,
+        "eog_proxy_configured_channels": list(ICA_CONFIG["eog_proxy_channels"]),
+        "eog_proxy_available": bool(proxy_names),
+        "eog_proxy_note": proxy_note,
+        "auto_exclusion_policy": ICA_CONFIG["auto_exclusion_policy"],
+        "auto_exclusion_note": ICA_CONFIG["auto_exclusion_note"],
         "components": components,
         "flagged_components": flagged,
         "excluded_components": excluded,

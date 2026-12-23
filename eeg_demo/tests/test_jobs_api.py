@@ -27,6 +27,9 @@ def test_health_info_and_static_ui(client: TestClient) -> None:
     assert payload["sample"]["filename"] == "S030R04.edf"
     assert payload["sample"]["held_out_subject"] == "S030"
     assert payload["models"]["artifacts"]["eegnet"]["metrics"]["holdout"]
+    assert payload["limits"]["max_upload_mb"] > 0
+    assert payload["limits"]["max_active_jobs"] >= 1
+    assert "auth" in payload
 
     index = client.get("/")
     assert index.status_code == 200
@@ -37,6 +40,8 @@ def test_health_info_and_static_ui(client: TestClient) -> None:
         "analyze-btn",
         "sample-btn",
         "status-panel",
+        "review-only-banner",
+        "summary-card",
         "waveform-canvas",
         "ica-table-body",
         "psd-canvas",
@@ -46,6 +51,8 @@ def test_health_info_and_static_ui(client: TestClient) -> None:
         "report-json",
     ):
         assert f'id="{element_id}"' in html
+    assert "Review only" in html
+    assert "predictions/PSD disabled" in html
     assert '/static/app.js' in html and '/static/styles.css' in html
 
     js = client.get("/static/app.js")
@@ -110,8 +117,16 @@ def test_upload_job_lifecycle_and_temp_cleanup(
     assert job["source"] == "upload"
     assert job["ica_mode"] == "none"
     assert job["filename"] == "S030R04.edf"
-    assert job["result"]["report"]["ica"]["excluded_components"] == []
-    assert job["result"]["report"]["input"]["filename"] == "S030R04.edf"
+    report = job["result"]["report"]
+    assert report["ica"]["mode"] == "none"
+    assert report["review_only"] is True
+    assert report["ica"]["excluded_components"] == []
+    assert report["models"] is None
+    assert report["predictions"] is None
+    assert report["psd"] is None
+    assert report["evaluation_reference"] is None
+    assert report["input"]["filename"] == "S030R04.edf"
+    assert job["result"]["visuals"]["review_only"] is True
     wait_for_empty_uploads(tmp_path)
 
 
@@ -169,5 +184,45 @@ def test_upload_size_limit(sample_path: Path, tmp_path: Path) -> None:
                 data={"ica_mode": "flagged"},
             )
     assert response.status_code == 413
-    assert response.json()["detail"]["code"] == "FILE_TOO_LARGE"
+    body = response.json()
+    assert body["detail"]["code"] == "FILE_TOO_LARGE"
+    assert body["detail"]["details"]["stage"] == "content_length"
     wait_for_empty_uploads(tmp_path)
+
+
+def test_job_queue_and_report_bounds(tmp_path: Path, sample_path: Path) -> None:
+    import pytest
+
+    from eeg_demo.errors import PipelineError
+    from eeg_demo.jobs import JobManager
+
+    manager = JobManager(
+        data_root=tmp_path,
+        max_active_jobs=1,
+        max_jobs=2,
+        max_reports=1,
+        sample_path=sample_path,
+    )
+    try:
+        first = manager.submit_sample("flagged")
+        with pytest.raises(PipelineError) as excinfo:
+            manager.submit_sample("flagged")
+        assert excinfo.value.code == "JOB_QUEUE_FULL"
+        assert excinfo.value.status_code == 429
+        # Wait for the queued job to finish so the executor shuts down cleanly.
+        import time
+
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            job = manager.get_job(first["job_id"])
+            if job and job["status"] in ("completed", "failed"):
+                break
+            time.sleep(0.05)
+        assert manager.get_job(first["job_id"])["status"] == "completed"
+        # Report retention cap keeps only the newest report files.
+        manager._persist_report("job-older", {"run_id": "job-older"})
+        manager._persist_report("job-newer", {"run_id": "job-newer"})
+        reports = sorted(path.name for path in (tmp_path / "reports").glob("job-*.json"))
+        assert reports == ["job-newer.json"]
+    finally:
+        manager.close(wait=True)

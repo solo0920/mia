@@ -96,6 +96,9 @@ def test_model_card_and_attribution_files_exist() -> None:
     assert "ODC-By 1.0" in readme
     assert "demo fixture" in readme.lower()
     assert "not evidence of model generalisation" in readme.lower()
+    known_issues = (ROOT / "eeg_demo" / "KNOWN_ISSUES.md").read_text(encoding="utf-8")
+    assert "issues/1" in known_issues
+    assert "not modified" in known_issues.lower()
 
 
 def test_bundled_sample_matches_dataset_manifest() -> None:

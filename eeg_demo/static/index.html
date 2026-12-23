@@ -37,8 +37,8 @@
             <label class="field" for="ica-mode">
               <span>ICA artifact handling</span>
               <select id="ica-mode">
-                <option value="flagged">Remove flagged artifact components (default)</option>
-                <option value="none">Show ICA review only (keep all components)</option>
+                <option value="flagged">Remove flagged artifact components (default; research-demo rule, no manual review)</option>
+                <option value="none">Review only — waveforms + ICA components (predictions/PSD disabled)</option>
               </select>
             </label>
             <div class="button-row">
@@ -50,7 +50,8 @@
         </div>
         <p class="muted small" id="upload-hint">
           Fixed 16-channel montage · 1–40 Hz zero-phase FIR · average reference · 128 Hz · 0.5–3.5 s T1/T2 epochs.
-          The source file is never modified.
+          The source file is never modified. Flagged-mode ICA candidate exclusion is an un-reviewed research-demo
+          rule used consistently in training and inference; <strong>none</strong> is review-only (no predictions/PSD).
         </p>
       </section>
 
@@ -76,12 +77,15 @@
             <button id="download-report" type="button">Download Pipeline Report JSON</button>
           </div>
         </div>
-        <div class="notice-banner" role="note">
+        <div class="notice-banner" id="notice-banner" role="note">
           Research and education demo only — not a clinical diagnostic device, not for emotion recognition,
-          and no clinical accuracy is claimed. The bundled sample subject S030 was excluded from final model training.
+          and no clinical accuracy is claimed. Possible ocular/gaze/blink/EMG/cue-processing confounds are not
+          excluded. The bundled sample subject S030 was excluded from final model training and is a demo fixture
+          only, not evidence of generalisation.
         </div>
+        <div class="notice-banner" id="review-only-banner" role="note" hidden></div>
 
-        <section class="card summary-card" aria-label="Prediction summary">
+        <section class="card summary-card" id="summary-card" aria-label="Prediction summary">
           <div class="model-summary" id="psd-summary"></div>
           <div class="model-summary" id="eegnet-summary"></div>
           <dl class="meta-grid" id="meta-grid"></dl>

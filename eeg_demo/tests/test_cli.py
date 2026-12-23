@@ -30,7 +30,21 @@ def test_cli_analyze_json_mode(sample_path: Path, capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["report"]["ica"]["mode"] == "none"
     assert payload["report"]["ica"]["excluded_components"] == []
+    assert payload["report"]["review_only"] is True
+    assert payload["report"]["predictions"] is None
+    assert payload["report"]["psd"] is None
     assert "visuals" in payload and "waveforms" in payload["visuals"]
+    assert payload["visuals"]["predictions"] is None
+
+
+def test_cli_none_summary_reports_review_only(sample_path: Path, capsys) -> None:
+    exit_code = cli.main(["analyze", str(sample_path), "--ica-mode", "none"])
+    assert exit_code == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["review_only"] is True
+    assert summary["psd_ml"] is None and summary["eegnet"] is None
+    assert summary["ica_mode"] == "none"
+    assert summary["ica_excluded_components"] == []
 
 
 def test_cli_errors_return_nonzero(tmp_path: Path, capsys) -> None:

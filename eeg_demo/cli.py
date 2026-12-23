@@ -29,10 +29,26 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _analysis_summary(result: dict) -> dict:
     report = result["report"]
+    if report.get("review_only"):
+        return {
+            "run_id": result["run_id"],
+            "input": report["input"]["filename"],
+            "input_sha256": report["input"]["sha256"],
+            "review_only": True,
+            "review_only_reason": report.get("review_only_reason"),
+            "ica_mode": report["ica"]["mode"],
+            "ica_excluded_components": report["ica"]["excluded_components"],
+            "ica_components": report["ica"]["n_components"],
+            "psd_ml": None,
+            "eegnet": None,
+            "result_fingerprint": report["result_fingerprint"],
+            "total_duration_ms": report["total_duration_ms"],
+        }
     return {
         "run_id": result["run_id"],
         "input": report["input"]["filename"],
         "input_sha256": report["input"]["sha256"],
+        "review_only": False,
         "epoch_count": report["preprocessing"]["epoch_count"],
         "ica_mode": report["ica"]["mode"],
         "ica_excluded_components": report["ica"]["excluded_components"],
